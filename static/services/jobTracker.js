@@ -85,7 +85,7 @@ class JobTracker {
     const job = this.jobs.get(jobId);
     if (job) {
       job.status = 'failed';
-      job.message = 'Tác vụ đã dừng (do hệ thống vừa reset/dọn rác).';
+      job.message = 'Tác vụ không còn trên server (đã quá hạn lưu và bị dọn). Vui lòng chạy lại.';
       this.jobs.set(jobId, job);
       this.saveToStorage();
       this.notifyListeners(job);
