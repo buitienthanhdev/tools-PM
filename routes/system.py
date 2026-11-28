@@ -290,6 +290,10 @@ def serve_spa(path):
         immutable = m[1] == _asset_version()
     if path and path != "index.html":
         full = (Path(STATIC_DIR) / path).resolve()
+        # Trang tĩnh độc lập (vd. /GEO) → static/<dir>/index.html
+        if full.is_dir() and (full / "index.html").is_file() and full.is_relative_to(Path(STATIC_DIR).resolve()):
+            path = path.rstrip("/") + "/index.html"
+            full = full / "index.html"
         if full.is_file() and full.is_relative_to(Path(STATIC_DIR).resolve()):
             resp = _serve_static(path)
             if immutable:
