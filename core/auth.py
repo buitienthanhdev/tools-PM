@@ -20,7 +20,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import analytics, config
 
-MODULES = ["whisper", "voxcpm", "image", "genreport", "legal", "spacet", "reviewingcv", "accounting", "video"]
+MODULES = ["whisper", "voxcpm", "image", "genreport", "legal", "spacet", "reviewingcv", "accounting", "video", "trading"]
 # Công cụ xử lý dữ liệu nhạy cảm: không tự cấp khi auto_approve, admin phải cấp riêng
 SENSITIVE_MODULES = {"accounting", "video"}  # không tự cấp khi đăng ký (video chiếm GPU nhiều giờ)
 USERS_PATH = os.path.join(config.DATA_DIR, "users.json")
@@ -158,6 +158,7 @@ _PREFIX_MODULE = [
     ("/api/cv", "reviewingcv"),
     ("/api/accounting", "accounting"),
     ("/api/video", "video"),
+    ("/api/trading", "trading"),
 ]
 _PUBLIC = ("/api/auth/", "/api/health", "/api/ping", "/api/track/")  # track: beacon lượt xem/lỗi trình duyệt (giới hạn tốc độ)
 

@@ -84,6 +84,10 @@ const videoModule = lazyModule(
   { id: 'video', name: 'Video Workspace', route: '/video', icon: '🎬', category: 'Video AI', status: 'active',
     description: 'Tăng độ phân giải, khử nhiễu, phục hồi video nén và nội suy fps bằng REAL-Video-Enhancer trên GPU riêng; có xử lý thử và so sánh trước/sau.' },
   () => import('../modules/video/videoModule.js').then((m) => m.videoModule));
+const tradingModule = lazyModule(
+  { id: 'trading', name: 'Trading AI', route: '/trading', icon: '📈', category: 'Finance AI', status: 'active',
+    description: 'Trợ lý giao dịch với 74 skill của claude-trading-skills: bối cảnh thị trường, sàng lọc cổ phiếu, kế hoạch lệnh, quản trị rủi ro, nhật ký giao dịch — chạy AI local.' },
+  () => import('../modules/trading/tradingModule.js').then((m) => m.tradingModule));
 const adminModule = lazyModule(
   { id: 'admin', name: 'Quản trị', route: '/admin', icon: '🛡️', category: 'Platform', status: 'active', hidden: true,
     description: 'Dashboard theo dõi, quản lý tài khoản và quyền truy cập' },
@@ -115,6 +119,8 @@ async function boot() {
   if (authStore.features.accounting) moduleRegistry.register(accountingModule);
   // Video Workspace chỉ xuất hiện khi máy chủ đã bật module (features.video)
   if (authStore.features.video) moduleRegistry.register(videoModule);
+  // Trading AI chỉ xuất hiện khi máy chủ đã bật module (features.trading)
+  if (authStore.features.trading) moduleRegistry.register(tradingModule);
 
   // 3. Render layout shell
   const sidebarMount   = document.getElementById('sidebarMount');
