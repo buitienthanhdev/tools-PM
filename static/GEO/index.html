@@ -1,0 +1,929 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roadmap GEO – Paint &amp; More</title>
+<meta name="description" content="Roadmap: Từ Paint Knowledge Hub đến hệ sinh thái AI biết, hiểu và đề xuất đúng Paint & More">
+<style>
+:root{--bg:#fff;--fg:#1f1f1f;--muted:#6b6b6b;--line:#e8e8e8;--green:#1a7f37;--brown:#a5541a;--blue:#1d6fd6;--purple:#7b3fc4;--teal:#174f63;--soft:#f6f7f8;--greensoft:#e7f6ec;--code:#f3f3f3}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#1b1c1e;--fg:#e8e8e8;--muted:#a0a0a0;--line:#34363a;--green:#5fd27f;--brown:#e39a5d;--blue:#79b0ff;--purple:#c19bff;--teal:#1d5f75;--soft:#25272a;--greensoft:#1f3326;--code:#26282b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+main{max-width:820px;margin:0 auto;padding:32px 16px 80px}
+h1{font-size:22px;line-height:1.35;margin:8px 0 10px}
+h2{font-size:19px;margin:38px 0 10px;padding-top:22px;border-top:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 8px}
+h4{font-size:15px;margin:20px 0 6px}
+p{margin:8px 0}
+.green{color:var(--green);font-weight:600}.brown{color:var(--brown)}.blue{color:var(--blue)}.muted{color:var(--muted);font-size:13px}
+.box{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:14px 0}
+.note{background:var(--greensoft);border-radius:10px;padding:14px 16px;margin:14px 0}
+table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13.5px}
+th{text-align:left;font-weight:600;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:bottom}
+td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+.tw{overflow-x:auto}
+.pill{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;letter-spacing:.02em}
+.p-red{background:#fde7e7;color:#c0392b}.p-orange{background:#fdeedd;color:#b35c00}.p-blue{background:#e3efff;color:#1d6fd6}.p-green{background:#e2f5e8;color:#1a7f37}.p-purple{background:#efe6fc;color:#7b3fc4}
+.level{border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:10px 0}
+.level b{display:block;font-size:16px;margin:4px 0 2px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media(max-width:640px){.grid2,.grid3{grid-template-columns:1fr}}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px 12px}.card b{display:block}.card small{color:var(--muted)}
+.hero{background:var(--teal);color:#fff;border-radius:10px;text-align:center;padding:14px}.hero b{font-size:17px;display:block}
+.eco{background:var(--greensoft);border-radius:10px;text-align:center;padding:12px}.eco b{color:var(--green);font-size:17px;display:block}
+.arrow{text-align:center;margin:4px 0}
+pre{background:var(--code);border-radius:12px;padding:14px;overflow-x:auto;font-size:12.5px;line-height:1.5}
+.flow{display:flex;flex-direction:column;align-items:center;gap:6px;margin:14px 0}
+.flow span{background:#e8f1fd;color:#1d4f91;border:1px solid #c9dcf7;border-radius:999px;padding:5px 14px;font-size:13px}
+@media (prefers-color-scheme: dark){.flow span{background:#20324a;color:#bcd6ff;border-color:#2d4a6e}}
+.typecard ul{padding-left:20px}
+.chk{list-style:none;padding-left:0}.chk li{padding-left:26px;position:relative;margin:3px 0}.chk li:before{content:"";position:absolute;left:2px;top:4px;width:15px;height:15px;border:1.5px solid #bbb;border-radius:50%}
+.bars{display:flex;align-items:flex-end;gap:10px;height:260px;border-bottom:1px solid var(--line);padding:10px 0 0;margin:10px 0 34px}
+.bars div{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;position:relative}
+.bars i{display:block;background:#5b9cf5;border-radius:6px 6px 0 0}
+.bars span{position:absolute;bottom:-24px;left:50%;transform:translateX(-50%);font-size:12px;white-space:nowrap}
+@media(max-width:640px){.bars span{font-size:9px}}
+table.r th:not(:first-child),table.r td:not(:first-child){text-align:right}
+hr{border:0;border-top:1px solid var(--line);margin:28px 0}
+</style>
+</head>
+<body><main>
+
+<h1>ROADMAP: Từ Paint Knowledge Hub đến hệ sinh thái AI biết, hiểu và đề xuất đúng Paint &amp; More</h1>
+<p class="green">Mục tiêu chiến lược: Xây dựng sự hiện diện của Paint &amp; More trong hệ sinh thái thông tin mà các AI sử dụng, để khi người dùng hỏi về sơn, giải pháp hoàn thiện, sản phẩm, kỹ thuật thi công, xử lý sự cố hoặc lựa chọn vật liệu, AI có đủ dữ liệu xác thực để nhận diện Paint &amp; More, hiểu đúng và có khả năng đưa Paint &amp; More vào câu trả lời phù hợp.</p>
+<p>Đây không đơn thuần là SEO website, cũng không phải việc fine-tune một LLM rồi kỳ vọng Gemini, ChatGPT, Claude hay các AI khác tự cập nhật kiến thức về Paint &amp; More.</p>
+<div class="box"><h3 style="margin-top:0">Chiến lược tổng thể</h3>
+<p class="green">Xây dựng nguồn tri thức → Xác lập thực thể → Phân phối tri thức → AI thu thập → AI xác minh → AI trích dẫn → AI đề xuất đúng ngữ cảnh → Đo lường và cải thiện.</p></div>
+<p>Tôi sẽ xây dựng roadmap theo hướng triển khai thực tế cho Paint &amp; More, bắt đầu từ điều kiện nền tảng, dữ liệu đầu vào, cơ chế tiếp cận từng hệ sinh thái AI, phương pháp đo lường, KPI, thời gian, nhân sự, rủi ro và kết quả kỳ vọng.</p>
+<p>Tôi cũng sử dụng báo cáo <b>Báo cáo khởi động SEO - GEO.docx</b> làm cơ sở cho phần khởi động hiện tại. Báo cáo đã xác định đúng một số nền tảng quan trọng: URL riêng cho nội dung, cấu trúc Hub, dữ liệu có nguồn, khả năng crawl, hồ sơ doanh nghiệp, PR và baseline trên ChatGPT/Gemini. Tuy nhiên, roadmap dưới đây mở rộng thành chương trình triển khai dài hạn chứ không dừng ở 3 ngày đầu hoặc 20 bài viết.</p>
+
+<h2>A. Hiểu đúng mục tiêu: Paint &amp; More muốn dạy AI điều gì?</h2>
+<h3>I. Không phải dạy trực tiếp tất cả AI</h3>
+<p class="brown">Paint &amp; More không thể chủ động upload một bộ kiến thức vào tất cả các mô hình AI công cộng rồi yêu cầu chúng cập nhật tức thời.</p>
+<p>Các hệ thống AI có cơ chế tiếp nhận thông tin khác nhau:</p>
+<div class="tw"><table>
+<tr><th>Hệ thống</th><th>Cơ chế tiếp nhận thông tin phổ biến</th><th>Khả năng chủ động tác động từ phía Paint &amp; More</th></tr>
+<tr><td>ChatGPT</td><td>Model training, web search, nguồn được truy xuất, dữ liệu từ các nguồn bên ngoài</td><td>Cao ở khả năng tạo nguồn web dễ crawl, nguồn uy tín, website có nội dung tốt, dữ liệu thực thể rõ; không kiểm soát training</td></tr>
+<tr><td>Gemini</td><td>Training, Google Search, nguồn website, hệ sinh thái Google</td><td>Cao ở Search ecosystem, website, Business Profile, nội dung có cấu trúc</td></tr>
+<tr><td>Google AI Overviews / AI Mode</td><td>Search index, hệ thống retrieval, nội dung website và nguồn phù hợp</td><td>SEO nền tảng, nội dung hữu ích, website crawlable</td></tr>
+<tr><td>Claude</td><td>Training, Web search/retrieval trong các trải nghiệm hỗ trợ</td><td>Nội dung công khai, nguồn có uy tín, website crawlable</td></tr>
+<tr><td>Microsoft Copilot</td><td>Bing, Microsoft ecosystem, web retrieval, nguồn có thể truy xuất</td><td>Bing index, website, nguồn bên ngoài</td></tr>
+<tr><td>Perplexity</td><td>Web retrieval, lập chỉ mục và truy xuất nguồn</td><td>Website, nội dung chuyên sâu, nguồn bên ngoài</td></tr>
+<tr><td>Grok</td><td>Web retrieval và các nguồn nội dung có thể tiếp cận</td><td>Website, nguồn công khai, nội dung xã hội và nguồn bên ngoài phù hợp</td></tr>
+<tr><td>Các AI khác</td><td>Training, RAG, search, data feeds, các nguồn khác nhau</td><td>Xây dựng dữ liệu chuẩn, công khai và phân phối trên nhiều nguồn</td></tr>
+</table></div>
+<p class="muted">Bảng này mô tả các con đường tiếp cận thông tin ở mức khái quát, không phải cam kết rằng từng AI sẽ thu thập mọi trang hoặc sử dụng nguồn đó trong câu trả lời.</p>
+
+<h3>II. Mục tiêu phải chia thành 4 cấp</h3>
+<div class="level"><span class="pill p-blue">LEVEL 1 — DISCOVERABILITY</span><b>AI tìm thấy Paint &amp; More</b>AI biết website, tài liệu, sản phẩm, quy trình và nguồn thông tin chính thức của Paint &amp; More tồn tại.</div>
+<div class="level"><span class="pill p-green">LEVEL 2 — ENTITY UNDERSTANDING</span><b>AI hiểu Paint &amp; More là ai</b>AI phân biệt được Paint &amp; More với thương hiệu khác, hiểu lĩnh vực hoạt động, sản phẩm, đặc điểm và mối liên hệ giữa các thông tin.</div>
+<div class="level"><span class="pill p-purple">LEVEL 3 — KNOWLEDGE RETRIEVAL</span><b>AI lấy đúng thông tin khi người dùng hỏi</b>AI tìm được dữ liệu sản phẩm, TDS, quy trình thi công, các giải pháp, tips, xử lý lỗi và các nguồn liên quan.</div>
+<div class="level"><span class="pill p-green">LEVEL 4 — RECOMMENDATION &amp; CITATION</span><b>AI đề xuất hoặc trích dẫn Paint &amp; More phù hợp</b>Khi Paint &amp; More thực sự phù hợp với nhu cầu người dùng, AI có thể đưa thương hiệu, sản phẩm, giải pháp hoặc tài liệu vào câu trả lời, đồng thời dẫn nguồn.</div>
+<p class="brown">Level 4 không có nghĩa là AI luôn quảng bá Paint &amp; More. Mục tiêu là AI có khả năng đề xuất chính xác, dựa trên mức độ phù hợp, bằng chứng và thông tin có thể kiểm chứng.</p>
+
+<h3>III. Kết quả chiến lược cuối cùng</h3>
+<p>Ví dụ, người dùng không nhất thiết phải hỏi tên Paint &amp; More.</p>
+<p>Người dùng có thể hỏi AI:</p>
+<ul><li>Sơn ngoại thất nào phù hợp với khí hậu nóng ẩm Việt Nam?</li><li>Sơn tường có thể sử dụng một lớp hay không?</li><li>Làm sao xử lý tường bị kiềm hóa?</li><li>Tường bị phấn hóa thì cần xử lý như thế nào?</li><li>Làm sao tính lượng sơn cho một căn nhà?</li><li>Có loại sơn nào tiết kiệm số lớp thi công?</li><li>Sơn nào phù hợp cho công trình cần tối ưu thời gian?</li><li>Quy trình sơn tường mới đúng kỹ thuật là gì?</li><li>Sơn bị bong tróc sau khi thi công thì xử lý thế nào?</li><li>Giải pháp hoàn thiện nào phù hợp cho công trình nhà ở?</li><li>Có những hãng sơn nào có sản phẩm phù hợp với yêu cầu này?</li></ul>
+<div class="note"><b>Đích đến:</b><br>Paint &amp; More không chỉ xuất hiện khi người dùng tìm kiếm tên thương hiệu, mà trở thành một nguồn thông tin có thể được AI tìm thấy, kiểm chứng và sử dụng trong những câu hỏi liên quan đến lĩnh vực mà Paint &amp; More có chuyên môn và sản phẩm phù hợp.</div>
+
+<h2>B. Kiến trúc tổng thể của chiến lược AI Visibility</h2>
+<p>Tôi đề xuất xây dựng một hệ thống 7 lớp, trong đó Paint Knowledge Hub là nền tảng trung tâm, nhưng không phải toàn bộ chiến lược.</p>
+<h3>I. Sơ đồ hệ thống</h3>
+<div class="box">
+<div class="hero"><b>PAINT &amp; MORE</b>Verified Knowledge &amp; Brand Authority</div>
+<div class="arrow">↓</div>
+<div class="grid2">
+<div class="card"><b>1. Knowledge Hub</b><small>Website, Wiki, tài liệu, FAQ, quy trình, sản phẩm</small></div>
+<div class="card"><b>2. Knowledge Governance</b><small>Nguồn, kiểm duyệt, version, xác thực, quyền sử dụng</small></div>
+<div class="card"><b>3. Technical Discovery</b><small>Crawl, index, SEO, schema, sitemap, bot access</small></div>
+<div class="card"><b>4. Entity &amp; Semantic</b><small>Organization, Product, expertise, relationships, identity</small></div>
+<div class="card"><b>5. External Authority</b><small>PR, báo chí, đối tác, cộng đồng, social, reviews</small></div>
+<div class="card"><b>6. AI Visibility Measurement</b><small>Query tracking, citation, mention, accuracy, conversion</small></div>
+</div>
+<div class="arrow">↓</div>
+<div class="eco"><b>AI DISCOVERY ECOSYSTEM</b>ChatGPT · Gemini · Google AI · Copilot · Claude · Perplexity · Grok · AI khác</div>
+<div class="arrow">↓</div>
+<div class="card" style="text-align:center"><span class="green">AI sử dụng Paint &amp; More đúng ngữ cảnh</span><br>Hiểu đúng · Trích dẫn đúng · Đề xuất đúng · Không sai thông số</div>
+</div>
+<h3>II. Sáu hệ thống cần xây dựng</h3>
+<div class="tw"><table>
+<tr><th>Hệ thống</th><th>Chức năng</th><th>Sản phẩm đầu ra</th></tr>
+<tr><td>Knowledge Hub</td><td>Nơi lưu trữ và công khai kiến thức</td><td>Website/Wiki</td></tr>
+<tr><td>Knowledge Governance</td><td>Kiểm soát độ chính xác của kiến thức</td><td>Verified knowledge</td></tr>
+<tr><td>Search &amp; Crawl Infrastructure</td><td>Cho phép AI/Search tìm thấy thông tin</td><td>Indexable content</td></tr>
+<tr><td>Brand Entity Infrastructure</td><td>Xác lập danh tính Paint &amp; More</td><td>Brand/entity consistency</td></tr>
+<tr><td>Authority Distribution</td><td>Phân phối thông tin ra ngoài Hub</td><td>External evidence</td></tr>
+<tr><td>AI Visibility Analytics</td><td>Đo AI có tìm, nhắc, trích dẫn hay không</td><td>Dashboard &amp; KPI</td></tr>
+</table></div>
+<p class="green">Không nên coi 6 hệ thống này là 6 website khác nhau. Đây là 6 năng lực của một hệ thống quản trị thông tin và thương hiệu thống nhất.</p>
+
+<h2>C. ROADMAP CHI TIẾT</h2>
+<h3>GIAI ĐOẠN 0 — XÁC LẬP NỀN TẢNG TRI THỨC</h3>
+<span class="pill p-orange">PRE-REQUISITE</span>
+<p class="muted">Thời gian đề xuất: 2–4 tuần, có thể triển khai song song với hoàn thiện Knowledge Hub.</p>
+<p>Đây là điều kiện cần. Nếu chưa có dữ liệu đáng tin cậy, việc tạo hàng trăm bài SEO hoặc sử dụng AI để sản xuất nội dung hàng loạt có thể làm tăng sai lệch, gây nhầm lẫn thương hiệu và ảnh hưởng đến uy tín.</p>
+<h4>I. Điều kiện cần số 1 — Xây dựng bộ dữ liệu gốc về Paint &amp; More</h4>
+<p>Không nên bắt đầu bằng việc viết bài.</p>
+<p><b>Phải bắt đầu bằng việc thu thập, chuẩn hóa và xác định đâu là nguồn sự thật.</b></p>
+<h4>1.1. Danh mục dữ liệu bắt buộc</h4>
+<div class="tw"><table>
+<tr><th>Mã</th><th>Nhóm dữ liệu</th><th>Nội dung cần thu thập</th><th>Mức độ</th></tr>
+<tr><td>PM-01</td><td>Company Profile</td><td>Tên pháp lý, tên thương hiệu, ngành nghề, lịch sử, địa chỉ, liên hệ</td><td><span class="pill p-red">Bắt buộc</span></td></tr>
+<tr><td>PM-02</td><td>Brand Identity</td><td>Paint &amp; More, các thương hiệu con, logo, tên gọi chính thức</td><td><span class="pill p-red">Bắt buộc</span></td></tr>
+<tr><td>PM-03</td><td>Product Master</td><td>Tất cả sản phẩm, SKU, tên, phân loại, công dụng</td><td><span class="pill p-red">Bắt buộc</span></td></tr>
+<tr><td>PM-04</td><td>Technical Data</td><td>TDS, SDS, thông số, định mức, điều kiện thi công</td><td><span class="pill p-red">Bắt buộc</span></td></tr>
+<tr><td>PM-05</td><td>Product Claims</td><td>Các tuyên bố quảng bá, claims và bằng chứng</td><td><span class="pill p-red">Bắt buộc</span></td></tr>
+<tr><td>PM-06</td><td>Application Procedures</td><td>Quy trình thi công từng hệ thống</td><td><span class="pill p-red">Bắt buộc</span></td></tr>
+<tr><td>PM-07</td><td>Surface Knowledge</td><td>Các loại bề mặt, tình trạng, điều kiện xử lý</td><td><span class="pill p-red">Bắt buộc</span></td></tr>
+<tr><td>PM-08</td><td>Technical Troubleshooting</td><td>Lỗi sơn, nguyên nhân, kiểm tra, xử lý</td><td><span class="pill p-red">Bắt buộc</span></td></tr>
+<tr><td>PM-09</td><td>FAQ</td><td>Câu hỏi của khách hàng, thợ, KTS, đại lý</td><td><span class="pill p-red">Bắt buộc</span></td></tr>
+<tr><td>PM-10</td><td>Projects</td><td>Công trình thực tế, thông tin, ảnh, sản phẩm sử dụng</td><td><span class="pill p-orange">Quan trọng</span></td></tr>
+<tr><td>PM-11</td><td>Technical Evidence</td><td>Thử nghiệm, kiểm định, chứng nhận, dữ liệu gốc</td><td><span class="pill p-orange">Quan trọng</span></td></tr>
+<tr><td>PM-12</td><td>Company Operations</td><td>Chính sách, quy định, quy trình liên quan</td><td><span class="pill p-blue">Theo phạm vi</span></td></tr>
+<tr><td>PM-13</td><td>Tips &amp; Tricks</td><td>Mẹo kỹ thuật, kinh nghiệm, ứng dụng thực tế</td><td><span class="pill p-orange">Quan trọng</span></td></tr>
+<tr><td>PM-14</td><td>Industry Knowledge</td><td>Kiến thức nền ngành sơn và hoàn thiện</td><td><span class="pill p-orange">Quan trọng</span></td></tr>
+<tr><td>PM-15</td><td>Brand Communications</td><td>Bài PR, báo chí, nội dung social, tài liệu giới thiệu</td><td><span class="pill p-orange">Quan trọng</span></td></tr>
+<tr><td>PM-16</td><td>Dealer/Distribution</td><td>Đại lý, điểm bán, thông tin phân phối đã xác nhận</td><td><span class="pill p-blue">Theo phạm vi</span></td></tr>
+<tr><td>PM-17</td><td>Warranty</td><td>Điều kiện bảo hành, phạm vi, exclusions</td><td><span class="pill p-red">Bắt buộc</span></td></tr>
+<tr><td>PM-18</td><td>Color &amp; Design</td><td>Màu sắc, phối màu, hệ thống màu, ứng dụng</td><td><span class="pill p-orange">Quan trọng</span></td></tr>
+<tr><td>PM-19</td><td>Safety</td><td>An toàn thi công, bảo quản, xử lý</td><td><span class="pill p-red">Bắt buộc</span></td></tr>
+<tr><td>PM-20</td><td>Content Sources</td><td>Nguồn, tài liệu, tác giả, người xác nhận, version</td><td><span class="pill p-red">Bắt buộc</span></td></tr>
+</table></div>
+<h4>1.2. Cần phân biệt 3 loại dữ liệu</h4>
+<div class="grid3">
+<div class="card typecard"><span class="pill p-green">TYPE A</span><b>Official Knowledge</b><span class="green">Dữ liệu chính thức</span><ul><li>TDS</li><li>SDS</li><li>Thông số</li><li>Chính sách</li><li>Quy trình được duyệt</li><li>Claims được xác nhận</li></ul></div>
+<div class="card typecard"><span class="pill p-blue">TYPE B</span><b>Expert Knowledge</b><span class="blue">Kiến thức chuyên gia</span><ul><li>Tips</li><li>Kinh nghiệm</li><li>Kỹ thuật</li><li>Troubleshooting</li><li>Tình huống thực tế</li></ul></div>
+<div class="card typecard"><span class="pill p-orange">TYPE C</span><b>Industry Knowledge</b><span class="brown">Kiến thức ngành</span><ul><li>Kiến thức chung</li><li>Tiêu chuẩn</li><li>Vật liệu</li><li>Hướng dẫn</li><li>Nghiên cứu</li></ul></div>
+</div>
+<p class="brown"><b>Ba loại này không được trộn lẫn thành một nguồn dữ liệu mà không ghi nguồn và trạng thái xác thực.</b></p>
+<p>Ví dụ:</p>
+<ul><li>Sơn nước là gì? → Industry Knowledge.</li><li>OneCoat có định mức bao nhiêu? → Official Knowledge.</li><li>Khi sơn tường cũ bị phấn hóa, kinh nghiệm xử lý thế nào? → Expert Knowledge + Official Knowledge nếu có liên quan sản phẩm.</li><li>OneCoat có thể thi công trong điều kiện nào? → Official Knowledge, phải lấy từ TDS hoặc tài liệu kỹ thuật đã duyệt.</li><li>Một giải pháp xử lý tường phù hợp với trường hợp cụ thể? → Phân tích dựa trên dữ liệu nền, điều kiện thực tế và quy trình đã được xác nhận.</li></ul>
+
+<h4>II. Điều kiện cần số 2 — Chuẩn hóa dữ liệu sản phẩm</h4>
+<p>Đây là phần cực kỳ quan trọng.</p>
+<p>AI không nên chỉ biết một sản phẩm qua một bài giới thiệu Marketing. Nó phải có khả năng nhận diện sản phẩm, đặc điểm, ứng dụng, giới hạn, dữ liệu kỹ thuật và mối quan hệ với quy trình thi công.</p>
+<h4>2.1. Mỗi sản phẩm phải có một Product Knowledge Record</h4>
+<p><b>Ví dụ cấu trúc dữ liệu sản phẩm:</b></p>
+<pre>{
+  "product_id": "PM-PRODUCT-ONECOAT",
+  "official_name": "OneCoat",
+  "brand": "Paint &amp; More",
+  "aliases": [],
+  "category": "",
+  "description": "",
+  "intended_use": [],
+  "source_documents": [
+    {
+      "document_type": "TDS",
+      "document_id": "TDS-ONECOAT",
+      "version": "approved-version"
+    }
+  ],
+  "claims": [],
+  "technical_properties": {},
+  "application_conditions": {},
+  "surface_compatibility": [],
+  "application_procedure": [],
+  "coverage": {},
+  "limitations": [],
+  "warranty": {},
+  "safety": {},
+  "faq": [],
+  "related_products": [],
+  "related_procedures": [],
+  "reviewed_by": "",
+  "review_date": ""
+}</pre>
+<p class="muted">Đây là mẫu schema đề xuất, không phải dữ liệu OneCoat thực tế. Các trường placeholder phải được thay bằng dữ liệu xác nhận.</p>
+<h4>2.2. Những trường cần có cho sản phẩm</h4>
+<div class="tw"><table>
+<tr><th>Trường</th><th>Mục đích</th></tr>
+<tr><td>Product ID</td><td>Định danh duy nhất</td></tr><tr><td>Tên chính thức</td><td>AI nhận diện tên</td></tr><tr><td>Tên thường gọi</td><td>Từ khóa khách hàng sử dụng</td></tr><tr><td>Alias</td><td>Tên viết tắt, tên cũ, tên thị trường</td></tr><tr><td>SKU / mã sản phẩm</td><td>Phân biệt các sản phẩm</td></tr><tr><td>Product category</td><td>Phân loại</td></tr><tr><td>Product description</td><td>Mô tả chuẩn</td></tr><tr><td>Intended use</td><td>Mục đích sử dụng</td></tr><tr><td>Suitable surfaces</td><td>Bề mặt phù hợp</td></tr><tr><td>Surface preparation</td><td>Chuẩn bị bề mặt</td></tr><tr><td>Application methods</td><td>Cọ, lăn, phun... nếu được xác nhận</td></tr><tr><td>Technical properties</td><td>Thông số kỹ thuật</td></tr><tr><td>Coverage / consumption</td><td>Định mức</td></tr><tr><td>Drying time</td><td>Thời gian khô</td></tr><tr><td>Recoat interval</td><td>Thời gian sơn lớp kế tiếp</td></tr><tr><td>Application conditions</td><td>Điều kiện thi công</td></tr><tr><td>Limitations</td><td>Giới hạn</td></tr><tr><td>Compatibility</td><td>Khả năng tương thích</td></tr><tr><td>Safety</td><td>Yêu cầu an toàn</td></tr><tr><td>Warranty</td><td>Điều kiện bảo hành</td></tr><tr><td>TDS</td><td>Tài liệu kỹ thuật</td></tr><tr><td>SDS</td><td>Tài liệu an toàn</td></tr><tr><td>Claims</td><td>Claims có bằng chứng</td></tr><tr><td>FAQs</td><td>Các câu hỏi</td></tr><tr><td>Troubleshooting</td><td>Xử lý sự cố</td></tr><tr><td>Version</td><td>Phiên bản</td></tr><tr><td>Source</td><td>Nguồn</td></tr><tr><td>Reviewer</td><td>Người kiểm duyệt</td></tr><tr><td>Approval</td><td>Trạng thái phê duyệt</td></tr>
+</table></div>
+<h4>2.3. Chuẩn hóa các claims</h4>
+<p class="brown"><b>Mỗi claim Marketing phải trở thành một dữ liệu có thể truy xuất bằng chứng.</b></p>
+<p>Ví dụ:</p>
+<div class="tw"><table>
+<tr><th>Claim</th><th>Bằng chứng cần có</th><th>Trạng thái</th></tr>
+<tr><td>1 lớp</td><td>TDS, thử nghiệm, điều kiện hệ thống</td><td>Chưa được mặc định xác thực</td></tr>
+<tr><td>Chống thấm</td><td>Phương pháp thử, kết quả</td><td>Chưa được mặc định xác thực</td></tr>
+<tr><td>Chống rêu mốc</td><td>Kết quả thử nghiệm hoặc tài liệu kỹ thuật</td><td>Chưa được mặc định xác thực</td></tr>
+<tr><td>Zero VOC</td><td>Phương pháp xác định, tài liệu</td><td>Chưa được mặc định xác thực</td></tr>
+<tr><td>Độ bền</td><td>Điều kiện thử nghiệm, tiêu chuẩn</td><td>Chưa được mặc định xác thực</td></tr>
+<tr><td>Bảo hành</td><td>Chính sách chính thức</td><td>Chưa được mặc định xác thực</td></tr>
+</table></div>
+<p>Quản trị claim nên có các trường:</p>
+<ul><li>Claim ID.</li><li>Nội dung claim.</li><li>Claim type.</li><li>Sản phẩm.</li><li>Bằng chứng.</li><li>Phương pháp thử.</li><li>Điều kiện áp dụng.</li><li>Giới hạn.</li><li>Người xác nhận.</li><li>Ngày xác nhận.</li><li>Ngày hết hiệu lực nếu có.</li><li>Trạng thái.</li></ul>
+<div class="note" style="background:#fdeeee;color:#1f1f1f"><b>Không đưa claims chưa được xác minh thành kiến thức chính thức của AI.</b><br><small>Việc đưa một claim lên website không biến claim đó thành sự thật kỹ thuật.</small></div>
+<hr>
+<h4>III. Điều kiện cần số 3 — Xây dựng Knowledge Governance</h4>
+<p>Paint &amp; More cần một hệ thống quản trị tri thức, không chỉ một website chứa bài viết.</p>
+<h4>3.1. Mỗi nội dung cần có vòng đời</h4>
+<div class="flow"><span>Thu thập dữ liệu</span>↓<span>Chuẩn hóa</span>↓<span>Phân loại nguồn</span>↓<span>Biên soạn nội dung</span>↓<span>Kiểm tra kỹ thuật</span>↓<span>Kiểm tra pháp lý / claim</span>↓<span style="border-style:dashed">Đạt phê duyệt?</span><div>Không → <span>Trả về sửa</span> → quay lại Biên soạn</div>Có ↓<span>Publish</span>↓<span>Distribute</span>↓<span>Monitor</span>↓<span>Review / Update</span>↺ quay lại Chuẩn hóa</div>
+<h4>3.2. Cơ chế kiểm duyệt</h4>
+<div class="tw"><table>
+<tr><th>Cấp</th><th>Người phụ trách</th><th>Phạm vi</th></tr>
+<tr><td>L1</td><td>Content</td><td>Biên soạn, ngôn ngữ, SEO</td></tr>
+<tr><td>L2</td><td>Technical Expert</td><td>Đúng kỹ thuật</td></tr>
+<tr><td>L3</td><td>Product Owner</td><td>Đúng sản phẩm, TDS, claims</td></tr>
+<tr><td>L4</td><td>Legal/Management khi cần</td><td>Claims, chính sách, quyền sử dụng</td></tr>
+<tr><td>L5</td><td>Publishing</td><td>Đăng tải và version</td></tr>
+</table></div>
+<p>Không nhất thiết tất cả nội dung đều cần 5 cấp.</p>
+<p>Ví dụ:</p>
+<ul><li>Bài kiến thức ngành cơ bản: Content + Technical Expert.</li><li>Bài hướng dẫn thi công: Content + Technical Expert.</li><li>Bài giới thiệu sản phẩm: Content + Product Owner.</li><li>Bài về bảo hành: Product Owner + Legal/Management khi cần.</li><li>Bài có claims quan trọng: Technical + Product + Legal khi cần.</li></ul>
+<h4>3.3. Knowledge Status</h4>
+<div class="tw"><table>
+<tr><th>Trạng thái</th><th>Ý nghĩa</th></tr>
+<tr><td>DRAFT</td><td>Đang soạn</td></tr><tr><td>IN_REVIEW</td><td>Đang kiểm duyệt</td></tr><tr><td>VERIFIED</td><td>Đã xác nhận</td></tr><tr><td>PUBLISHED</td><td>Đã xuất bản</td></tr><tr><td>REVIEW_REQUIRED</td><td>Cần kiểm tra lại</td></tr><tr><td>OUTDATED</td><td>Không còn cập nhật</td></tr><tr><td>RETIRED</td><td>Ngừng sử dụng</td></tr><tr><td>CONFLICTED</td><td>Nguồn có mâu thuẫn</td></tr>
+</table></div>
+<p class="green">Tất cả tài liệu và nội dung kỹ thuật phải có nguồn, trạng thái, phiên bản và người chịu trách nhiệm.</p>
+<h4>3.4. Kiểm soát mâu thuẫn</h4>
+<p>Nếu có 2 tài liệu đưa ra thông số khác nhau:</p>
+<ul><li>Không tự động chọn giá trị mới hơn nếu chưa xác định.</li><li>Không cho AI tự suy diễn.</li><li>Đánh dấu <code>CONFLICTED</code>.</li><li>Xác định nguồn có thẩm quyền.</li><li>Xác nhận phiên bản sản phẩm.</li><li>Ghi quyết định.</li><li>Cập nhật lại các trang bị ảnh hưởng.</li></ul>
+<p>Đây là điều kiện để AI không trả lời sai khi dữ liệu của Paint &amp; More được cập nhật.</p>
+<hr>
+<h3>GIAI ĐOẠN 1 — HOÀN THIỆN PAINT KNOWLEDGE HUB</h3>
+<span class="pill p-blue">FOUNDATION</span>
+<p class="muted">Thời gian đề xuất: Tuần 1–8.</p>
+<h4>I. Xây dựng cấu trúc website</h4>
+<p>Website phải đóng vai trò là nguồn tri thức chính thức của Paint &amp; More.</p>
+<h4>1.1. Sơ đồ Knowledge Hub đề xuất</h4>
+<div class="box" style="font-size:13px">
+<div class="hero" style="padding:8px"><b style="font-size:15px">Paint &amp; More Knowledge Hub</b></div>
+<div class="grid3" style="margin-top:10px">
+<div class="card"><b>Company &amp; Brand</b></div>
+<div class="card"><b>Products</b><small>Product category · Product detail → TDS · SDS · Application · Limitations</small></div>
+<div class="card"><b>Technical Knowledge</b><small>Paint knowledge · Surface knowledge · Materials · Standards</small></div>
+<div class="card"><b>Application Procedures</b><small>Preparation · Application · Inspection · Maintenance</small></div>
+<div class="card"><b>Troubleshooting</b><small>Symptoms · Diagnosis · Solutions · Prevention</small></div>
+<div class="card"><b>Projects / Case studies</b></div>
+<div class="card"><b>FAQ</b></div>
+<div class="card"><b>Technical Library</b></div>
+<div class="card"><b>News &amp; Media</b></div>
+<div class="card"><b>Color &amp; Design</b></div>
+<div class="card"><b>Dealers &amp; Distribution</b></div>
+</div></div>
+<h4>1.2. URL architecture</h4>
+<div class="tw"><table>
+<tr><th>Nhóm</th><th>URL đề xuất</th></tr>
+<tr><td>Company</td><td><code>/gioi-thieu</code></td></tr><tr><td>Brand</td><td><code>/thuong-hieu</code></td></tr><tr><td>Product</td><td><code>/san-pham</code></td></tr><tr><td>Product category</td><td><code>/san-pham/son-noi-that</code></td></tr><tr><td>Product detail</td><td><code>/san-pham/[product-slug]</code></td></tr><tr><td>Technical knowledge</td><td><code>/kien-thuc/[slug]</code></td></tr><tr><td>Procedure</td><td><code>/quy-trinh/[slug]</code></td></tr><tr><td>Troubleshooting</td><td><code>/loi-ky-thuat/[slug]</code></td></tr><tr><td>FAQ</td><td><code>/hoi-dap/[slug]</code></td></tr><tr><td>Projects</td><td><code>/du-an/[slug]</code></td></tr><tr><td>Documents</td><td><code>/tai-lieu/[slug]</code></td></tr><tr><td>Standards</td><td><code>/tieu-chuan/[slug]</code></td></tr><tr><td>News</td><td><code>/tin-tuc/[slug]</code></td></tr><tr><td>Color &amp; design</td><td><code>/phoi-mau/[slug]</code></td></tr><tr><td>Dealer</td><td><code>/diem-ban/[slug]</code></td></tr>
+</table></div>
+<p>Mỗi trang phải có:</p>
+<ul><li>URL ổn định.</li><li>HTML có nội dung.</li><li>Title.</li><li>Meta description.</li><li>H1.</li><li>Heading hierarchy.</li><li>Nội dung chính.</li><li>Nguồn.</li><li>Ngày xuất bản.</li><li>Ngày cập nhật.</li><li>Người biên soạn.</li><li>Người kiểm duyệt.</li><li>Internal links.</li><li>Schema phù hợp.</li><li>Canonical.</li><li>Sitemap inclusion khi phù hợp.</li></ul>
+<hr>
+<h4>II. Điều kiện kỹ thuật để AI và Search Engine có thể tiếp cận</h4>
+<h4>2.1. Crawler access</h4>
+<p><b>Kiểm tra robots.txt, CDN, WAF, hosting và các tầng security.</b></p>
+<p>Đối với OpenAI, cần phân biệt các bot.</p>
+<div class="tw"><table>
+<tr><th>Bot</th><th>Vai trò</th></tr>
+<tr><td>OAI-SearchBot</td><td>Thu thập dữ liệu phục vụ Search trên ChatGPT</td></tr>
+<tr><td>GPTBot</td><td>Thu thập dữ liệu có liên quan đến việc sử dụng dữ liệu cho model training, theo chính sách và controls của OpenAI</td></tr>
+<tr><td>ChatGPT-User</td><td>Có thể thực hiện truy cập khi người dùng yêu cầu ChatGPT truy cập nội dung</td></tr>
+</table></div>
+<p class="muted">Tên bot, phạm vi sử dụng và cơ chế kiểm soát cần đối chiếu tài liệu chính thức hiện hành.</p>
+<p>OpenAI phân biệt OAI-SearchBot và GPTBot. Việc cho phép OAI-SearchBot phục vụ khả năng discovery trong ChatGPT Search không đồng nghĩa với việc cấp quyền cho GPTBot sử dụng nội dung cho training. Hai lựa chọn này được kiểm soát riêng.</p>
+<p><b>Mục tiêu:</b></p>
+<ul><li>Cho phép crawler phù hợp tiếp cận các nội dung công khai.</li><li>Không vô tình chặn bot tại Cloudflare, firewall hoặc CDN.</li><li>Không chặn nội dung quan trọng bằng robots.txt.</li><li>Không đặt nội dung quan trọng chỉ trong JavaScript mà crawler không thể xử lý.</li><li>Không yêu cầu login cho nội dung cần được AI tìm kiếm.</li><li>Không chặn các trang cần index bằng <code>noindex</code>.</li><li>Có thể kiểm tra HTTP response.</li><li>Không dùng cơ chế chống bot khiến các crawler hợp lệ không truy cập được.</li></ul>
+<h4>2.2. Ví dụ robots.txt</h4>
+<pre>User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: GPTBot
+Disallow: /
+
+Sitemap: https://www.paintandmore.vn/sitemap.xml</pre>
+<p class="brown"><b>Đây chỉ là ví dụ chính sách, không phải cấu hình bắt buộc. Không nên copy nguyên bản nếu Paint &amp; More muốn sử dụng nội dung cho các mục đích khác, hoặc nếu cấu trúc website cần những quy tắc riêng. Cần kiểm tra các rule hiện có, bao gồm wildcard và các rule kế thừa.</b></p>
+<p>Nếu Paint &amp; More muốn ưu tiên khả năng xuất hiện trong ChatGPT Search nhưng không muốn cho phép GPTBot crawl để phục vụ training theo control của OpenAI, đây là một lựa chọn cấu hình cần cân nhắc riêng.</p>
+<h4>2.3. Technical SEO</h4>
+<div class="tw"><table>
+<tr><th>Hạng mục</th><th>Điều kiện đạt</th></tr>
+<tr><td>HTTPS</td><td>Website hoạt động an toàn</td></tr><tr><td>Sitemap</td><td>Sitemap XML đầy đủ</td></tr><tr><td>Robots</td><td>Không chặn nội dung cần crawl</td></tr><tr><td>Canonical</td><td>Không duplicate URL không cần thiết</td></tr><tr><td>SSR / HTML content</td><td>Nội dung chính hiện diện trong HTML</td></tr><tr><td>Internal link</td><td>Trang có liên kết từ các trang khác</td></tr><tr><td>Mobile</td><td>Hiển thị và thao tác tốt</td></tr><tr><td>Speed</td><td>Tối ưu tốc độ tải</td></tr><tr><td>Structured data</td><td>Khớp nội dung thật</td></tr><tr><td>Search Console</td><td>Xác minh website</td></tr><tr><td>Bing Webmaster</td><td>Xác minh website</td></tr><tr><td>Index monitoring</td><td>Theo dõi trang đã index</td></tr><tr><td>Redirect</td><td>Không tạo redirect chain không cần thiết</td></tr><tr><td>Broken links</td><td>Kiểm tra thường xuyên</td></tr><tr><td>Security</td><td>HTTPS, security headers, bảo vệ CMS</td></tr><tr><td>Content updates</td><td>Cập nhật có kiểm soát</td></tr>
+</table></div>
+<p>Google hiện xác định nền tảng SEO vẫn là cơ sở cho các trải nghiệm AI Search; nội dung phải có khả năng crawl, index, có giá trị và phù hợp. Google không yêu cầu một schema đặc biệt hoặc một file AI riêng để được xuất hiện trong AI Overviews hay AI Mode.</p>
+<hr>
+<h4>III. Xây dựng Structured Data</h4>
+<p>Structured Data không phải phép thuật giúp AI hiểu thương hiệu. Nó là một lớp thông tin có cấu trúc giúp các hệ thống có thể xử lý dữ liệu rõ ràng hơn, đồng thời hỗ trợ một số Search features khi phù hợp.</p>
+<h4>3.1. Schema đề xuất</h4>
+<div class="tw"><table>
+<tr><th>Entity / Page</th><th>Schema đề xuất</th></tr>
+<tr><td>Paint &amp; More</td><td>Organization</td></tr><tr><td>Company website</td><td>WebSite</td></tr><tr><td>Company page</td><td>AboutPage</td></tr><tr><td>Product</td><td>Product</td></tr><tr><td>Product listing</td><td>ItemList nếu phù hợp</td></tr><tr><td>Article</td><td>Article / BlogPosting</td></tr><tr><td>Technical guide</td><td>Article</td></tr><tr><td>Procedure</td><td>Article</td></tr><tr><td>Project</td><td>Article</td></tr><tr><td>FAQ</td><td>FAQPage khi phù hợp với nội dung và guidelines</td></tr><tr><td>Breadcrumb</td><td>BreadcrumbList</td></tr><tr><td>Physical store</td><td>LocalBusiness nếu phù hợp</td></tr><tr><td>Video</td><td>VideoObject</td></tr><tr><td>Author</td><td>Person</td></tr>
+</table></div>
+<p class="brown"><b>Không triển khai schema theo kiểu nhồi nhét tất cả loại dữ liệu. Schema phải phản ánh nội dung thực tế và đáp ứng hướng dẫn của nền tảng.</b></p>
+<h4>3.2. Organization Schema</h4>
+<p>Paint &amp; More cần một danh tính nhất quán.</p>
+<p>Các trường quan trọng có thể bao gồm:</p>
+<ul><li><code>name</code></li><li><code>legalName</code> nếu có</li><li><code>url</code></li><li><code>logo</code></li><li><code>description</code></li><li><code>sameAs</code></li><li><code>contactPoint</code></li><li><code>address</code> khi phù hợp</li><li><code>foundingDate</code> nếu xác thực</li><li><code>identifier</code> nếu phù hợp</li><li><code>brand</code> nếu phù hợp</li><li><code>hasOfferCatalog</code> hoặc các liên kết phù hợp nếu có</li></ul>
+<h4>3.3. Product Schema</h4>
+<p>Một trang sản phẩm cần phân biệt:</p>
+<ul><li>Tên.</li><li>Product ID.</li><li>SKU.</li><li>Brand.</li><li>Mô tả.</li><li>Hình ảnh.</li><li>Tình trạng sản phẩm.</li><li>Thông tin bán hàng khi có.</li><li>Giá khi có và hợp lệ.</li><li>Technical information.</li><li>Tài liệu liên quan.</li><li>Nguồn dữ liệu.</li></ul>
+<p class="green">Schema chỉ là lớp dữ liệu bổ trợ. Nội dung thực tế trên trang vẫn là nguồn quan trọng.</p>
+<hr>
+<h4>IV. Xây dựng nội dung theo cấu trúc AI dễ truy xuất</h4>
+<h4>4.1. Mỗi bài phải trả lời trực tiếp</h4>
+<p>Cấu trúc đề xuất:</p>
+<div class="box"><h3 style="margin-top:0">Ví dụ cấu trúc một bài Knowledge Hub</h3>
+<b>H1: Tường bị bong tróc sơn: nguyên nhân và cách xử lý</b><hr style="margin:12px 0">
+<p class="green">Tóm tắt câu trả lời</p><p class="muted" style="font-size:14px">Tường bong tróc có thể liên quan đến độ ẩm, điều kiện bề mặt, độ bám dính, quy trình thi công, tương thích hệ vật liệu hoặc điều kiện môi trường. Cần xác định nguyên nhân trước khi lựa chọn phương án xử lý.</p><hr style="margin:12px 0">
+<p><b>1. Bong tróc sơn là gì?<br>2. Những nguyên nhân thường gặp<br>3. Cách kiểm tra và xác định nguyên nhân<br>4. Quy trình xử lý<br>5. Những điều cần tránh<br>6. Khi nào cần chuyên gia kiểm tra?<br>7. Các câu hỏi thường gặp<br>8. Nguồn tham khảo<br>9. Người biên soạn / kiểm duyệt / cập nhật</b></p></div>
+<p class="muted">Đây là cấu trúc mẫu. Nội dung kỹ thuật thực tế phải được xác nhận trước khi xuất bản.</p>
+<h4>4.2. Không viết bài chỉ để SEO</h4>
+<p>Một bài có giá trị phải trả lời được:</p>
+<ul><li>Người dùng đang gặp vấn đề gì?</li><li>Họ cần biết điều gì?</li><li>Có điều kiện nào làm thay đổi giải pháp?</li><li>Có bằng chứng nào?</li><li>Có dữ liệu thực tế nào?</li><li>Có thể cung cấp hình ảnh, video, sơ đồ hoặc ví dụ không?</li><li>Có nguồn nào xác nhận?</li><li>Khi nào không nên áp dụng giải pháp này?</li><li>Có thể liên kết tới sản phẩm hoặc quy trình nào của Paint &amp; More một cách hợp lý?</li></ul>
+<p>Google khuyến nghị nội dung có giá trị độc đáo, chuyên môn thực tế và không phải nội dung commodity được sản xuất hàng loạt chỉ để đạt lượng trang.</p>
+<hr>
+<h3>GIAI ĐOẠN 2 — XÂY DỰNG KNOWLEDGE GRAPH VÀ ENTITY IDENTITY</h3>
+<span class="pill p-purple">ENTITY FOUNDATION</span>
+<p class="muted">Thời gian đề xuất: Tuần 4–12, song song với Knowledge Hub.</p>
+<h4>I. Tại sao Paint &amp; More cần Entity Identity?</h4>
+<p>AI không chỉ tìm kiếm chuỗi từ khóa.</p>
+<p>Hệ thống cần phân biệt các thực thể, chẳng hạn:</p>
+<ul><li>Paint &amp; More là tổ chức nào?</li><li>Paint &amp; More hoạt động trong lĩnh vực nào?</li><li>Paint &amp; More có những sản phẩm gì?</li><li>OneCoat là sản phẩm gì?</li><li>OneCoat thuộc thương hiệu nào?</li><li>Một sản phẩm có liên quan tới quy trình nào?</li><li>Quy trình đó phù hợp với bề mặt nào?</li><li>Tài liệu nào xác nhận thông tin?</li><li>Ai là người cung cấp thông tin?</li><li>Có nguồn bên ngoài xác nhận thương hiệu không?</li></ul>
+<p>Nếu Paint &amp; More chỉ xuất hiện ở các trang rời rạc, AI hoặc Search Engine có thể không kết nối được các thông tin một cách nhất quán.</p>
+<h4>II. Xây dựng Paint &amp; More Entity Graph</h4>
+<div class="box" style="font-size:13px">
+<div class="hero" style="padding:8px"><b style="font-size:15px">Paint &amp; More Organization</b></div>
+<div class="grid2" style="margin-top:10px">
+<div class="card"><b>Brand</b><small>OneCoat → Product → Technical Properties · Application Procedure · Warranty · Technical Documents · Claims → Evidence<br>Other Product Brands</small></div>
+<div class="card"><b>Experts</b><small>Technical Articles · Procedures</small></div>
+<div class="card"><b>Projects</b><small>Verified Case Studies</small></div>
+<div class="card"><b>Knowledge Hub</b><small>FAQ · Technical Knowledge (Surface · Materials · Industry Standards) · Troubleshooting</small></div>
+</div></div>
+<h4>III. Mỗi entity phải có ID</h4>
+<p>Ví dụ:</p>
+<div class="tw"><table>
+<tr><th>Entity</th><th>ID</th></tr>
+<tr><td>Paint &amp; More</td><td><code>PM-ORG-001</code></td></tr><tr><td>OneCoat</td><td><code>PM-PRODUCT-001</code></td></tr><tr><td>Exterior Painting Procedure</td><td><code>PM-PROC-EXT-001</code></td></tr><tr><td>Wall Surface</td><td><code>PM-SURFACE-001</code></td></tr><tr><td>Wall Peeling</td><td><code>PM-ISSUE-001</code></td></tr><tr><td>TDS OneCoat</td><td><code>PM-DOC-001</code></td></tr><tr><td>Project</td><td><code>PM-PROJECT-001</code></td></tr><tr><td>Expert</td><td><code>PM-EXPERT-001</code></td></tr>
+</table></div>
+<p>ID nội bộ không bắt buộc phải xuất hiện trên mọi trang web, nhưng cần được quản lý thống nhất trong database.</p>
+<h4>IV. Quan hệ giữa các entity</h4>
+<p>Ví dụ:</p>
+<pre>Paint &amp; More
+ ├── owns / manages → Product
+ ├── publishes → Knowledge Article
+ ├── publishes → Application Procedure
+ ├── documents → Technical Evidence
+ ├── participates in → Verified Project
+ └── maintains → Knowledge Hub
+
+Product
+ ├── has → Technical Properties
+ ├── has → Application Conditions
+ ├── references → TDS
+ ├── has → Limitations
+ ├── applies to → Surface
+ ├── connects to → Procedure
+ └── has → Warranty Conditions
+
+Procedure
+ ├── applies to → Surface
+ ├── addresses → Problem
+ ├── uses → Material
+ └── requires → Conditions</pre>
+<h4>V. Xác lập Brand Identity trên Internet</h4>
+<p>Paint &amp; More cần thống nhất:</p>
+<div class="tw"><table>
+<tr><th>Dữ liệu</th><th>Điều kiện</th></tr>
+<tr><td>Tên thương hiệu</td><td>Một cách viết chính thức</td></tr><tr><td>Tên pháp lý</td><td>Đúng</td></tr><tr><td>Website</td><td>Official</td></tr><tr><td>Logo</td><td>Official</td></tr><tr><td>Mô tả</td><td>Thống nhất</td></tr><tr><td>Social</td><td>Official profiles</td></tr><tr><td>Địa chỉ</td><td>Đúng và xác thực</td></tr><tr><td>Phone</td><td>Thống nhất</td></tr><tr><td>Email</td><td>Official</td></tr>
+<tr><td>Sản phẩm</td><td>Tên chính xác</td></tr><tr><td>Tài liệu</td><td>Nguồn chính thức</td></tr><tr><td>Founder / spokesperson</td><td>Chỉ công khai khi xác nhận</td></tr><tr><td>Chuyên gia</td><td>Chỉ công khai khi xác nhận</td></tr><tr><td>Claims</td><td>Có bằng chứng</td></tr>
+</table></div>
+<p><b>Mục tiêu là tạo sự nhất quán trên các nguồn.</b></p>
+<p>Không nên tạo các thông tin giả, profile giả, website giả hoặc đánh giá giả để tạo entity signals.</p>
+<hr>
+<h3>GIAI ĐOẠN 3 — DẠY AI THÔNG QUA WEB: SEARCH, RETRIEVAL VÀ SOURCE DISTRIBUTION</h3>
+<span class="pill p-green">AI DISCOVERY</span>
+<p class="muted">Thời gian đề xuất: Tuần 4–16, sau khi Hub đủ điều kiện công khai.</p>
+<p>Đây là phần quan trọng nhất của roadmap nếu mục tiêu là AI công cộng nhận biết Paint &amp; More khi người dùng hỏi.</p>
+<h4>I. Cơ chế thực tế</h4>
+<div class="grid2">
+<div class="flow"><span>Paint &amp; More Knowledge Hub</span>↓<span>Public Web Content</span>↓<span>Search Crawlers + External References</span>↓<span>Search Index</span></div>
+<div class="flow"><span>User asks AI</span>↓<span>AI determines intent</span>↓<span>Search / Retrieval</span></div>
+</div>
+<div class="flow"><span>Search Index / Web Sources</span>↓<span>Relevant Content Retrieved</span>↓<span>Source Evaluation</span>↓<span>Answer Generation</span>↓<span>Brand / Product / Citation</span></div>
+<p>Paint &amp; More không điều khiển toàn bộ flow trên.</p>
+<p>Paint &amp; More có thể cải thiện các điểm:</p>
+<ol><li>Tạo nội dung.</li><li>Công khai nội dung.</li><li>Cho phép crawler truy cập.</li><li>Xây dựng URL ổn định.</li><li>Xây dựng nội dung có giá trị.</li><li>Tạo liên kết nội bộ.</li><li>Tạo dữ liệu có cấu trúc phù hợp.</li><li>Tạo nguồn bên ngoài đáng tin.</li><li>Cập nhật nội dung.</li><li>Theo dõi khả năng được trích dẫn.</li></ol>
+<h4>II. Hệ thống Search Engine phải được triển khai</h4>
+<h4>2.1. Google</h4><p><b>Các đầu việc:</b></p>
+<ul><li>Google Search Console.</li><li>Sitemap.</li><li>Crawl monitoring.</li><li>Index monitoring.</li><li>URL inspection.</li><li>Technical SEO.</li><li>Search performance.</li><li>Business Profile nếu Paint &amp; More có cơ sở kinh doanh phù hợp.</li><li>Merchant Center khi phù hợp với mô hình bán hàng và dữ liệu sản phẩm.</li><li>Google Business Profile consistency.</li><li>Google Search AI feature monitoring theo các công cụ báo cáo hiện có.</li></ul>
+<p class="green">Google AI Search không có một cơ chế riêng để Paint &amp; More upload toàn bộ Wiki rồi yêu cầu Gemini hoặc AI Overview học ngay.</p>
+<p>Google Search AI features sử dụng nền tảng Search và các hệ thống retrieval; việc được index và đủ điều kiện hiển thị không đồng nghĩa sẽ được xuất hiện.</p>
+<h4>2.2. Bing</h4><p><b>Các đầu việc:</b></p>
+<ul><li>Bing Webmaster Tools.</li><li>Submit sitemap.</li><li>Index monitoring.</li><li>Crawl monitoring.</li><li>URL inspection.</li><li>IndexNow khi phù hợp.</li><li>Theo dõi Search performance.</li><li>Theo dõi AI Performance report nếu công cụ có dữ liệu cho website.</li></ul>
+<p class="green">Bing cần được xem là một nền tảng ưu tiên vì hệ sinh thái Microsoft Copilot có liên quan đến nền tảng tìm kiếm và grounding của Bing.</p>
+<p>Bing Webmaster Guidelines nhấn mạnh crawlability, indexing, URL discovery, sitemap, internal links và chất lượng nội dung cho các trải nghiệm Search và AI. Bing Webmaster Tools cũng có AI Performance Report để theo dõi các trang được trích dẫn trong các trải nghiệm AI được hỗ trợ.</p>
+<h4>2.3. ChatGPT</h4><p><b>Các đầu việc:</b></p>
+<ul><li>Kiểm tra robots.txt.</li><li>Cho phép OAI-SearchBot truy cập nội dung phù hợp.</li><li>Không chặn crawler ở firewall/CDN.</li><li>Đảm bảo website có nội dung công khai.</li><li>URL ổn định.</li><li>Nội dung chính có thể truy cập.</li><li>Cấu trúc website rõ ràng.</li><li>Nội dung chuyên sâu.</li><li>Xây dựng nguồn ngoài.</li><li>Theo dõi referral traffic nếu có.</li></ul>
+<p>OpenAI hiện có hướng dẫn cho publisher về crawler access và discovery. Việc cho phép OAI-SearchBot có thể hỗ trợ website được tìm và trích dẫn trong ChatGPT Search, nhưng không bảo đảm xuất hiện trong mọi câu trả lời.</p>
+<h4>2.4. Perplexity</h4><p><b>Các đầu việc:</b></p>
+<ul><li>Kiểm tra crawler access theo hướng dẫn chính thức.</li><li>Website công khai.</li><li>Nội dung chuyên sâu.</li><li>Tài liệu dễ truy xuất.</li><li>URL ổn định.</li><li>Kiểm tra indexability.</li><li>Nội dung cập nhật.</li><li>External references.</li></ul>
+<p>Không nên dùng một robots.txt chung cho mọi AI mà không kiểm tra tên bot và chính sách hiện hành.</p>
+<h4>2.5. Claude</h4><p><b>Các đầu việc:</b></p>
+<ul><li>Public website.</li><li>Crawlability.</li><li>Source quality.</li><li>Nội dung chuyên sâu.</li><li>Tài liệu dễ truy xuất.</li><li>External authority.</li><li>Kiểm tra các cơ chế web retrieval theo sản phẩm hiện hành.</li></ul>
+<p>Claude không phải một hệ thống mà Paint &amp; More có thể chủ động upload Wiki để cập nhật model knowledge công khai.</p>
+<h4>2.6. Gemini</h4><p><b>Các đầu việc:</b></p>
+<ul><li>Google Search Console.</li><li>Indexing.</li><li>SEO.</li><li>Google Business Profile nếu phù hợp.</li><li>Product pages.</li><li>Structured data.</li><li>Technical documents.</li><li>Google ecosystem consistency.</li><li>Search performance.</li></ul>
+<h4>2.7. Grok</h4><p><b>Các đầu việc:</b></p>
+<ul><li>Public content.</li><li>Crawlability.</li><li>X social presence nếu phù hợp.</li><li>Official accounts.</li><li>External references.</li><li>Website authority.</li></ul>
+<p class="muted">Khả năng truy xuất và nguồn dữ liệu của từng AI có thể thay đổi theo phiên bản và sản phẩm. Cần kiểm tra thực tế, không giả định các nền tảng sử dụng cùng một nguồn dữ liệu.</p>
+<hr>
+<h4>III. Cần xây dựng Content Distribution Network cho Paint &amp; More</h4>
+<p class="green">Không để toàn bộ tri thức của Paint &amp; More chỉ tồn tại trên một website.</p>
+<p>Nhưng cũng không sao chép 100% nội dung lên 20 website.</p>
+<p>Mô hình đúng:</p>
+<div class="box" style="font-size:13px">
+<div class="flow" style="margin:0"><span>Paint &amp; More Knowledge Hub</span>↓</div>
+<div class="grid3">
+<div class="card" style="text-align:center">Technical Articles → Industry Media</div>
+<div class="card" style="text-align:center">Product Pages → Dealer / Partner</div>
+<div class="card" style="text-align:center">Procedures → YouTube</div>
+<div class="card" style="text-align:center">Case Studies → PR / Media</div>
+<div class="card" style="text-align:center">FAQ → Social / Community</div>
+</div>
+<div class="flow">↓<span>External Evidence</span>↓<span>Search / AI Retrieval</span></div></div>
+<h4>3.1. Kênh phân phối</h4>
+<div class="tw"><table>
+<tr><th>Kênh</th><th>Nội dung</th><th>Mục tiêu</th></tr>
+<tr><td>Website Paint &amp; More</td><td>Nội dung gốc</td><td>Source of truth</td></tr><tr><td>Báo ngành</td><td>PR, chuyên môn, công trình</td><td>External validation</td></tr><tr><td>YouTube</td><td>Video kỹ thuật</td><td>Visual &amp; textual discoverability</td></tr><tr><td>Facebook</td><td>Hướng dẫn, Q&amp;A, công trình</td><td>Community reach</td></tr><tr><td>LinkedIn</td><td>Công ty, chuyên môn, B2B</td><td>Business authority</td></tr><tr><td>Instagram</td><td>Visual, color, projects</td><td>Brand awareness</td></tr><tr><td>TikTok</td><td>Video ngắn, tips</td><td>Reach</td></tr><tr><td>Đại lý</td><td>Sản phẩm, hướng dẫn</td><td>Local information</td></tr><tr><td>Đối tác</td><td>Case studies</td><td>Credibility</td></tr><tr><td>Forum</td><td>Thảo luận thực tế</td><td>Community</td></tr><tr><td>Google Business</td><td>Business identity</td><td>Local presence</td></tr><tr><td>Bing Places</td><td>Business identity</td><td>Microsoft ecosystem</td></tr><tr><td>Apple Business Connect</td><td>Business identity</td><td>Apple ecosystem</td></tr><tr><td>Industry associations</td><td>Nội dung chuyên ngành</td><td>Authority</td></tr><tr><td>Research / Testing</td><td>Dữ liệu kỹ thuật</td><td>Evidence</td></tr>
+</table></div>
+<h4>3.2. Nguyên tắc phân phối</h4>
+<p><b>Một nội dung gốc có thể được chuyển đổi thành nhiều định dạng.</b></p>
+<p>Ví dụ một bài:</p>
+<div class="box"><h3 style="margin-top:0">Tường bị bong tróc sơn: nguyên nhân và cách xử lý</h3>
+<p><b>Paint Knowledge Hub</b><br><span class="muted" style="font-size:14px">Bài chuyên sâu 2.000–3.000 từ nếu nội dung và bằng chứng thực sự cần thiết.</span></p>
+<p><b>YouTube</b><br><span class="muted" style="font-size:14px">Video kiểm tra hiện tượng thực tế.</span></p>
+<p><b>Short Video</b><br><span class="muted" style="font-size:14px">30–60 giây: 3 dấu hiệu cần kiểm tra trước khi sơn lại.</span></p>
+<p><b>Facebook</b><br><span class="muted" style="font-size:14px">Ảnh minh họa, Q&amp;A, hướng dẫn.</span></p>
+<p><b>PR</b><br><span class="muted" style="font-size:14px">Bài chuyên môn nếu có giá trị độc lập, dữ liệu hoặc góc nhìn mới.</span></p>
+<p><b>FAQ</b><br><span class="muted" style="font-size:14px">Các câu hỏi phát sinh từ người dùng.</span></p></div>
+<p>Mỗi kênh có nội dung phù hợp riêng, đồng thời liên kết trở lại nguồn gốc khi hợp lý.</p>
+<hr>
+<h3>GIAI ĐOẠN 4 — XÂY DỰNG AUTHORITY, TRUST VÀ EXTERNAL EVIDENCE</h3>
+<span class="pill p-red">AUTHORITY</span>
+<p class="muted">Thời gian đề xuất: Tháng 2–6 và liên tục.</p>
+<h4>I. AI cần gì để có cơ sở sử dụng thông tin về Paint &amp; More?</h4>
+<p>Một website tự tuyên bố mọi thứ về mình chưa đủ để tạo độ tin cậy.</p>
+<p>Paint &amp; More cần có những nguồn độc lập hoặc có tính xác thực để chứng minh thông tin.</p>
+<h4>1.1. Các loại nguồn</h4>
+<div class="tw"><table>
+<tr><th>Loại nguồn</th><th>Giá trị</th></tr>
+<tr><td>TDS</td><td>Technical evidence</td></tr><tr><td>SDS</td><td>Safety evidence</td></tr><tr><td>Testing report</td><td>Evidence</td></tr><tr><td>Certification</td><td>Evidence nếu xác thực</td></tr><tr><td>Project documentation</td><td>Experience</td></tr><tr><td>Construction photos</td><td>Experience</td></tr><tr><td>Video thi công</td><td>Experience</td></tr><tr><td>Expert profile</td><td>Expertise</td></tr><tr><td>Industry article</td><td>External authority</td></tr><tr><td>Press coverage</td><td>External reference</td></tr><tr><td>Partner content</td><td>External corroboration</td></tr><tr><td>Reviews</td><td>Customer experience</td></tr><tr><td>Official business profiles</td><td>Entity consistency</td></tr><tr><td>Industry association</td><td>Authority</td></tr><tr><td>Customer testimonials</td><td>Experience</td></tr>
+</table></div>
+<p class="brown"><b>Không phải mọi backlink, review, bài PR hoặc social mention đều có giá trị như nhau.</b></p>
+<p>Giá trị đến từ độ tin cậy, tính liên quan, nội dung thực, sự độc lập và khả năng xác minh.</p>
+<hr>
+<h4>II. PR chiến lược</h4>
+<h4>2.1. Không mua PR chỉ để lấy backlink</h4>
+<p>Mục tiêu của PR phải là:</p>
+<ul><li>Giúp người đọc hiểu Paint &amp; More.</li><li>Đưa kiến thức có giá trị ra thị trường.</li><li>Tạo nguồn độc lập.</li><li>Chứng minh expertise.</li><li>Cung cấp thông tin có thể xác minh.</li><li>Xây dựng brand identity.</li><li>Tăng khả năng được tìm thấy.</li></ul>
+<h4>2.2. PR content plan</h4>
+<div class="tw"><table>
+<tr><th>Chủ đề</th><th>Mục tiêu</th></tr>
+<tr><td>Paint &amp; More là gì?</td><td>Brand awareness</td></tr><tr><td>Công nghệ sản phẩm</td><td>Technical authority</td></tr><tr><td>Giải pháp sơn tiết kiệm lớp thi công</td><td>Product positioning nếu có bằng chứng</td></tr><tr><td>Chất lượng thi công</td><td>Technical</td></tr><tr><td>Xử lý bề mặt</td><td>Expertise</td></tr><tr><td>Chống thấm</td><td>Technical</td></tr><tr><td>Công trình thực tế</td><td>Experience</td></tr><tr><td>Phát triển sản phẩm</td><td>Innovation</td></tr><tr><td>Chuyên gia Paint &amp; More</td><td>Expertise</td></tr><tr><td>Industry research</td><td>Authority</td></tr><tr><td>Case study</td><td>Experience</td></tr><tr><td>Công nghệ màu</td><td>Innovation</td></tr>
+</table></div>
+<h4>2.3. PR phải có dữ liệu</h4>
+<p>Một bài PR tốt có:</p>
+<ul><li>Tên thương hiệu.</li><li>Dữ liệu xác thực.</li><li>Bằng chứng.</li><li>Hình ảnh.</li><li>Trích dẫn chuyên gia.</li><li>Nguồn.</li><li>Nội dung độc lập.</li><li>Link nguồn khi phù hợp.</li></ul>
+<hr>
+<h4>III. Xây dựng Expert Authority</h4>
+<h4>3.1. Paint &amp; More cần công khai các chuyên gia có thật</h4>
+<p>Nếu công ty có người phụ trách kỹ thuật, R&amp;D, thi công, sản phẩm hoặc kiến trúc, có thể xây dựng profile chuyên môn.</p>
+<div class="tw"><table>
+<tr><th>Dữ liệu</th><th>Nội dung</th></tr>
+<tr><td>Name</td><td>Tên xác thực</td></tr><tr><td>Title</td><td>Chức danh</td></tr><tr><td>Expertise</td><td>Lĩnh vực</td></tr><tr><td>Experience</td><td>Kinh nghiệm đã xác nhận</td></tr><tr><td>Publications</td><td>Bài đã viết</td></tr><tr><td>Projects</td><td>Công trình nếu được phép</td></tr><tr><td>Certifications</td><td>Chứng nhận nếu có</td></tr><tr><td>Profile</td><td>Trang profile</td></tr><tr><td>Author page</td><td>Liên kết bài viết</td></tr>
+</table></div>
+<h4>3.2. Mỗi bài technical nên có author/reviewer</h4>
+<p>Ví dụ:</p>
+<pre>Tác giả:
+Người kiểm duyệt kỹ thuật:
+Đơn vị:
+Nguồn tài liệu:
+Ngày xuất bản:
+Ngày cập nhật:
+Phiên bản:</pre>
+<p>Không cần tạo một hệ thống author phức tạp nếu chưa có nhân sự. Nhưng thông tin người kiểm duyệt cần thật và có trách nhiệm.</p>
+<hr>
+<h4>IV. Xây dựng Project Case Study</h4>
+<p><b>Công trình thực tế là một trong những nguồn dữ liệu có giá trị nhất mà Paint &amp; More có thể tự tạo.</b></p>
+<h4>4.1. Mỗi project cần</h4>
+<div class="tw"><table>
+<tr><th>Trường</th><th>Nội dung</th></tr>
+<tr><td>Project ID</td><td>ID</td></tr><tr><td>Project name</td><td>Tên</td></tr><tr><td>Location</td><td>Vị trí, theo mức được phép</td></tr><tr><td>Project type</td><td>Residential, commercial...</td></tr><tr><td>Owner</td><td>Nếu được phép</td></tr><tr><td>Contractor</td><td>Nếu được phép</td></tr><tr><td>Surface</td><td>Bề mặt</td></tr><tr><td>Condition</td><td>Tình trạng</td></tr><tr><td>Products</td><td>Sản phẩm</td></tr><tr><td>Procedure</td><td>Quy trình</td></tr><tr><td>Application date</td><td>Ngày</td></tr><tr><td>Images</td><td>Ảnh</td></tr><tr><td>Video</td><td>Video</td></tr><tr><td>Challenges</td><td>Vấn đề</td></tr><tr><td>Solution</td><td>Giải pháp</td></tr><tr><td>Result</td><td>Kết quả</td></tr><tr><td>Limitations</td><td>Giới hạn</td></tr><tr><td>Source</td><td>Nguồn</td></tr><tr><td>Authorization</td><td>Quyền sử dụng</td></tr><tr><td>Reviewer</td><td>Người xác nhận</td></tr>
+</table></div>
+<h4>4.2. Case study phải chứng minh được</h4>
+<p>Không chỉ:</p>
+<blockquote style="border-left:3px solid var(--line);margin:8px 0;padding-left:12px">Paint &amp; More đã sử dụng sản phẩm tại công trình A.</blockquote>
+<p>Mà nên có:</p>
+<ul><li>Bối cảnh.</li><li>Vấn đề.</li><li>Điều kiện.</li><li>Giải pháp.</li><li>Quy trình.</li><li>Sản phẩm.</li><li>Kết quả.</li><li>Ảnh.</li><li>Người xác nhận.</li><li>Giới hạn.</li></ul>
+<p>Đây là nội dung AI khó có thể tự tạo chính xác nếu Paint &amp; More không cung cấp dữ liệu thực tế.</p>
+<hr>
+<h3>GIAI ĐOẠN 5 — TẠO HỆ THỐNG CONTENT ENGINE ĐỂ LIÊN TỤC CUNG CẤP KIẾN THỨC CHO AI</h3>
+<span class="pill p-green">CONTINUOUS KNOWLEDGE SUPPLY</span>
+<p class="muted">Thời gian đề xuất: Bắt đầu từ tháng 2 và duy trì lâu dài.</p>
+<h4>I. Paint &amp; More không thể dừng ở 20 bài</h4>
+<p>20 bài đầu tiên chỉ là khởi động.</p>
+<p>Nếu Paint &amp; More muốn AI nhận biết thương hiệu trong một lĩnh vực rộng như sơn, vật liệu hoàn thiện, kỹ thuật thi công, thiết kế, kiến trúc và xử lý sự cố, cần xây dựng hệ thống kiến thức có độ phủ lớn, chiều sâu và liên tục được cập nhật.</p>
+<p>Tuy nhiên, mục tiêu không phải 1.000 bài viết.</p>
+<p class="green">Mục tiêu là xây dựng hệ thống trả lời được các vấn đề thực tế của người dùng với nội dung xác thực, có chiều sâu và có bằng chứng.</p>
+<h4>II. Xây dựng Topic Cluster</h4>
+<h4>2.1. Nhóm 1 — Paint Industry Knowledge</h4>
+<div class="tw"><table>
+<tr><th>Nhóm</th><th>Chủ đề</th></tr>
+<tr><td>Sơn</td><td>Sơn là gì, thành phần, cơ chế</td></tr><tr><td>Paint Chemistry</td><td>Binder, pigment, additives, solvent</td></tr><tr><td>Coating</td><td>Cơ chế tạo màng</td></tr><tr><td>Surface</td><td>Bề mặt</td></tr><tr><td>Substrate</td><td>Vật liệu nền</td></tr><tr><td>Film</td><td>Màng sơn</td></tr><tr><td>Performance</td><td>Hiệu năng</td></tr><tr><td>Environment</td><td>Môi trường</td></tr><tr><td>Safety</td><td>An toàn</td></tr><tr><td>Standards</td><td>Tiêu chuẩn</td></tr>
+</table></div>
+<h4>2.2. Nhóm 2 — Paint &amp; More Products</h4>
+<p>Mỗi sản phẩm tạo thành một cụm kiến thức.</p><p>Ví dụ:</p>
+<pre>ONECOAT
+ ├── OneCoat là gì?
+ ├── OneCoat có công nghệ gì?
+ ├── OneCoat phù hợp với bề mặt nào?
+ ├── OneCoat sử dụng như thế nào?
+ ├── Điều kiện thi công
+ ├── Định mức
+ ├── Thời gian khô
+ ├── Những lưu ý
+ ├── FAQ
+ ├── TDS
+ ├── SDS
+ ├── Warranty
+ ├── Case Studies
+ ├── Troubleshooting
+ └── Comparisons</pre>
+<h4>2.3. Nhóm 3 — Application Procedures</h4>
+<div class="tw"><table>
+<tr><th>Nhóm</th><th>Nội dung</th></tr>
+<tr><td>Tường mới</td><td>Chuẩn bị</td></tr><tr><td>Tường cũ</td><td>Xử lý</td></tr><tr><td>Tường bị kiềm</td><td>Kiểm tra và xử lý</td></tr><tr><td>Tường bị ẩm</td><td>Phân tích và xử lý</td></tr><tr><td>Bột trét</td><td>Quy trình</td></tr><tr><td>Sơn lót</td><td>Quy trình</td></tr><tr><td>Sơn phủ</td><td>Quy trình</td></tr><tr><td>Ngoại thất</td><td>Quy trình</td></tr><tr><td>Nội thất</td><td>Quy trình</td></tr><tr><td>Nhà vệ sinh</td><td>Quy trình theo điều kiện</td></tr><tr><td>Trần</td><td>Quy trình</td></tr><tr><td>Panel</td><td>Quy trình</td></tr><tr><td>Kim loại</td><td>Quy trình</td></tr><tr><td>Gỗ</td><td>Quy trình</td></tr><tr><td>Bề mặt đặc biệt</td><td>Quy trình</td></tr>
+</table></div>
+<h4>2.4. Nhóm 4 — Troubleshooting</h4>
+<p>Đây là nhóm có tiềm năng cao vì người dùng thường đặt câu hỏi trực tiếp theo hiện tượng.</p>
+<div class="tw"><table>
+<tr><th>Hiện tượng</th><th>Cụm nội dung</th></tr>
+<tr><td>Bong tróc</td><td>Nguyên nhân, kiểm tra, xử lý</td></tr><tr><td>Phồng rộp</td><td>Nguyên nhân, kiểm tra, xử lý</td></tr><tr><td>Phấn hóa</td><td>Nguyên nhân, kiểm tra, xử lý</td></tr><tr><td>Loang màu</td><td>Nguyên nhân, kiểm tra, xử lý</td></tr><tr><td>Nứt chân chim</td><td>Nguyên nhân, kiểm tra, xử lý</td></tr><tr><td>Mốc</td><td>Nguyên nhân, kiểm tra, xử lý</td></tr><tr><td>Màng sơn không đều</td><td>Nguyên nhân, kiểm tra, xử lý</td></tr><tr><td>Sơn không bám</td><td>Nguyên nhân, kiểm tra, xử lý</td></tr><tr><td>Độ bóng không đồng đều</td><td>Nguyên nhân, kiểm tra, xử lý</td></tr><tr><td>Màu sai</td><td>Nguyên nhân, kiểm tra, xử lý</td></tr><tr><td>Sơn chậm khô</td><td>Nguyên nhân, kiểm tra, xử lý</td></tr><tr><td>Chảy sơn</td><td>Nguyên nhân, kiểm tra, xử lý</td></tr>
+</table></div>
+<h4>2.5. Nhóm 5 — Customer Intent</h4>
+<p><b>Phải nghiên cứu các câu hỏi người dùng thực sự đặt ra.</b></p><p>Ví dụ:</p>
+<div class="tw"><table>
+<tr><th>Intent</th><th>Câu hỏi</th></tr>
+<tr><td>Informational</td><td>Sơn nước là gì?</td></tr><tr><td>Diagnostic</td><td>Vì sao tường bị bong tróc?</td></tr><tr><td>How-to</td><td>Làm thế nào để sơn tường?</td></tr><tr><td>Comparison</td><td>Sơn lót khác sơn phủ thế nào?</td></tr><tr><td>Product selection</td><td>Chọn sơn nào cho ngoại thất?</td></tr><tr><td>Calculation</td><td>Cần bao nhiêu lít sơn?</td></tr><tr><td>Cost</td><td>Sơn nhà tốn bao nhiêu?</td></tr><tr><td>Safety</td><td>Sơn trong nhà có an toàn không?</td></tr><tr><td>Troubleshooting</td><td>Xử lý sơn phồng rộp thế nào?</td></tr><tr><td>Planning</td><td>Nên sơn nhà vào thời điểm nào?</td></tr><tr><td>Purchase</td><td>Mua sản phẩm Paint &amp; More ở đâu?</td></tr><tr><td>Warranty</td><td>Sản phẩm có bảo hành không?</td></tr><tr><td>Technical</td><td>Độ ẩm tường bao nhiêu thì được sơn?</td></tr><tr><td>Design</td><td>Phối màu như thế nào?</td></tr>
+</table></div>
+<hr>
+<h4>III. Xây dựng Answer-oriented content</h4>
+<h4>3.1. Content phải có khả năng trả lời các câu hỏi dài</h4>
+<p>Thay vì:</p>
+<blockquote style="border-left:3px solid var(--line);margin:8px 0;padding-left:12px">Sơn ngoại thất tốt.</blockquote>
+<p>Phải có nội dung dạng:</p>
+<blockquote style="border-left:3px solid var(--line);margin:8px 0;padding-left:12px">Khi lựa chọn sơn ngoại thất, cần đánh giá điều kiện bề mặt, khả năng tiếp xúc với mưa và UV, mức độ ẩm, độ kiềm, vị trí công trình, hệ sơn đang sử dụng và điều kiện thi công. Không có một sản phẩm phù hợp cho tất cả bề mặt hoặc mọi điều kiện. Việc lựa chọn cần dựa trên thông số kỹ thuật và điều kiện thực tế.</blockquote>
+<p>Sau đó triển khai:</p>
+<ul><li>Điều kiện.</li><li>Phương pháp đánh giá.</li><li>Các tiêu chí.</li><li>Các phương án.</li><li>Giới hạn.</li><li>Ví dụ.</li><li>FAQ.</li><li>Sản phẩm phù hợp khi có bằng chứng.</li></ul>
+<h4>3.2. Mỗi bài nên có answer blocks</h4>
+<p>Một bài có thể chứa:</p>
+<div class="tw"><table>
+<tr><th>Block</th><th>Nội dung</th></tr>
+<tr><td>Direct answer</td><td>Trả lời trực tiếp</td></tr><tr><td>Context</td><td>Bối cảnh</td></tr><tr><td>Technical explanation</td><td>Giải thích</td></tr><tr><td>Steps</td><td>Các bước</td></tr><tr><td>Conditions</td><td>Điều kiện</td></tr><tr><td>Exceptions</td><td>Ngoại lệ</td></tr><tr><td>Evidence</td><td>Bằng chứng</td></tr><tr><td>FAQ</td><td>Câu hỏi</td></tr><tr><td>Source</td><td>Nguồn</td></tr><tr><td>Product relation</td><td>Liên kết sản phẩm nếu phù hợp</td></tr>
+</table></div>
+<h4>3.3. Xây dựng FAQ từ dữ liệu thực tế</h4>
+<p>Không tự tạo hàng nghìn FAQ bằng AI.</p>
+<p>Nguồn FAQ nên lấy từ:</p>
+<ul><li>Sales.</li><li>Customer service.</li><li>Thợ.</li><li>Đại lý.</li><li>KTS.</li><li>Công trình.</li><li>Facebook.</li><li>Website.</li><li>Hotline.</li><li>Các câu hỏi thực tế.</li><li>Các truy vấn Google Search.</li><li>Các truy vấn AI.</li><li>Các truy vấn không được trả lời đầy đủ.</li></ul>
+<h4>3.4. Quy trình thu thập câu hỏi</h4>
+<div class="flow"><span>Identify Intent</span>↓<span>Identify Missing Knowledge</span>↓<span>Technical Research</span>↓<span>Draft</span>↓<span>Review</span>↓<span>Publish</span>↓<span>Monitor</span>↓<span>Customer Questions</span>↓<span>Collect</span>↓<span>Normalize</span>↓<span>Cluster</span>↺ quay lại Identify Intent</div>
+<hr>
+<h3>GIAI ĐOẠN 6 — XÂY DỰNG AI VISIBILITY MONITORING SYSTEM</h3>
+<span class="pill p-purple">MEASUREMENT</span>
+<p class="muted">Thời gian đề xuất: Tháng 2–4 bắt đầu triển khai, sau đó duy trì.</p>
+<p class="brown"><b>Nếu không đo lường, Paint &amp; More sẽ không biết AI có thực sự nhận biết thương hiệu hay chỉ đang làm SEO theo cảm tính.</b></p>
+<h4>I. Thiết lập AI Baseline</h4>
+<p>Trước khi triển khai quy mô lớn, phải đo trạng thái ban đầu.</p>
+<h4>1.1. Baseline cần đo</h4>
+<div class="tw"><table>
+<tr><th>Metric</th><th>Ý nghĩa</th></tr>
+<tr><td>Brand mention</td><td>AI có nhắc Paint &amp; More không?</td></tr><tr><td>Brand accuracy</td><td>AI mô tả đúng không?</td></tr><tr><td>Product accuracy</td><td>AI hiểu sản phẩm đúng không?</td></tr><tr><td>Citation</td><td>AI có dẫn nguồn không?</td></tr><tr><td>Citation URL</td><td>Dẫn tới trang nào?</td></tr><tr><td>Recommendation</td><td>AI có đề xuất khi phù hợp không?</td></tr><tr><td>Competitor visibility</td><td>Các thương hiệu khác xuất hiện thế nào?</td></tr><tr><td>Source attribution</td><td>AI dựa vào nguồn nào?</td></tr><tr><td>Share of visibility</td><td>Paint &amp; More xuất hiện trong bao nhiêu truy vấn thuộc tập đo?</td></tr><tr><td>Brand confusion</td><td>AI có nhầm thương hiệu không?</td></tr><tr><td>Unknown claims</td><td>AI có đưa thông tin không xác thực?</td></tr>
+</table></div>
+<h4>II. Xây dựng Prompt Set</h4>
+<p>Không chỉ hỏi:</p>
+<blockquote style="border-left:3px solid var(--line);margin:8px 0;padding-left:12px">Paint &amp; More là gì?</blockquote>
+<p>Phải kiểm tra hàng trăm truy vấn ở nhiều intent.</p>
+<h4>2.1. Bộ câu hỏi 6 nhóm</h4>
+<div class="box">
+<h4 style="margin-top:0">Group A — Brand Queries</h4><p class="muted">Đo nhận diện thương hiệu</p><ul><li>Paint &amp; More là công ty gì?</li><li>Paint &amp; More hoạt động trong lĩnh vực nào?</li><li>Paint &amp; More có những sản phẩm gì?</li><li>Paint &amp; More có website nào?</li><li>Paint &amp; More có những giải pháp nào?</li></ul><hr style="margin:12px 0">
+<h4>Group B — Product Queries</h4><p class="muted">Đo khả năng hiểu sản phẩm</p><ul><li>OneCoat là gì?</li><li>OneCoat phù hợp với công trình nào?</li><li>OneCoat có đặc điểm gì?</li><li>OneCoat cần thi công thế nào?</li><li>OneCoat có tài liệu kỹ thuật nào?</li></ul><hr style="margin:12px 0">
+<h4>Group C — Technical Queries</h4><p class="muted">Đo chuyên môn</p><ul><li>Làm thế nào xử lý tường bị phấn hóa?</li><li>Sơn bị bong tróc do đâu?</li><li>Làm thế nào kiểm tra độ ẩm tường?</li><li>Sơn ngoại thất cần điều kiện gì?</li><li>Làm thế nào xử lý tường cũ?</li></ul><hr style="margin:12px 0">
+<h4>Group D — Product Discovery</h4><p class="muted">Đo khả năng xuất hiện trong câu hỏi không nhắc thương hiệu</p><ul><li>Sơn nào phù hợp với ngoại thất?</li><li>Sơn nào có thể giảm số lớp thi công?</li><li>Giải pháp sơn nào phù hợp cho nhà ở?</li><li>Sơn nào phù hợp với điều kiện nóng ẩm?</li><li>Các thương hiệu có giải pháp sơn phù hợp cho yêu cầu này?</li></ul><hr style="margin:12px 0">
+<h4>Group E — Comparison</h4><p class="muted">Đo khả năng AI phân biệt</p><ul><li>So sánh các giải pháp sơn phù hợp với yêu cầu cụ thể.</li><li>Sơn 1 lớp và sơn nhiều lớp khác nhau thế nào?</li><li>Khi nào cần sơn lót?</li><li>Các loại sơn ngoại thất khác nhau thế nào?</li></ul><hr style="margin:12px 0">
+<h4>Group F — Local &amp; Commercial</h4><p class="muted">Đo khả năng dẫn khách hàng</p><ul><li>Mua Paint &amp; More ở đâu?</li><li>Có đại lý Paint &amp; More ở khu vực X không?</li><li>Liên hệ Paint &amp; More như thế nào?</li><li>Paint &amp; More có chính sách bảo hành gì?</li></ul>
+</div>
+<h4>III. Prompt Set cần có cấu trúc</h4>
+<pre>{
+  "prompt_id": "AI-QUERY-001",
+  "category": "technical",
+  "intent": "diagnostic",
+  "query": "Tường bị bong tróc sơn do đâu?",
+  "brand_mentioned_in_query": false,
+  "expected_sources": [
+    "paintandmore.vn"
+  ],
+  "expected_brand_mentions": [],
+  "evaluation": {
+    "technical_accuracy": 0,
+    "brand_visibility": 0,
+    "citation": 0,
+    "source_quality": 0
+  }
+}</pre>
+<p>Đây là schema đề xuất, cần xây dựng hệ thống chấm điểm riêng.</p>
+<h4>IV. Đánh giá AI</h4>
+<p>Mỗi truy vấn phải được đánh giá:</p>
+<div class="tw"><table>
+<tr><th>Metric</th><th style="text-align:right">Score</th></tr>
+<tr><td>Paint &amp; More mention</td><td align="right">0/1</td></tr><tr><td>Brand identity accuracy</td><td align="right">0–5</td></tr><tr><td>Product accuracy</td><td align="right">0–5</td></tr><tr><td>Technical accuracy</td><td align="right">0–5</td></tr><tr><td>Citation</td><td align="right">0/1</td></tr><tr><td>Official citation</td><td align="right">0/1</td></tr><tr><td>Recommendation relevance</td><td align="right">0–5</td></tr><tr><td>Competitor inclusion</td><td align="right">Recorded</td></tr><tr><td>Incorrect claim</td><td align="right">0/1</td></tr><tr><td>Query intent satisfaction</td><td align="right">0–5</td></tr>
+</table></div>
+<h4>V. AI Visibility Dashboard</h4>
+<p>Dashboard đề xuất:</p>
+<div class="grid2">
+<div class="card"><small>Brand Mention Rate</small><b style="font-size:22px">--%</b><small>Tỷ lệ truy vấn AI có nhắc Paint &amp; More</small></div>
+<div class="card"><small>Official Citation Rate</small><b style="font-size:22px">--%</b><small>Tỷ lệ truy vấn có citation về nguồn chính thức</small></div>
+<div class="card"><small>Brand Accuracy</small><b style="font-size:22px">--/5</b><small>Độ chính xác nhận diện thương hiệu</small></div>
+<div class="card"><small>Product Accuracy</small><b style="font-size:22px">--/5</b><small>Độ chính xác thông tin sản phẩm</small></div>
+</div>
+<p class="muted">Đây là mockup chỉ số, không phải dữ liệu thực tế.</p>
+<h4>5.1. Dashboard phải có</h4>
+<ul><li>AI platform.</li><li>Query.</li><li>Query category.</li><li>Intent.</li><li>Mention.</li><li>Citation.</li><li>URL.</li><li>Brand accuracy.</li><li>Product accuracy.</li><li>Technical accuracy.</li>
+<li>Source.</li><li>Date.</li><li>Model/version nếu có.</li><li>Competitors.</li><li>Recommendation.</li><li>Sentiment khi phù hợp.</li><li>Conversion.</li><li>Trend.</li></ul>
+<h4>5.2. Tần suất đo</h4>
+<div class="tw"><table>
+<tr><th>Loại</th><th>Tần suất</th></tr>
+<tr><td>Brand query</td><td>Hàng tuần</td></tr><tr><td>Product query</td><td>Hàng tuần</td></tr><tr><td>Technical query</td><td>Hàng tuần hoặc 2 tuần</td></tr><tr><td>Non-brand discovery</td><td>2 tuần</td></tr><tr><td>Competitor comparison</td><td>2 tuần</td></tr><tr><td>Full baseline</td><td>Hàng tháng</td></tr><tr><td>Citation analysis</td><td>Hàng tháng</td></tr><tr><td>Source analysis</td><td>Hàng tháng</td></tr><tr><td>Content gap</td><td>Hàng tháng</td></tr><tr><td>Strategy review</td><td>Hàng quý</td></tr>
+</table></div>
+<h4>5.3. Không dùng kết quả một lần làm kết luận</h4>
+<p>AI responses thay đổi theo:</p>
+<ul><li>Model.</li><li>Phiên bản.</li><li>Search availability.</li><li>User context.</li><li>Query.</li><li>Location.</li><li>Ngày.</li><li>Search index.</li><li>Source availability.</li></ul>
+<p>Do đó, cần đo theo nhiều lần, nhiều truy vấn và theo thời gian.</p>
+<hr>
+<h3>GIAI ĐOẠN 7 — TỐI ƯU TỪ DỮ LIỆU AI VISIBILITY</h3>
+<span class="pill p-green">FEEDBACK LOOP</span>
+<p class="muted">Thời gian đề xuất: Bắt đầu tháng 3, liên tục.</p>
+<h4>I. Xây dựng vòng phản hồi</h4>
+<div class="flow"><span>AI Query Monitoring</span>↓<span>Identify AI Responses</span>↓<span>Identify Missing Information</span>↓<span>Identify Incorrect Information</span>↓<span>Identify Missing Sources</span>↓<span>Content Gap Analysis</span>↓<span>Knowledge Hub Update</span>↓<span>External Distribution</span>↓<span>Reindex / Crawl</span>↓<span>Measure Again</span>↺ quay lại AI Query Monitoring</div>
+<h4>II. Phân loại lỗi AI</h4>
+<h4>2.1. AI không biết Paint &amp; More</h4>
+<p class="brown">Nguyên nhân có thể:</p>
+<ul><li>Website chưa được index.</li><li>Brand identity chưa rõ.</li><li>Website quá ít nội dung.</li><li>Không có nguồn bên ngoài.</li><li>Crawl bị chặn.</li><li>Search visibility thấp.</li><li>Brand name chưa được nhắc đủ trong các nguồn có liên quan.</li><li>Nguồn không đủ chất lượng.</li></ul>
+<p class="green">Giải pháp:</p>
+<ul><li>Audit crawl.</li><li>Audit index.</li><li>Xây dựng Organization.</li><li>Xây dựng Brand page.</li><li>Tạo product pages.</li><li>Xây dựng source distribution.</li><li>Tạo external evidence.</li></ul>
+<h4>2.2. AI biết Paint &amp; More nhưng trả lời sai</h4>
+<p class="brown">Nguyên nhân có thể:</p>
+<ul><li>Dữ liệu cũ.</li><li>TDS không rõ version.</li><li>Nội dung mâu thuẫn.</li><li>Product identity không rõ.</li><li>Thiếu nguồn chính thức.</li><li>Có tài liệu của thương hiệu khác.</li><li>Dữ liệu chưa cập nhật.</li></ul>
+<p class="green">Giải pháp:</p>
+<ul><li>Chuẩn hóa source of truth.</li><li>Version control.</li><li>Product identity.</li><li>TDS.</li><li>FAQ.</li><li>Technical content.</li><li>External references.</li><li>Update content.</li><li>Xử lý nội dung mâu thuẫn.</li></ul>
+<h4>2.3. AI trả lời đúng nhưng không trích dẫn Paint &amp; More</h4>
+<p class="brown">Nguyên nhân có thể:</p>
+<ul><li>Nội dung của Paint &amp; More không phải nguồn được retrieval.</li><li>AI lấy nguồn khác.</li><li>Website không đủ authority.</li><li>Trang chưa index.</li><li>Nội dung không có giá trị độc đáo.</li><li>Nội dung chưa đủ rõ.</li><li>Có nguồn khác trả lời tốt hơn.</li></ul>
+<p class="green">Giải pháp:</p>
+<ul><li>Improve original content.</li><li>Improve source quality.</li><li>Create unique technical evidence.</li><li>Add case studies.</li><li>Improve internal links.</li><li>External PR.</li><li>Improve crawl/index.</li><li>Optimize answer structure.</li></ul>
+<h4>2.4. AI đề xuất Paint &amp; More không đúng ngữ cảnh</h4>
+<p class="brown">Nguyên nhân có thể:</p>
+<ul><li>Content marketing overclaim.</li><li>Product positioning không rõ.</li><li>Không có limitations.</li><li>Product compatibility thiếu dữ liệu.</li><li>FAQ sai.</li><li>AI hiểu sai claim.</li></ul>
+<p class="green">Giải pháp:</p>
+<ul><li>Cập nhật Product Knowledge.</li><li>Ghi rõ conditions.</li><li>Ghi rõ limitations.</li><li>Ghi rõ evidence.</li><li>Ghi rõ intended use.</li><li>Không nhồi brand trong mọi bài.</li></ul>
+
+<h2>D. ĐIỀU KIỆN ĐỂ PAINT &amp; MORE THỰC SỰ CÓ THỂ "DẠY AI"</h2>
+<p>Đây là phần có thể dùng để trình bày với lãnh đạo.</p>
+<h3>I. Checklist điều kiện cần</h3>
+<h4>1. Dữ liệu</h4>
+<p class="green" style="font-size:13px">DATA READINESS</p>
+<ul class="chk"><li>Company Profile đã xác thực.</li><li>Brand Identity đã chuẩn hóa.</li>
+<li>Product Master đầy đủ.</li><li>TDS đầy đủ.</li><li>SDS đầy đủ.</li><li>Claims có bằng chứng.</li><li>Quy trình thi công đã chuẩn hóa.</li><li>FAQ được thu thập.</li><li>Troubleshooting được xây dựng.</li><li>Tips &amp; Tricks được kiểm duyệt.</li><li>Công trình có xác nhận.</li><li>Dữ liệu kỹ thuật có nguồn.</li><li>Dữ liệu có version.</li><li>Dữ liệu có người kiểm duyệt.</li><li>Dữ liệu có trạng thái.</li><li>Mâu thuẫn dữ liệu được xử lý.</li></ul>
+<h4>2. Website</h4><p class="green" style="font-size:13px">TECHNICAL READINESS</p>
+<ul class="chk"><li>Website public.</li><li>HTTPS.</li><li>Crawlable.</li><li>Googlebot access.</li><li>Bingbot access.</li><li>OAI-SearchBot access phù hợp.</li><li>Các crawler khác được đánh giá.</li><li>Sitemap.</li><li>Robots.</li><li>Canonical.</li><li>SSR hoặc nội dung HTML có thể truy xuất.</li><li>Internal links.</li><li>URL ổn định.</li><li>Mobile.</li><li>Speed.</li><li>Search Console.</li><li>Bing Webmaster.</li><li>Index monitoring.</li><li>Structured data.</li><li>Security.</li><li>Không bị chặn bởi CDN/WAF.</li></ul>
+<h4>3. Entity</h4><p class="green" style="font-size:13px">ENTITY READINESS</p>
+<ul class="chk"><li>Organization.</li><li>Brand.</li><li>Product.</li><li>Product IDs.</li><li>Technical documents.</li><li>Product relationships.</li><li>Author.</li><li>Expert.</li><li>Company profiles.</li><li>SameAs links.</li><li>Social profiles.</li><li>Business profiles.</li><li>External references.</li><li>Brand consistency.</li></ul>
+<h4>4. Content</h4><p class="green" style="font-size:13px">CONTENT READINESS</p>
+<ul class="chk"><li>20 bài khởi đầu.</li><li>Product pages.</li><li>TDS/SDS pages.</li><li>Application procedures.</li><li>Troubleshooting.</li><li>FAQ.</li><li>Tips.</li><li>Industry knowledge.</li><li>Project case studies.</li><li>Technical evidence.</li><li>Video.</li><li>Image.</li><li>Content source.</li><li>Content review.</li><li>Update process.</li><li>Internal linking.</li></ul>
+<h4>5. Authority</h4><p class="green" style="font-size:13px">AUTHORITY READINESS</p>
+<ul class="chk"><li>Google Business Profile khi phù hợp.</li><li>Bing Places khi phù hợp.</li><li>Apple Business Connect khi phù hợp.</li><li>PR.</li><li>Industry media.</li><li>Expert profiles.</li><li>Case studies.</li><li>Customer reviews thật.</li><li>Dealer/partner information.</li><li>Industry associations khi phù hợp.</li><li>Community.</li><li>External references.</li><li>Video distribution.</li></ul>
+<h4>6. Monitoring</h4><p class="green" style="font-size:13px">MEASUREMENT READINESS</p>
+<ul class="chk"><li>Baseline.</li><li>Query set.</li><li>Brand query.</li><li>Product query.</li><li>Non-brand query.</li><li>Technical query.</li><li>Competitor query.</li><li>AI platform tracking.</li><li>Citation tracking.</li><li>Mention tracking.</li><li>Accuracy scoring.</li><li>Dashboard.</li><li>Monthly review.</li><li>Content gap analysis.</li><li>Improvement cycle.</li></ul>
+<hr>
+<h3>II. Điều kiện tối thiểu để bắt đầu Phase AI Visibility</h3>
+<p>Tôi không đề xuất chờ hoàn thiện 100% toàn bộ Wiki mới bắt đầu.</p>
+<div class="box"><h3 style="margin-top:0">Minimum Viable AI Visibility Foundation</h3>
+<p class="green">Đủ điều kiện bắt đầu triển khai nếu:</p>
+<ul><li>Paint &amp; More có website public hoạt động.</li><li>Company Profile đã xác nhận.</li><li>Có tối thiểu một nhóm sản phẩm được chuẩn hóa.</li><li>Có TDS/SDS hoặc nguồn xác thực cho thông tin kỹ thuật.</li><li>Có ít nhất 20 bài nền tảng đã kiểm duyệt hoặc một bộ nội dung nền tảng tương đương được duyệt.</li><li>Website crawlable và không bị chặn.</li><li>Sitemap và Search Console được thiết lập.</li><li>Bing Webmaster được thiết lập.</li><li>Crawler policies được kiểm tra.</li><li>Có baseline AI.</li><li>Có quy trình cập nhật nội dung.</li></ul></div>
+<p class="brown"><b>Không cần đợi mọi sản phẩm, mọi quy trình và mọi FAQ hoàn thiện. Nhưng thông tin đã công khai phải đúng và có kiểm soát.</b></p>
+
+<h2>E. ROADMAP TRIỂN KHAI 12 THÁNG</h2>
+<p class="green">Đây là roadmap tôi đề xuất cho Paint &amp; More, từ thời điểm bắt đầu xây dựng Knowledge Hub cho đến chương trình AI Visibility có thể đo lường.</p>
+<h3>I. Tổng timeline</h3>
+<div class="bars">
+<div><i style="height:6.7%"></i><span>Foundation</span></div><div><i style="height:13.3%"></i><span>Knowledge</span></div><div><i style="height:13.3%"></i><span>Entity</span></div><div><i style="height:13.3%"></i><span>Discovery</span></div><div><i style="height:33%"></i><span>Authority</span></div><div><i style="height:80%"></i><span>Monitoring</span></div><div><i style="height:66.7%"></i><span>Optimization</span></div>
+</div>
+<p class="muted">Biểu đồ thể hiện thời gian triển khai dự kiến của từng workstream; các workstream chồng lấn nhau, không phải cộng tuần thành một dự án nối tiếp.</p>
+<h3>II. Roadmap theo tháng</h3>
+<div class="tw"><table>
+<tr><th>Giai đoạn</th><th>Thời gian</th><th>Công việc</th><th>Kết quả</th></tr>
+<tr><td>Phase 0</td><td>Tháng 1</td><td>Audit, dữ liệu, source of truth, baseline</td><td>Data foundation</td></tr>
+<tr><td>Phase 1</td><td>Tháng 1–2</td><td>Knowledge Hub, CMS, website</td><td>Hub hoạt động</td></tr>
+<tr><td>Phase 2</td><td>Tháng 2–3</td><td>Entity, Product Master, structured data</td><td>Entity foundation</td></tr>
+<tr><td>Phase 3</td><td>Tháng 2–4</td><td>SEO, crawler, indexing</td><td>Discovery foundation</td></tr>
+<tr><td>Phase 4</td><td>Tháng 3–5</td><td>100–200 nội dung nền tảng có chất lượng</td><td>Content coverage</td></tr>
+<tr><td>Phase 5</td><td>Tháng 3–6</td><td>PR, expert, case study, social, video</td><td>Authority</td></tr>
+<tr><td>Phase 6</td><td>Tháng 3–6</td><td>AI baseline, query tracking, dashboard</td><td>Visibility measurement</td></tr>
+<tr><td>Phase 7</td><td>Tháng 6–9</td><td>Content gap, cải thiện citation</td><td>Visibility improvement</td></tr>
+<tr><td>Phase 8</td><td>Tháng 9–12</td><td>Scale, tối ưu, nghiên cứu</td><td>Long-term system</td></tr>
+</table></div>
+<p class="muted">Các mốc 100–200 nội dung là mục tiêu sản xuất có điều kiện, không phải KPI bắt buộc. Nếu không đủ nguồn xác thực hoặc nội dung có giá trị, không nên ép sản xuất để đạt số lượng.</p>
+<hr>
+<h3>III. Chi tiết từng tháng</h3>
+<h4>THÁNG 1 — DATA FOUNDATION</h4><span class="pill p-orange">M1</span>
+<div class="tw"><table><tr><th>Tuần</th><th>Công việc</th></tr>
+<tr><td>Tuần 1</td><td>Audit toàn bộ dữ liệu Paint &amp; More</td></tr><tr><td>Tuần 1</td><td>Audit website và tài liệu</td></tr><tr><td>Tuần 1</td><td>Phân loại nguồn</td></tr><tr><td>Tuần 2</td><td>Chuẩn hóa Company Profile</td></tr><tr><td>Tuần 2</td><td>Chuẩn hóa Product Master</td></tr><tr><td>Tuần 2</td><td>Xác định Data Governance</td></tr><tr><td>Tuần 3</td><td>Chuẩn hóa TDS/SDS</td></tr><tr><td>Tuần 3</td><td>Chuẩn hóa Claims</td></tr><tr><td>Tuần 3</td><td>Xây dựng quy trình kiểm duyệt</td></tr><tr><td>Tuần 4</td><td>Xây dựng content plan</td></tr><tr><td>Tuần 4</td><td>Xây dựng AI baseline query set</td></tr><tr><td>Tuần 4</td><td>Chốt kiến trúc Knowledge Hub</td></tr></table></div>
+<p class="green">Deliverables:</p><ul><li>Data inventory.</li><li>Product Master.</li><li>Brand Profile.</li><li>Knowledge Governance.</li><li>Content architecture.</li><li>Source registry.</li><li>AI baseline questionnaire.</li></ul>
+<h4>THÁNG 2 — KNOWLEDGE HUB</h4><span class="pill p-blue">M2</span>
+<div class="tw"><table><tr><th>Tuần</th><th>Công việc</th></tr>
+<tr><td>Tuần 1</td><td>CMS/database</td></tr><tr><td>Tuần 1</td><td>URL structure</td></tr><tr><td>Tuần 2</td><td>Product pages</td></tr><tr><td>Tuần 2</td><td>Knowledge pages</td></tr><tr><td>Tuần 3</td><td>Procedure pages</td></tr><tr><td>Tuần 3</td><td>FAQ</td></tr><tr><td>Tuần 4</td><td>Technical library</td></tr><tr><td>Tuần 4</td><td>Internal links</td></tr><tr><td>Tuần 4</td><td>QA, security, publishing</td></tr></table></div>
+<p class="green">Deliverables:</p><ul><li>Knowledge Hub.</li><li>CMS.</li><li>Product system.</li><li>Knowledge pages.</li><li>Procedure pages.</li><li>Document library.</li><li>Internal linking.</li></ul>
+<h4>THÁNG 3 — SEARCH &amp; ENTITY</h4><span class="pill p-purple">M3</span>
+<div class="tw"><table><tr><th>Tuần</th><th>Công việc</th></tr>
+<tr><td>Tuần 1</td><td>Google Search Console</td></tr><tr><td>Tuần 1</td><td>Bing Webmaster</td></tr><tr><td>Tuần 2</td><td>Sitemap, robots, crawler audit</td></tr><tr><td>Tuần 2</td><td>Canonical, indexability</td></tr><tr><td>Tuần 3</td><td>Organization schema</td></tr><tr><td>Tuần 3</td><td>Product schema</td></tr><tr><td>Tuần 3</td><td>Article schema</td></tr><tr><td>Tuần 4</td><td>Business profile consistency</td></tr><tr><td>Tuần 4</td><td>Entity audit</td></tr></table></div>
+<p class="green">Deliverables:</p><ul><li>Search readiness.</li><li>Crawl readiness.</li><li>Entity identity.</li><li>Structured data.</li><li>Index monitoring.</li></ul>
+<h4>THÁNG 4 — CONTENT ENGINE</h4><span class="pill p-green">M4</span>
+<div class="tw"><table><tr><th>Tuần</th><th>Công việc</th></tr>
+<tr><td>Tuần 1</td><td>Industry knowledge</td></tr><tr><td>Tuần 2</td><td>Application procedures</td></tr><tr><td>Tuần 3</td><td>Troubleshooting</td></tr><tr><td>Tuần 4</td><td>Product content</td></tr></table></div>
+<p class="green">Deliverables:</p><ul><li>Content clusters.</li><li>FAQ.</li><li>Technical articles.</li><li>Product knowledge.</li><li>Procedures.</li></ul>
+<h4>THÁNG 5 — EXTERNAL AUTHORITY</h4><span class="pill p-orange">M5</span>
+<div class="tw"><table><tr><th>Tuần</th><th>Công việc</th></tr>
+<tr><td>Tuần 1</td><td>PR plan</td></tr><tr><td>Tuần 2</td><td>Expert content</td></tr><tr><td>Tuần 2</td><td>Video</td></tr><tr><td>Tuần 3</td><td>Project case study</td></tr><tr><td>Tuần 3</td><td>Partner distribution</td></tr><tr><td>Tuần 4</td><td>Industry media</td></tr></table></div>
+<p class="green">Deliverables:</p><ul><li>External references.</li><li>PR content.</li><li>Expert profiles.</li><li>Project documentation.</li><li>Video.</li></ul>
+<h4>THÁNG 6 — AI VISIBILITY REVIEW</h4><span class="pill p-purple">M6</span>
+<div class="tw"><table><tr><th>Tuần</th><th>Công việc</th></tr>
+<tr><td>Tuần 1</td><td>Full AI query testing</td></tr><tr><td>Tuần 2</td><td>Brand visibility analysis</td></tr><tr><td>Tuần 2</td><td>Citation analysis</td></tr><tr><td>Tuần 3</td><td>Competitor analysis</td></tr><tr><td>Tuần 3</td><td>Content gap</td></tr><tr><td>Tuần 4</td><td>Optimization plan</td></tr></table></div>
+<p class="green">Deliverables:</p><ul><li>AI Visibility report.</li><li>Brand mention report.</li><li>Citation report.</li><li>Content gap report.</li><li>Phase 2 plan.</li></ul>
+<h4>THÁNG 7–9 — SCALE</h4>
+<div class="tw"><table><tr><th>Công việc</th><th>Mục tiêu</th></tr>
+<tr><td>Product content</td><td>Mở rộng coverage</td></tr><tr><td>Troubleshooting</td><td>Mở rộng</td></tr><tr><td>FAQ</td><td>Mở rộng</td></tr><tr><td>Case studies</td><td>Mở rộng</td></tr><tr><td>PR</td><td>Duy trì</td></tr><tr><td>Expert content</td><td>Duy trì</td></tr><tr><td>AI monitoring</td><td>Duy trì</td></tr><tr><td>Citation optimization</td><td>Cải thiện</td></tr><tr><td>Technical SEO</td><td>Cải thiện</td></tr></table></div>
+<h4>THÁNG 10–12 — OPTIMIZATION</h4>
+<div class="tw"><table><tr><th>Công việc</th><th>Mục tiêu</th></tr>
+<tr><td>AI visibility</td><td>Đo trend</td></tr><tr><td>Brand accuracy</td><td>Cải thiện</td></tr><tr><td>Product accuracy</td><td>Cải thiện</td></tr><tr><td>Citation</td><td>Cải thiện</td></tr><tr><td>Search performance</td><td>Cải thiện</td></tr><tr><td>Conversion</td><td>Đo</td></tr><tr><td>Content ROI</td><td>Đánh giá</td></tr><tr><td>Knowledge Governance</td><td>Cải thiện</td></tr><tr><td>Strategy</td><td>Định hướng năm tiếp theo</td></tr></table></div>
+<h2>F. KPI ĐỂ ĐÁNH GIÁ KẾT QUẢ</h2>
+<p class="brown"><b>Không nên cam kết Paint &amp; More sẽ xuất hiện trong 100% câu trả lời AI, hoặc cam kết một tỷ lệ trích dẫn cố định. Đây là hệ thống có nhiều yếu tố nằm ngoài quyền kiểm soát của Paint &amp; More.</b></p>
+<p>KPI nên chia thành 5 nhóm.</p>
+<h3>I. KPI nền tảng</h3>
+<div class="tw"><table class="r"><tr><th>KPI</th><th>Mốc 30 ngày</th><th>Mốc 90 ngày</th><th>Mốc 180 ngày</th></tr>
+<tr><td>Website technical audit</td><td>Hoàn thành</td><td>Duy trì</td><td>Duy trì</td></tr><tr><td>Sitemap</td><td>Hoàn thành</td><td>Duy trì</td><td>Duy trì</td></tr><tr><td>Search Console</td><td>Hoàn thành</td><td>Duy trì</td><td>Duy trì</td></tr><tr><td>Bing Webmaster</td><td>Hoàn thành</td><td>Duy trì</td><td>Duy trì</td></tr><tr><td>Crawler audit</td><td>Hoàn thành</td><td>Duy trì</td><td>Duy trì</td></tr><tr><td>Entity consistency</td><td>Baseline</td><td>Cải thiện</td><td>Duy trì</td></tr><tr><td>Product Master</td><td>Hoàn thiện nhóm ưu tiên</td><td>Mở rộng</td><td>Mở rộng</td></tr><tr><td>Governance</td><td>Hoàn thành</td><td>Duy trì</td><td>Duy trì</td></tr></table></div>
+<h3>II. KPI Content</h3>
+<div class="tw"><table class="r"><tr><th>KPI</th><th>30 ngày</th><th>90 ngày</th><th>180 ngày</th></tr>
+<tr><td>Content foundational</td><td>20 bài</td><td>50–100 bài</td><td>100–200 bài</td></tr><tr><td>Product pages</td><td>Nhóm ưu tiên</td><td>Mở rộng</td><td>Phủ danh mục</td></tr><tr><td>Procedures</td><td>Nhóm ưu tiên</td><td>Mở rộng</td><td>Mở rộng</td></tr><tr><td>FAQ</td><td>Baseline</td><td>Mở rộng</td><td>Duy trì</td></tr><tr><td>Case studies</td><td>0–3 tùy dữ liệu</td><td>5–10 nếu có dữ liệu</td><td>Mở rộng</td></tr><tr><td>Technical source coverage</td><td>Nhóm ưu tiên</td><td>Mở rộng</td><td>Duy trì</td></tr></table></div>
+<p class="muted">Các số lượng này là mục tiêu quản trị đề xuất, không phải tiêu chuẩn của Google hoặc bất kỳ AI nào.</p>
+<h3>III. KPI Search</h3>
+<div class="tw"><table><tr><th>KPI</th><th>Cách đo</th></tr>
+<tr><td>Indexed pages</td><td>Search Console/Bing</td></tr><tr><td>Crawl errors</td><td>Webmaster tools</td></tr><tr><td>Organic impressions</td><td>Search Console</td></tr><tr><td>Organic clicks</td><td>Search Console</td></tr><tr><td>Brand queries</td><td>Search Console</td></tr><tr><td>Non-brand queries</td><td>Search Console</td></tr><tr><td>Product queries</td><td>Search Console</td></tr><tr><td>Technical queries</td><td>Search Console</td></tr><tr><td>Page performance</td><td>Search Console</td></tr><tr><td>Index ratio</td><td>Indexed / eligible pages</td></tr></table></div>
+<h4>Mốc tham khảo</h4>
+<div class="tw"><table><tr><th>Mốc</th><th>Mục tiêu đề xuất</th></tr>
+<tr><td>30 ngày</td><td>Index ≥ 80% trang chính đủ điều kiện</td></tr><tr><td>60 ngày</td><td>Tăng coverage nội dung</td></tr><tr><td>90 ngày</td><td>Tăng impressions non-brand</td></tr><tr><td>180 ngày</td><td>Tăng organic coverage và qualified traffic</td></tr></table></div>
+<p class="muted">Mốc 80% index trong 30 ngày đã được đề xuất trong báo cáo khởi động của Paint &amp; More. Đây là KPI quản trị nội bộ, không phải mức index Google đảm bảo.</p>
+<h3>IV. KPI AI Visibility</h3>
+<h4>4.1. Brand visibility</h4>
+<div class="tw"><table><tr><th>KPI</th><th>Định nghĩa</th></tr>
+<tr><td>Brand Mention Rate</td><td>Tỷ lệ truy vấn AI có nhắc Paint &amp; More</td></tr><tr><td>Brand Recognition</td><td>AI có nhận diện Paint &amp; More đúng</td></tr><tr><td>Brand Accuracy</td><td>Mức độ chính xác</td></tr><tr><td>Brand Citation</td><td>AI có citation</td></tr><tr><td>Official Citation</td><td>Citation tới website chính thức</td></tr><tr><td>Recommendation Rate</td><td>Tỷ lệ truy vấn phù hợp có đề xuất</td></tr><tr><td>Competitor Share</td><td>So sánh visibility</td></tr><tr><td>Visibility Trend</td><td>Trend theo thời gian</td></tr></table></div>
+<h4>4.2. Đề xuất mục tiêu AI Visibility</h4>
+<p>Tôi đề xuất đặt KPI dạng tăng trưởng tương đối thay vì cam kết absolute ranking.</p>
+<div class="tw"><table><tr><th>Giai đoạn</th><th>Mục tiêu</th></tr>
+<tr><td>M0</td><td>Baseline</td></tr><tr><td>M1–M3</td><td>AI hiểu đúng brand query và product query</td></tr><tr><td>M3–M6</td><td>Tăng brand mention trong tập query đã đo</td></tr><tr><td>M6–M9</td><td>Tăng citation tới nguồn Paint &amp; More</td></tr><tr><td>M9–M12</td><td>Tăng non-brand discovery</td></tr><tr><td>M12+</td><td>Duy trì, tối ưu, scale</td></tr></table></div>
+<h4>4.3. KPI đề xuất sau 6 tháng</h4>
+<p>Đây là target planning, không phải dự báo chắc chắn.</p>
+<div class="tw"><table><tr><th>KPI</th><th>Mục tiêu thử nghiệm</th></tr>
+<tr><td>Brand query accuracy</td><td>≥ 90% trong tập prompt nội bộ</td></tr><tr><td>Product accuracy</td><td>≥ 90% trong tập prompt nội bộ</td></tr><tr><td>Technical accuracy</td><td>≥ 90% trong tập prompt nội bộ</td></tr><tr><td>AI mention rate</td><td>Tăng so với baseline</td></tr><tr><td>Official citation rate</td><td>Tăng so với baseline</td></tr><tr><td>AI source accuracy</td><td>Tăng so với baseline</td></tr><tr><td>Incorrect claim rate</td><td>Giảm</td></tr><tr><td>Brand confusion</td><td>Giảm</td></tr><tr><td>Non-brand visibility</td><td>Tăng so với baseline</td></tr></table></div>
+<p class="brown"><b>Các tỷ lệ 90% là mục tiêu chất lượng của bộ kiểm tra nội bộ, không có nghĩa 90% AI công cộng sẽ trả lời đúng hoặc 90% truy vấn Internet sẽ nhắc Paint &amp; More.</b></p>
+<h3>V. KPI Business</h3>
+<p>Đây mới là phần cuối cùng.</p>
+<div class="tw"><table><tr><th>KPI</th><th>Ý nghĩa</th></tr>
+<tr><td>AI Referral Traffic</td><td>Traffic từ AI</td></tr><tr><td>AI Referral Conversion</td><td>Conversion</td></tr><tr><td>AI-assisted lead</td><td>Lead từ AI</td></tr><tr><td>AI-assisted sales</td><td>Sales</td></tr><tr><td>Product inquiries</td><td>Số câu hỏi sản phẩm</td></tr><tr><td>Dealer inquiries</td><td>Câu hỏi đại lý</td></tr><tr><td>Technical inquiries</td><td>Câu hỏi kỹ thuật</td></tr><tr><td>Contact conversions</td><td>Contact</td></tr><tr><td>Brand search growth</td><td>Tăng tìm kiếm thương hiệu</td></tr><tr><td>Revenue attribution</td><td>Doanh thu</td></tr></table></div>
+
+<h2>G. PHÂN CÔNG NHÂN SỰ VÀ NGUỒN LỰC</h2>
+<h3>I. Đề xuất team</h3>
+<div class="tw"><table><tr><th>Vai trò</th><th>Trách nhiệm</th></tr>
+<tr><td>Project Owner</td><td>Điều phối tổng thể</td></tr><tr><td>AI / IT</td><td>Website, crawler, data, analytics</td></tr><tr><td>Content Lead</td><td>Content strategy</td></tr><tr><td>Technical Expert</td><td>Kiểm duyệt kỹ thuật</td></tr><tr><td>Product Owner</td><td>Product Master</td></tr><tr><td>Marketing</td><td>Distribution</td></tr><tr><td>PR</td><td>External media</td></tr><tr><td>Sales</td><td>Customer questions</td></tr><tr><td>Customer Service</td><td>FAQ</td></tr><tr><td>Design</td><td>Image, video, infographic</td></tr><tr><td>Management</td><td>Approve strategy</td></tr></table></div>
+<h3>II. Team tối thiểu</h3>
+<p>Nếu Paint &amp; More chưa có team lớn, có thể bắt đầu:</p>
+<div class="grid2">
+<div class="card"><b style="font-size:16px">IT / AI</b><small>1 người</small><ul><li>Hub</li><li>SEO technical</li><li>Schema</li><li>Crawl</li><li>Analytics</li><li>AI monitoring</li></ul></div>
+<div class="card"><b style="font-size:16px">Content</b><small>1–2 người</small><ul><li>Content research</li><li>Writing</li><li>Distribution</li><li>FAQ</li></ul></div>
+<div class="card"><b style="font-size:16px">Technical Expert</b><small>1 người hoặc part-time</small><ul><li>Technical review</li><li>Procedure</li><li>Claims</li></ul></div>
+<div class="card"><b style="font-size:16px">Marketing / PR</b><small>1 người hoặc part-time</small><ul><li>External content</li><li>Social</li><li>PR</li><li>Distribution</li></ul></div>
+</div>
+<h3>III. Phân bổ công việc</h3>
+<div style="display:flex;justify-content:center;margin:20px 0"><div style="width:230px;height:230px;border-radius:50%;background:conic-gradient(#5b9cf5 0 35%,#6cc77e 35% 55%,#f08c55 55% 75%,#f6d35b 75% 90%,#b39cf2 90% 100%);display:flex;align-items:center;justify-content:center"><div style="width:115px;height:115px;border-radius:50%;background:var(--bg)"></div></div></div>
+<p style="text-align:center;font-size:13px"><span style="color:#f6d35b">●</span> AI Monitoring &nbsp; <span style="color:#f08c55">●</span> External Authority &nbsp; <span style="color:#b39cf2">●</span> Governance &nbsp; <span style="color:#5b9cf5">●</span> Knowledge &amp; Content &nbsp; <span style="color:#6cc77e">●</span> Technical SEO &amp; Hub</p>
+<p class="muted">Phân bổ nguồn lực đề xuất cho giai đoạn triển khai ổn định, không phải chi phí thực tế.</p>
+
+<h2>H. CÁC RỦI RO CẦN KIỂM SOÁT</h2>
+<h3>I. Rủi ro 1 — AI content spam</h3>
+<p style="color:#d9534f">Rủi ro:</p><p>Sử dụng AI tạo 1.000–10.000 bài viết hàng loạt, nội dung trùng lặp, không có nguồn, không có chuyên môn.</p>
+<p><b>Hậu quả:</b></p><ul><li>Nội dung chất lượng thấp.</li><li>Search spam risk.</li><li>Mất uy tín.</li><li>Sai kỹ thuật.</li><li>Tốn chi phí.</li><li>Content maintenance burden.</li></ul>
+<p class="green">Giải pháp:</p><ul><li>AI chỉ hỗ trợ.</li><li>Có nguồn.</li><li>Có review.</li><li>Có unique knowledge.</li><li>Không scale content nếu không có giá trị.</li><li>Ưu tiên expertise.</li></ul>
+<p>Google có chính sách về scaled content abuse và nhấn mạnh nội dung phải hữu ích, có giá trị, chính xác và được kiểm tra.</p>
+<h3>II. Rủi ro 2 — Thông tin kỹ thuật sai</h3>
+<p style="color:#d9534f">Rủi ro:</p><p>AI tự tạo thông số sản phẩm.</p>
+<p><b>Hậu quả:</b></p><ul><li>Thi công sai.</li><li>Khiếu nại.</li><li>Rủi ro bảo hành.</li><li>Rủi ro an toàn.</li><li>Mất uy tín.</li></ul>
+<p class="green">Giải pháp:</p><ul><li>TDS.</li><li>Version.</li><li>Source.</li><li>Technical review.</li><li>Claims governance.</li><li>Conflict handling.</li><li>Product knowledge.</li></ul>
+<h3>III. Rủi ro 3 — AI không xuất hiện dù SEO tốt</h3>
+<p class="brown">Nguyên nhân:</p><p>AI retrieval, query, nguồn, ranking, model và nhiều yếu tố khác không nằm trong quyền kiểm soát của Paint &amp; More.</p>
+<p class="green">Giải pháp:</p><ul><li>Đo.</li><li>Theo dõi.</li><li>Improve content.</li><li>Improve authority.</li><li>Improve technical.</li><li>Improve source quality.</li></ul>
+<p>Không có cơ chế đảm bảo.</p>
+<h3>IV. Rủi ro 4 — Chỉ tập trung backlink</h3>
+<p style="color:#d9534f">Rủi ro:</p><ul><li>Link spam.</li><li>Paid placement.</li><li>Low-quality sites.</li><li>Fake mentions.</li><li>Fake reviews.</li></ul>
+<p class="green">Giải pháp:</p><p>Ưu tiên nội dung có giá trị thực, nguồn xác thực, quan hệ ngành, case study, expertise.</p>
+<h3>V. Rủi ro 5 — Brand confusion</h3>
+<p>Paint &amp; More cần rà:</p><ul><li>Kelly-Moore.</li><li>Tên thương hiệu.</li><li>Product name.</li><li>SKU.</li><li>Tài liệu bên thứ ba.</li><li>Logo.</li><li>Images.</li><li>Schema.</li><li>URL.</li><li>Claims.</li></ul>
+<p>Việc này cũng đã được đề cập trong báo cáo khởi động SEO-GEO hiện tại.</p>
+<h3>VI. Rủi ro 6 — Website chỉ có JavaScript hoặc bị chặn</h3>
+<p style="color:#d9534f">Rủi ro:</p><ul><li>Content không render.</li><li>Crawl failure.</li><li>WAF block.</li>
+<li>CDN block.</li><li>Noindex.</li><li>Canonical sai.</li><li>Duplicate pages.</li></ul>
+<p class="green">Giải pháp:</p><p>Technical audit, crawl simulation, search console và kiểm tra HTTP/HTML thực tế.</p>
+<h3>VII. Rủi ro 7 — Không có quyền sử dụng dữ liệu</h3>
+<p style="color:#d9534f">Rủi ro:</p><ul><li>Hình ảnh công trình.</li><li>Logo.</li><li>Tài liệu.</li><li>Testimonials.</li><li>Dữ liệu khách hàng.</li><li>Hình ảnh người.</li><li>Video.</li></ul>
+<p class="green">Giải pháp:</p><ul><li>Rights management.</li><li>Authorization.</li><li>Consent.</li><li>Source.</li><li>Documented permission.</li></ul>
+
+<h2>I. HƯỚNG DẪN TỔ CHỨC HỌP TRIỂN KHAI</h2>
+<p>Tôi đề xuất cuộc họp triển khai chính thức có 6 nội dung.</p>
+<h3>I. Mục tiêu</h3>
+<p>Thông qua chương trình:</p>
+<p><b>Paint &amp; More Knowledge Hub → AI Visibility → AI Discoverability &amp; Authority.</b></p>
+<h3>II. Các quyết định cần lãnh đạo phê duyệt</h3>
+<div class="tw"><table><tr><th>STT</th><th>Quyết định</th></tr>
+<tr><td>1</td><td>Phê duyệt Paint Knowledge Hub</td></tr><tr><td>2</td><td>Phê duyệt roadmap 12 tháng</td></tr><tr><td>3</td><td>Phê duyệt Data Governance</td></tr><tr><td>4</td><td>Phê duyệt Product Master</td></tr><tr><td>5</td><td>Phê duyệt Technical Review</td></tr><tr><td>6</td><td>Phê duyệt Content Production</td></tr><tr><td>7</td><td>Phê duyệt PR/External Distribution</td></tr><tr><td>8</td><td>Phê duyệt AI Visibility Monitoring</td></tr><tr><td>9</td><td>Phê duyệt nhân sự</td></tr><tr><td>10</td><td>Phê duyệt KPI</td></tr></table></div>
+<h3>III. Các bộ phận cần tham gia</h3>
+<ul><li>IT.</li><li>Marketing.</li><li>Product.</li><li>Technical.</li><li>Sales.</li><li>Management.</li></ul>
+<h3>IV. Kết quả cuộc họp</h3>
+<ul><li>Data owner.</li><li>Product owner.</li><li>Technical reviewer.</li><li>Content owner.</li><li>Publishing owner.</li><li>PR owner.</li><li>KPI.</li><li>Timeline.</li><li>Budget.</li><li>Deadline.</li></ul>
+
+<h2>J. KẾT QUẢ PAINT &amp; MORE CÓ THỂ ĐẠT ĐƯỢC NẾU ĐI ĐÚNG HƯỚNG</h2>
+<p>Tôi chia kết quả thành 4 tầng để tránh kỳ vọng sai.</p>
+<h3>I. Sau 3 tháng</h3>
+<div class="level"><span class="pill p-blue">FOUNDATION</span><b>Paint &amp; More bắt đầu có một nguồn tri thức chính thức</b>
+<ul><li>Website Knowledge Hub hoạt động.</li><li>Product Master có cấu trúc.</li><li>Thông tin sản phẩm được chuẩn hóa.</li><li>20–50 bài nền tảng được xây dựng theo chất lượng và nguồn.</li><li>Google/Bing có thể crawl và index nội dung phù hợp.</li><li>Brand identity được thống nhất.</li><li>AI baseline đã được đo.</li><li>Quy trình quản trị kiến thức được hình thành.</li></ul></div>
+<h3>II. Sau 6 tháng</h3>
+<div class="level"><span class="pill p-green">DISCOVERY</span><b>Paint &amp; More bắt đầu có footprint thông tin trên Internet</b>
+<ul><li>Website có nhiều nội dung chuyên sâu.</li><li>Product pages được index tốt hơn nếu đáp ứng điều kiện.</li><li>Technical knowledge được mở rộng.</li><li>FAQ được xây dựng từ câu hỏi thực tế.</li><li>External references bắt đầu được tích lũy.</li><li>PR và video có hệ thống.</li><li>AI visibility có dữ liệu so sánh với baseline.</li><li>Có thể xác định AI nào đang sử dụng hoặc trích dẫn nguồn Paint &amp; More trong tập truy vấn đã đo.</li></ul></div>
+<h3>III. Sau 12 tháng</h3>
+<div class="level"><span class="pill p-green">AUTHORITY &amp; VISIBILITY</span><b>Paint &amp; More trở thành một nguồn thông tin chuyên ngành có thể truy xuất</b>
+<ul><li>Knowledge Hub phát triển thành hệ thống tri thức.</li><li>Product Knowledge được quản trị.</li><li>Procedures được chuẩn hóa.</li><li>Troubleshooting có chiều sâu.</li><li>Technical Evidence được lưu trữ và truy xuất.</li><li>Case studies được xác thực.</li><li>External authority được xây dựng.</li><li>AI visibility được đo và tối ưu.</li><li>Brand queries và non-brand queries được theo dõi.</li><li>Có thể đánh giá AI-assisted leads và business impact.</li></ul></div>
+<h3>IV. Sau 2–3 năm nếu duy trì</h3>
+<p>Đây là mục tiêu dài hạn, không phải cam kết.</p>
+<div class="note"><h3 class="green" style="margin-top:0;font-size:19px">PAINT &amp; MORE KNOWLEDGE ECOSYSTEM</h3>
+<p><b>Paint &amp; More không chỉ sở hữu website giới thiệu sản phẩm.</b></p><hr style="margin:12px 0">
+<p>Paint &amp; More có thể sở hữu một hệ sinh thái thông tin gồm:</p>
+<ul><li>Product Knowledge Database.</li><li>Technical Knowledge Base.</li><li>Construction Procedures.</li><li>Troubleshooting Knowledge.</li><li>Expert Knowledge.</li><li>Verified Project Database.</li><li>Technical Evidence.</li><li>Video Knowledge.</li><li>Industry Content.</li><li>External Authority.</li><li>AI Visibility Analytics.</li></ul></div>
+<p>Khi người dùng hỏi về ngành sơn, Paint &amp; More không nhất thiết phải cạnh tranh chỉ bằng quảng cáo.</p>
+<p>Paint &amp; More có thể cạnh tranh bằng việc trở thành một nguồn dữ liệu chuyên ngành được xây dựng, xác thực, cập nhật, công khai và có khả năng truy xuất.</p>
+
+<h2>K. PHƯƠNG PHÁP TÔI ĐỀ XUẤT PAINT &amp; MORE ĐI THEO</h2>
+<p class="green">Không chọn chiến lược "đăng thật nhiều bài để AI biết". Chọn chiến lược "xây dựng hệ thống tri thức thật để AI có thể tìm thấy, xác minh, truy xuất và sử dụng".</p>
+<h3>I. 5 trụ cột quyết định</h3>
+<div class="box">
+<h4 class="green" style="margin-top:0;font-size:16px">1. OWN THE KNOWLEDGE</h4><p><b>Paint &amp; More phải sở hữu nguồn tri thức gốc.</b><br>Product, TDS, procedures, FAQ, troubleshooting, case studies, evidence.</p><hr style="margin:12px 0">
+<h4 class="green" style="font-size:16px">2. MAKE IT DISCOVERABLE</h4><p><b>Website phải crawlable, indexable và dễ truy xuất.</b><br>SEO, URL, HTML, sitemap, crawler, search infrastructure.</p><hr style="margin:12px 0">
+<h4 class="green" style="font-size:16px">3. ESTABLISH ENTITY</h4><p><b>AI phải có khả năng nhận diện Paint &amp; More chính xác.</b><br>Organization, Product, brand identity, source consistency, relationships.</p><hr style="margin:12px 0">
+<h4 class="green" style="font-size:16px">4. BUILD AUTHORITY</h4><p><b>Thông tin phải được xác thực và có nguồn độc lập khi phù hợp.</b><br>
+PR, projects, experts, reviews, industry media, evidence.</p><hr style="margin:12px 0">
+<h4 class="green" style="font-size:16px">5. MEASURE &amp; IMPROVE</h4><p><b>Phải đo AI visibility, citation, accuracy và business impact.</b><br>Query tracking, dashboard, content gap, optimization.</p>
+</div>
+<h3>II. Thứ tự đầu tư</h3>
+<p class="green">Ưu tiên tôi khuyến nghị:</p>
+<div class="box">
+<p><b>Priority 1</b><br><span class="green" style="font-weight:400">Verified Data + Knowledge Governance</span></p><hr style="margin:10px 0">
+<p><b>Priority 2</b><br><span class="green" style="font-weight:400">Paint Knowledge Hub + Product Knowledge</span></p><hr style="margin:10px 0">
+<p><b>Priority 3</b><br><span class="green" style="font-weight:400">Technical SEO + Crawler + Search Index</span></p><hr style="margin:10px 0">
+<p><b>Priority 4</b><br><span class="green" style="font-weight:400">Entity Identity + Structured Data</span></p><hr style="margin:10px 0">
+<p><b>Priority 5</b><br><span class="green" style="font-weight:400">Technical Content + Procedures + Troubleshooting</span></p><hr style="margin:10px 0">
+<p><b>Priority 6</b><br><span class="green" style="font-weight:400">External Authority + PR + Projects + Experts</span></p><hr style="margin:10px 0">
+<p><b>Priority 7</b><br><span class="green" style="font-weight:400">AI Visibility Monitoring</span></p><hr style="margin:10px 0">
+<p><b>Priority 8</b><br><span class="green" style="font-weight:400">Optimization + Scale</span></p>
+</div>
+
+<h2>L. KẾT LUẬN</h2>
+<div class="note"><h3 class="green" style="margin-top:0;font-size:20px">Paint &amp; More cần xây dựng một hệ thống tri thức có khả năng được Internet và AI nhận biết, truy xuất, xác minh và sử dụng.</h3>
+<p><b>Không có nút "Teach all AI".</b></p><hr style="margin:12px 0">
+<p>Thay vào đó, Paint &amp; More phải tạo ra một hệ thống mà các AI có cơ hội tiếp cận thông tin chính xác nhất về thương hiệu thông qua các nguồn công khai, hệ thống tìm kiếm, retrieval, nội dung có cấu trúc và nguồn bên ngoài đáng tin.</p></div>
+<div class="tw"><table><tr><th>Thành phần</th><th>Vai trò</th></tr>
+<tr><td>Paint Knowledge Hub</td><td>Nguồn tri thức gốc</td></tr><tr><td>Wiki / Database</td><td>Quản trị dữ liệu</td></tr><tr><td>Product Master</td><td>Chuẩn hóa sản phẩm</td></tr><tr><td>Technical Content</td><td>Cung cấp chuyên môn</td></tr><tr><td>Procedures</td><td>Cung cấp kiến thức thi công</td></tr><tr><td>FAQ</td><td>Trả lời câu hỏi thực tế</td></tr><tr><td>Case Studies</td><td>Chứng minh trải nghiệm</td></tr><tr><td>TDS/SDS</td><td>Technical evidence</td></tr><tr><td>SEO</td><td>Discovery</td></tr><tr><td>Structured Data</td><td>Semantic structure</td></tr><tr><td>Entity</td><td>Nhận diện thương hiệu</td></tr><tr><td>PR</td><td>External authority</td></tr><tr><td>Experts</td><td>Expertise</td></tr><tr><td>Projects</td><td>Experience</td></tr><tr><td>Search Index</td><td>Discovery &amp; retrieval</td></tr><tr><td>AI Monitoring</td><td>Đo visibility</td></tr><tr><td>Feedback Loop</td><td>Cải thiện liên tục</td></tr></table></div>
+<p class="green">Nếu đi đúng hướng, Paint &amp; More sẽ không chỉ làm SEO cho website. Paint &amp; More sẽ xây dựng một nền tảng quản trị tri thức và thương hiệu có thể phục vụ cả khách hàng, kỹ thuật, sales, marketing, search engine và các hệ thống AI.</p>
+<p>Đây là chiến lược dài hạn mà tôi đề xuất triển khai.</p>
+<hr>
+<h3>Tài liệu căn cứ và nguồn nghiên cứu</h3>
+<h4>1. Tài liệu nội bộ Paint &amp; More</h4>
+<p>— <b>Báo cáo khởi động SEO - GEO.docx</b> — Báo cáo khởi động SEO - GEO, 3 ngày đầu; đề xuất cấu trúc Hub, audit, crawler, PR, baseline AI và roadmap tuần 1–4.</p>
+<h4>2. Nguồn chính thức về AI Search</h4>
+<ul><li>OpenAI: Publisher guidance, OAI-SearchBot, GPTBot, crawler controls và khả năng discovery trong ChatGPT Search.</li><li>Google Search Central: AI features, AI Overviews, AI Mode, crawlability, SEO fundamentals, content quality và điều kiện xuất hiện.</li><li>Bing Webmaster: discovery, indexing, grounding eligibility, AI Performance report.</li><li>Google: nguyên tắc sử dụng generative AI để tạo nội dung và kiểm soát chất lượng.</li></ul>
+<p class="muted">Các nguyên tắc từ tài liệu nền tảng có thể thay đổi khi các AI và Search Engine cập nhật sản phẩm. Nên rà soát tài liệu chính thức định kỳ và trước mỗi đợt triển khai kỹ thuật.</p>
+<p><b>Bước tiếp theo nên là chuyển roadmap này thành một kế hoạch triển khai thực tế cho Paint &amp; More, dạng Project Execution Plan (PEP): từng tuần, từng task, người chịu trách nhiệm, deliverable, KPI, deadline và điều kiện nghiệm thu, để có thể bắt đầu thực hiện ngay thay vì chỉ dừng ở chiến lược.</b></p>
+</main></body></html>

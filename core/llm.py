@@ -88,6 +88,7 @@ def chat(
         "model": model,
         "stream": False,
         "think": False,
+        "keep_alive": "30m",  # giữ model trong VRAM, tránh nạp lại ~11s sau mỗi 5 phút nghỉ
         "messages": messages,
         "options": {
             "temperature": temperature,

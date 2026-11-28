@@ -65,11 +65,21 @@ export const voxcpmModule = {
             <div class="mp-hint">${svgIcon('bulb', 15, 2)}<span><b>Mẹo:</b> chọn đoạn 5–15 giây <em>chỉ có tiếng người nói</em>, tránh bài hát dài hoặc có nhạc nền.</span></div>
           </div>
 
-          <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:14px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
             <div class="form-group">
               <label class="form-label">CFG Scale</label>
-              <input type="number" class="form-input" id="vox-cfg" value="2.0" step="0.5" min="1.0" max="5.0" />
+              <input type="number" class="form-input" id="vox-cfg" value="3.0" step="0.5" min="1.0" max="5.0" />
             </div>
+            <div class="form-group">
+              <label class="form-label">Chất lượng</label>
+              <select class="form-select" id="vox-steps">
+                <option value="10">Nhanh · 10 bước</option>
+                <option value="20" selected>Cao · 20 bước</option>
+                <option value="32">Rất cao · 32 bước (chậm)</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr;gap:14px;">
             <div class="form-group">
               <label class="form-label">Mô hình</label>
               <select class="form-select" id="vox-model">
@@ -196,7 +206,8 @@ export const voxcpmModule = {
 
     const control    = el.querySelector('#vox-prompt').value.trim();
     const refText    = el.querySelector('#vox-ref-text').value.trim();
-    const cfg        = parseFloat(el.querySelector('#vox-cfg').value) || 2.0;
+    const cfg        = parseFloat(el.querySelector('#vox-cfg').value) || 3.0;
+    const steps      = el.querySelector('#vox-steps').value;
     const mode       = el.querySelector('#vox-mode').value;
 
     const btn        = el.querySelector('#vox-btn');
@@ -217,6 +228,7 @@ export const voxcpmModule = {
       fd.append('control',     mode === 'ultimate' ? '' : control);
       fd.append('prompt_text', mode === 'ultimate' ? refText : '');
       fd.append('cfg',         cfg);
+      fd.append('steps',       steps);
       if (this._state.refFile) fd.append('ref_audio', this._state.refFile);
 
       const res = await fetch('/api/voxcpm/generate', { method: 'POST', body: fd });
