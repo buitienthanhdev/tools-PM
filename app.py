@@ -100,9 +100,11 @@ for _bp in (
 # Accounting AI (/accounting): chỉ gắn khi được bật (data/config.json "accounting.enabled" hoặc PM_ACCOUNTING=1)
 from modules.accounting import settings as accounting_settings  # noqa: E402
 from modules.video_workspace import settings as video_settings  # noqa: E402
+from modules.trading import settings as trading_settings  # noqa: E402
 
 app.config["FEATURES"] = {"accounting": bool(accounting_settings.get()["enabled"]),
-                          "video": bool(video_settings.get()["enabled"])}
+                          "video": bool(video_settings.get()["enabled"]),
+                          "trading": bool(trading_settings.get()["enabled"])}
 if app.config["FEATURES"]["accounting"]:
     from modules.accounting.api import init_app as accounting_init  # noqa: E402
 
@@ -113,6 +115,12 @@ if app.config["FEATURES"]["video"]:
     from modules.video_workspace.api import init_app as video_init  # noqa: E402
 
     video_init(app)
+
+# Trading AI (/trading): skill tradermonty/claude-trading-skills + Ollama; bật bằng "trading.enabled" / PM_TRADING=1
+if app.config["FEATURES"]["trading"]:
+    from modules.trading.api import init_app as trading_init  # noqa: E402
+
+    trading_init(app)
 
 start_cleanup()
 

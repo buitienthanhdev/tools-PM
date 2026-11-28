@@ -119,6 +119,7 @@ if (-not $SkipVideo) {
 # 4. Bật module + khởi động lại
 Set-AccountingEnabled $true
 if ($videoOk) { Set-ModuleEnabled "video" $true }
+Set-ModuleEnabled "trading" $true  # Trading AI (/trading): chỉ cần Ollama, không cài thêm gì
 Restart-HubServer
 
 # 5. Xác minh
@@ -133,6 +134,9 @@ if ($videoOk) {
     $page = Invoke-WebRequest -Uri "http://127.0.0.1:5000/video" -UseBasicParsing
     Write-Host "/video: HTTP $($page.StatusCode)"
 }
+if (-not $me.features.trading) { throw "features.trading chưa bật" }
+$page = Invoke-WebRequest -Uri "http://127.0.0.1:5000/trading" -UseBasicParsing
+Write-Host "/trading: HTTP $($page.StatusCode)"
 Write-Host ""
 Write-Host "XONG. Bước tiếp theo: vào https://sonxit.io.vn/admin → tick 'Kế toán AI' / 'Video Workspace' cho tài khoản cần dùng."
 Write-Host "Rollback nhanh: chạy lại script với -Rollback"
