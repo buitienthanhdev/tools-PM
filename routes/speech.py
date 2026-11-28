@@ -303,7 +303,7 @@ def split_text_chunks(text, limit=240):
     return [c for c in chunks if c]
 
 
-def _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg):
+def _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg, steps=10):
     processed_ref = None
     jobs[job_id].update(
         {
@@ -324,7 +324,7 @@ def _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg):
             )
             processed_ref, auto_prompt = detect_and_crop_first_vocal_segment(ref_path)
 
-            if not prompt_text and auto_prompt:
+            if not prompt_text and auto_prompt and not control:
                 prompt_text = auto_prompt
                 print(
                     f"[VoxCPM] Auto set prompt_text from VAD ({len(prompt_text)} chars)"
@@ -353,6 +353,7 @@ def _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg):
                 reference_wav_path_input=processed_ref,
                 prompt_text=prompt_text,
                 cfg_value_input=cfg,
+                inference_timesteps=steps,
             )
             parts.append(part)
         if len(parts) == 1:
@@ -421,9 +422,9 @@ def _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg):
             pass
 
 
-def worker_voxcpm(job_id, text, control, ref_path, prompt_text, cfg):
+def worker_voxcpm(job_id, text, control, ref_path, prompt_text, cfg, steps=10):
     with gpu.task(f"voxcpm:{job_id}", "voxcpm", on_wait=_gpu_wait_msg(job_id)):
-        _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg)
+        _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg, steps)
 
 
 # ── API: Whisper Transcribe ───────────────────────────────────
@@ -461,9 +462,13 @@ def api_voxcpm_generate():
     control = request.form.get("control", "")
     prompt_text = request.form.get("prompt_text", "")
     try:
-        cfg = float(request.form.get("cfg", 2.0))
+        cfg = float(request.form.get("cfg", 3.0))
     except ValueError:
-        cfg = 2.0
+        cfg = 3.0
+    try:
+        steps = min(32, max(4, int(request.form.get("steps", 10))))
+    except ValueError:
+        steps = 10
 
     ref_path = ""
     if "ref_audio" in request.files and request.files["ref_audio"].filename:
@@ -477,7 +482,7 @@ def api_voxcpm_generate():
     job_id = new_job("Khởi tạo tác vụ VoxCPM...")
     threading.Thread(
         target=worker_voxcpm,
-        args=(job_id, text, control, ref_path, prompt_text, cfg),
+        args=(job_id, text, control, ref_path, prompt_text, cfg, steps),
         daemon=True,
     ).start()
     return jsonify({"job_id": job_id, "status": "queued"})

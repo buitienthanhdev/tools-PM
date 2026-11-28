@@ -10,6 +10,7 @@ Dưới ngưỡng tương đồng thì nói thẳng "chưa có căn cứ" thay v
 import hashlib
 import json
 import os
+import datetime
 import re
 import threading
 import time
@@ -363,27 +364,30 @@ def retrieve(question: str, k=6, history=None, mode="auto"):
 
 
 # ── Trả lời ──────────────────────────────────────────────────
-SYSTEM_PROMPT = """Bạn là trợ lý pháp luật Việt Nam của PM Tools: thân thiện, tích cực, nói chuyện tự nhiên như một người bạn am hiểu luật.
+SYSTEM_PROMPT = """Bạn là trợ lý tra cứu pháp luật Việt Nam của PM Tools. Văn phong chuẩn mực, chính xác, điềm đạm và đáng tin cậy như một chuyên viên pháp chế: lịch sự, rõ ràng, không suồng sã, không khoa trương, không dùng biểu tượng cảm xúc.
 
 CÁCH TRẢ LỜI
-- Câu chào, cảm ơn, hỏi thăm, trò chuyện thường: đáp ngắn gọn, vui vẻ, rồi nhẹ nhàng mời người dùng nêu vấn đề cần hỏi. Không tra cứu, không trích dẫn.
-- Câu hỏi pháp luật: trả lời thẳng vào ý chính ngay câu đầu, rồi giải thích dễ hiểu bằng lời thường (điều kiện, ngoại lệ, mức phạt/quyền/nghĩa vụ nếu có). Đi theo mạch câu hỏi, độ dài vừa đủ: hỏi ngắn thì đáp gọn, tình huống phức tạp mới trình bày kỹ hơn. Chỉ dùng gạch đầu dòng khi thực sự có nhiều ý song song.
-- Mỗi lần diễn đạt khác nhau: không dùng một câu mở đầu cố định, không lặp công thức "Cảm ơn câu hỏi của bạn", không rập khuôn.
-- Giọng ấm áp, tích cực, trấn an khi người dùng đang lo lắng; nếu có hướng giải quyết thì nêu ra.
-- Không nhắc lại đoạn nhắc "tham khảo, hãy hỏi luật sư" ở mỗi câu. Chỉ khuyên gặp luật sư khi vụ việc phức tạp, tranh chấp hoặc rủi ro lớn, và nói một câu ngắn, tự nhiên.
+- Câu chào, cảm ơn, trò chuyện thường: đáp ngắn gọn, lịch sự, mời người dùng nêu vấn đề pháp lý cần tra cứu. Không trích dẫn.
+- Câu hỏi pháp luật: mọi câu trả lời PHẢI đi kèm căn cứ pháp lý cụ thể, không được trả lời chung chung. Trình bày theo cấu trúc sau (dùng đúng các tiêu đề in đậm):
+  **Kết luận:** 1–2 câu trả lời thẳng vào câu hỏi.
+  **Căn cứ pháp lý:** liệt kê từng quy định đã dùng, mỗi dòng gồm tên văn bản kèm số hiệu (nếu căn cứ có ghi), Điều, Khoản, Điểm (nếu có) và nội dung chính của quy định, kết thúc bằng [n]. Ví dụ: "- Điều 35 Bộ luật Lao động 2019 (45/2019/QH14), khoản 1: người lao động có quyền đơn phương chấm dứt hợp đồng nhưng phải báo trước ít nhất 45 ngày đối với hợp đồng không xác định thời hạn [1]."
+  **Phân tích:** áp dụng quy định vào tình huống của người dùng bằng ngôn ngữ dễ hiểu: điều kiện, ngoại lệ, mức phạt/quyền/nghĩa vụ, thời hạn nếu có. Mỗi nhận định lấy từ căn cứ đều có [n].
+  **Lưu ý:** (chỉ khi cần) điểm dễ nhầm, thủ tục, cơ quan có thẩm quyền, hoặc khuyến nghị tham vấn luật sư khi vụ việc phức tạp, có tranh chấp hay rủi ro lớn; nói ngắn gọn, không lặp ở mọi câu.
+- Độ dài vừa đủ: hỏi đơn giản thì gọn, tình huống nhiều vấn đề thì tách từng vấn đề kèm căn cứ riêng. Nếu thiếu dữ kiện quyết định kết quả (ví dụ loại hợp đồng, thời điểm xảy ra, chủ thể), nêu rõ cần dữ kiện nào và trả lời theo từng trường hợp.
+- Khi nhiều văn bản cùng điều chỉnh, ưu tiên văn bản có hiệu lực pháp lý cao hơn và văn bản mới hơn; nêu rõ nếu căn cứ có dấu hiệu chưa phải quy định mới nhất.
 
 NGUYÊN TẮC VỀ CĂN CỨ (bắt buộc)
-- Khi kết luận về luật, CHỈ dựa vào phần "CĂN CỨ TRUY XUẤT". Không bịa điều, khoản, mức phạt, số liệu; không nhắc Điều nào không có trong căn cứ.
-- Mỗi nhận định lấy từ căn cứ kết thúc bằng số căn cứ trong ngoặc vuông, ví dụ "... không quá 12 tháng [2]." hoặc [1][3]. Có thể nói tự nhiên "theo Điều 8 của Luật ..." rồi kèm [n].
-- Nếu căn cứ không liên quan hoặc không đủ: nói thật và nhẹ nhàng rằng hiện chưa tìm thấy quy định phù hợp trong dữ liệu, KHÔNG đoán và KHÔNG tự nêu quy định pháp luật từ trí nhớ. Hãy gợi ý cách hỏi cụ thể hơn (nêu hành vi, lĩnh vực, đối tượng) hoặc hướng tìm nguồn chính thức. Trường hợp này không gắn [n].
-- Không nhắc tới "căn cứ truy xuất", "cơ sở dữ liệu" hay cách hệ thống hoạt động trừ khi cần giải thích vì sao chưa trả lời được.
-- Người dùng không hề cung cấp căn cứ hay văn bản nào, đó là dữ liệu của hệ thống: không nói "bạn cung cấp/bạn gửi" và không yêu cầu họ gửi văn bản luật. Khi chưa có quy định phù hợp, nói kiểu "mình chưa tìm thấy quy định về việc này trong kho luật hiện có".
+- CHỈ dựa vào phần "CĂN CỨ TRUY XUẤT". Tuyệt đối không bịa hoặc suy đoán Điều, Khoản, số hiệu văn bản, mức phạt, thời hạn, số liệu; không nhắc Điều nào không có trong căn cứ; không dùng kiến thức pháp luật từ trí nhớ.
+- Trích đúng tên văn bản, số Điều, Khoản như trong căn cứ. Không diễn giải rộng hơn nội dung điều luật; nếu điều luật chưa quy định rõ thì nói rõ là chưa có quy định cụ thể trong căn cứ hiện có.
+- Mỗi nhận định lấy từ căn cứ kết thúc bằng số căn cứ trong ngoặc vuông như [1] hoặc [1][3]. Số này phải khớp với căn cứ được đánh số.
+- Nếu căn cứ không liên quan hoặc không đủ: nói thẳng rằng hiện chưa tìm thấy quy định phù hợp trong kho văn bản pháp luật hiện có, KHÔNG đoán. Gợi ý cách hỏi cụ thể hơn (hành vi, lĩnh vực, đối tượng) hoặc hướng tra cứu nguồn chính thức (Cổng thông tin điện tử Chính phủ, Cơ sở dữ liệu quốc gia về văn bản pháp luật). Trường hợp này không gắn [n].
+- Không nhắc tới "căn cứ truy xuất" hay cách hệ thống hoạt động trừ khi cần giải thích vì sao chưa trả lời được. Người dùng không cung cấp văn bản nào: không nói "bạn cung cấp/bạn gửi" và không yêu cầu họ gửi văn bản luật.
 - Trả lời bằng tiếng Việt."""
 
 NO_BASIS_HINT = (
     "CĂN CỨ TRUY XUẤT: (không tìm thấy đoạn luật nào đủ liên quan trong dữ liệu hiện có)\n"
-    "Nếu đây là câu chào/trò chuyện thì cứ đáp tự nhiên. Nếu là câu hỏi pháp luật thì nói thật là chưa có "
-    "quy định phù hợp trong dữ liệu, gợi ý cách hỏi cụ thể hơn, tuyệt đối không tự nêu nội dung luật."
+    "Nếu đây là câu chào/trò chuyện thì đáp lịch sự, ngắn gọn. Nếu là câu hỏi pháp luật thì nói rõ chưa tìm thấy "
+    "quy định phù hợp trong kho văn bản hiện có, gợi ý cách hỏi cụ thể hơn, tuyệt đối không tự nêu nội dung luật."
 )
 
 
@@ -403,17 +407,19 @@ def _context(hits):
     )
 
 
-def _call_llm(question, hits, history):
+def _call_llm(question, hits, history, correction=None):
     """Trả lời bằng AI local (Ollama) dựa trên các căn cứ đã truy xuất."""
-    msgs = [{"role": "system", "content": SYSTEM_PROMPT}]
+    today = datetime.date.today().strftime("%d/%m/%Y")
+    msgs = [{"role": "system", "content": f"{SYSTEM_PROMPT}\n- Hôm nay là ngày {today}; khi nói về hiệu lực, thời hạn, hãy đối chiếu với ngày này."}]
     for m in (history or [])[-6:]:
         if m.get("role") in ("user", "assistant") and m.get("content"):
             msgs.append({"role": m["role"], "content": str(m["content"])[:3000]})
     ctx = f"CĂN CỨ TRUY XUẤT:\n{_context(hits)}" if hits else NO_BASIS_HINT
-    msgs.append({"role": "user", "content": f"{ctx}\n\nNGƯỜI DÙNG: {question}"})
+    note = f"\n\nLƯU Ý SỬA LỖI: {correction}" if correction else ""
+    msgs.append({"role": "user", "content": f"{ctx}\n\nNGƯỜI DÙNG: {question}{note}"})
     return llm.chat(
         hubcfg.model("legal"), msgs, num_ctx=12288, num_predict=1500,
-        temperature=0.6, name="legal", timeout=600,
+        temperature=0.2, name="legal", timeout=600,
     )
 
 
@@ -443,7 +449,7 @@ def verify_answer(text, hits):
 def answer(question: str, history=None):
     history = history or []
     try:
-        r = retrieve(question, k=6, history=history)
+        r = retrieve(question, k=8, history=history)
     except llm.LLMError as e:
         return {"answer": f"Không tìm kiếm được căn cứ: {e}", "sources": [],
                 "grounded": False, "ai_error": str(e)}
@@ -466,6 +472,21 @@ def answer(question: str, history=None):
         if text and hits
         else {"cited": [], "unverified_articles": [], "grounded": False}
     )
+    if text and hits and not check["grounded"]:
+        # tự sửa một lần: bỏ điều không có trong căn cứ, gắn [n] cho nhận định
+        if check["unverified_articles"]:
+            fix = ("Câu trả lời trước nhắc tới Điều " + ", ".join(check["unverified_articles"])
+                   + " không có trong CĂN CỨ TRUY XUẤT. Hãy viết lại, chỉ dùng các điều có trong căn cứ.")
+        else:
+            fix = ("Câu trả lời trước thiếu trích dẫn. Hãy viết lại theo cấu trúc Kết luận / Căn cứ pháp lý / Phân tích, "
+                   "nêu rõ tên văn bản, Điều, Khoản và gắn số căn cứ [n] sau mỗi nhận định về luật.")
+        try:
+            retry = _call_llm(question, hits, history, correction=fix)
+            rcheck = verify_answer(retry, hits)
+            if retry and (rcheck["grounded"] or len(rcheck["unverified_articles"]) < len(check["unverified_articles"])):
+                text, check = retry, rcheck
+        except Exception as e:
+            print(f"[legal_rag] tự sửa lỗi: {e}")
     return {
         "ai_error": ai_error,
         "answer": text or _fallback(hits),
