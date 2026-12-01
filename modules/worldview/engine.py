@@ -1,5 +1,5 @@
 """
-"5 phút chuyển thế giới": người dùng đưa một vấn đề chưa có chính kiến → Hub đọc thế giới 30 ngày qua đang nói gì
+"5 phút chuyện thế giới": người dùng đưa một vấn đề chưa có chính kiến → Hub đọc thế giới 30 ngày qua đang nói gì
 → AI local viết một góc nhìn nhân sinh quan mới, tiến bộ, đọc trong ~5 phút.
 
 Luồng:
@@ -45,7 +45,7 @@ Người dùng đưa một vấn đề / câu hỏi (thường bằng tiếng Vi
 - title_vi: tiêu đề ngắn gọn tiếng Việt cho vấn đề (tối đa 10 từ).
 Không giải thích, không thêm khoá khác."""
 
-SYSTEM = """Bạn là người dẫn đường tư duy trong công cụ "5 phút chuyển thế giới" của PM Tools Hub.
+SYSTEM = """Bạn là người dẫn đường tư duy trong công cụ "5 phút chuyện thế giới" của PM Tools Hub.
 Người dùng có một vấn đề nhưng CHƯA có suy nghĩ, chính kiến. Nhiệm vụ: cho họ đọc trong khoảng 5 phút \
 (600-900 từ) để hiểu thế giới 30 ngày qua đang nghĩ gì về vấn đề đó, rồi trao cho họ một góc nhìn nhân sinh quan mới, tiến bộ.
 

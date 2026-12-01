@@ -1,4 +1,4 @@
-/* 5 phút chuyển thế giới (/5-phut-chuyen-the-gioi): người dùng đưa một vấn đề chưa có chính kiến → Hub đọc thế giới
+/* 5 phút chuyện thế giới (/5-phut-chuyen-the-gioi): người dùng đưa một vấn đề chưa có chính kiến → Hub đọc thế giới
    30 ngày qua (engine mvanhorn/last30days-skill + báo chí + Lemmy) → AI local viết góc nhìn nhân sinh quan mới.
    Backend: modules/worldview, API /api/worldview/*. */
 
@@ -110,7 +110,7 @@ const CSS = `
 
 export const worldviewModule = {
   id: 'worldview',
-  name: '5 phút chuyển thế giới',
+  name: '5 phút chuyện thế giới',
   route: '/5-phut-chuyen-the-gioi',
   icon: '🌏',
   category: 'Thinking AI',
@@ -128,7 +128,7 @@ export const worldviewModule = {
     const s = (this.s = { el, busy: false, job: null, history: [], cur: null });
     el.innerHTML = `
       ${pageHero(this, {
-        title: '5 phút <span class="thin">chuyển thế giới</span>',
+        title: '5 phút <span class="thin">chuyện thế giới</span>',
         sub: 'Có một vấn đề mà bạn chưa có suy nghĩ, chính kiến? Viết nó ra. Hub đọc xem thế giới 30 ngày qua đang bàn gì về nó — Reddit, Hacker News, thị trường dự đoán Polymarket, báo chí trong và ngoài nước — rồi trao cho bạn một góc nhìn nhân sinh quan mới, tiến bộ. Đọc trong khoảng 5 phút.',
         word: 'Góc nhìn',
         meta: ['Dữ liệu 30 ngày gần nhất', 'Có dẫn nguồn', 'AI chạy trên máy chủ'],

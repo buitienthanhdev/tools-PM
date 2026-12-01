@@ -1,4 +1,4 @@
-"""Cấu hình "5 phút chuyển thế giới": mặc định → khoá "worldview" trong data/config.json → biến môi trường
+"""Cấu hình "5 phút chuyện thế giới": mặc định → khoá "worldview" trong data/config.json → biến môi trường
 PM_WORLDVIEW / PM_MODEL_WORLDVIEW."""
 
 import os

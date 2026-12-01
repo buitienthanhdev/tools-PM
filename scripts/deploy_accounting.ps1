@@ -120,7 +120,7 @@ if (-not $SkipVideo) {
 Set-AccountingEnabled $true
 if ($videoOk) { Set-ModuleEnabled "video" $true }
 Set-ModuleEnabled "trading" $true  # Trading AI (/trading): chỉ cần Ollama, không cài thêm gì
-Set-ModuleEnabled "worldview" $true  # 5 phút chuyển thế giới: Ollama + engine last30days (Python stdlib, đã vendor)
+Set-ModuleEnabled "worldview" $true  # 5 phút chuyện thế giới: Ollama + engine last30days (Python stdlib, đã vendor)
 Restart-HubServer
 
 # 5. Xác minh

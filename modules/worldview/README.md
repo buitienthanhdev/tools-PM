@@ -1,4 +1,4 @@
-# 5 phút chuyển thế giới — /5-phut-chuyen-the-gioi
+# 5 phút chuyện thế giới — /5-phut-chuyen-the-gioi
 
 Người dùng đưa một vấn đề mà họ chưa có suy nghĩ, chính kiến → Hub đọc thế giới 30 ngày qua đang bàn gì về nó →
 AI local viết một bài đọc ~5 phút: thế giới đang nói gì (có dẫn nguồn), các góc nhìn đang va chạm, một góc nhìn
@@ -35,4 +35,4 @@ Giấy phép: `../../THIRD_PARTY_LICENSES/last30days-skill-MIT.txt`.
   `CONFIGURATION` của repo gốc) — đặt trong `<PM_DATA_DIR>/worldview/home/.config/last30days/.env`.
 - Cập nhật engine: clone lại repo, copy `skills/last30days/` (trừ `assets/`) vào `vendor/last30days/`, đổi
   `SOURCE_COMMIT` trong `engine.py`, chạy test.
-- Quyền: admin tick "5 phút chuyển thế giới" cho tài khoản ở /admin (hoặc tự cấp khi `auto_approve`).
+- Quyền: admin tick "5 phút chuyện thế giới" cho tài khoản ở /admin (hoặc tự cấp khi `auto_approve`).
