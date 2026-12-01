@@ -1,4 +1,4 @@
-"""5 phút chuyển thế giới: engine last30days vendor, trích bằng chứng, chống bịa link, phân quyền, job, hỏi tiếp.
+"""5 phút chuyện thế giới: engine last30days vendor, trích bằng chứng, chống bịa link, phân quyền, job, hỏi tiếp.
 LLM và mạng được giả lập; WORLDVIEW_LIVE=1 để chạy thêm engine last30days thật (cần Internet).
 pytest tests_hub/test_worldview.py -q
 """
