@@ -74,12 +74,12 @@ ID_SEG = re.compile(r"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]
                     r"[A-Za-z0-9_-]{22,})(\.\w+)?$")
 MODULE_PREFIX = [
     ("/api/transcribe", "whisper"), ("/api/voxcpm", "voxcpm"), ("/api/image", "image"), ("/api/genreport", "genreport"),
-    ("/api/legal", "legal"), ("/api/cv", "reviewingcv"), ("/api/accounting", "accounting"), ("/api/video", "video"), ("/api/trading", "trading"), ("/api/auth", "auth"),
+    ("/api/legal", "legal"), ("/api/cv", "reviewingcv"), ("/api/accounting", "accounting"), ("/api/video", "video"), ("/api/trading", "trading"), ("/api/worldview", "worldview"), ("/api/auth", "auth"),
     ("/api/admin", "admin"), ("/api/job", "jobs"), ("/api/export", "export"), ("/uploads", "uploads"),
 ]
 PAGE_MODULE = {"/whisper": "whisper", "/voxcpm": "voxcpm", "/image": "image", "/genreport": "genreport", "/legal": "legal",
                "/spacet": "spacet", "/reviewingcv": "reviewingcv", "/accounting": "accounting", "/admin": "admin",
-               "/video": "video", "/trading": "trading", "/login": "auth", "/": "catalog"}
+               "/video": "video", "/trading": "trading", "/5-phut-chuyen-the-gioi": "worldview", "/login": "auth", "/": "catalog"}
 
 
 # ── Lưu trữ ──────────────────────────────────────────────────

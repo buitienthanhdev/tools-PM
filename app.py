@@ -101,10 +101,12 @@ for _bp in (
 from modules.accounting import settings as accounting_settings  # noqa: E402
 from modules.video_workspace import settings as video_settings  # noqa: E402
 from modules.trading import settings as trading_settings  # noqa: E402
+from modules.worldview import settings as worldview_settings  # noqa: E402
 
 app.config["FEATURES"] = {"accounting": bool(accounting_settings.get()["enabled"]),
                           "video": bool(video_settings.get()["enabled"]),
-                          "trading": bool(trading_settings.get()["enabled"])}
+                          "trading": bool(trading_settings.get()["enabled"]),
+                          "worldview": bool(worldview_settings.get()["enabled"])}
 if app.config["FEATURES"]["accounting"]:
     from modules.accounting.api import init_app as accounting_init  # noqa: E402
 
@@ -121,6 +123,12 @@ if app.config["FEATURES"]["trading"]:
     from modules.trading.api import init_app as trading_init  # noqa: E402
 
     trading_init(app)
+
+# 5 phút chuyển thế giới (/5-phut-chuyen-the-gioi): mvanhorn/last30days-skill + Ollama; bật bằng "worldview.enabled" / PM_WORLDVIEW=1
+if app.config["FEATURES"]["worldview"]:
+    from modules.worldview.api import init_app as worldview_init  # noqa: E402
+
+    worldview_init(app)
 
 start_cleanup()
 
