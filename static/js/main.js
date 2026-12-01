@@ -88,6 +88,10 @@ const tradingModule = lazyModule(
   { id: 'trading', name: 'Trading AI', route: '/trading', icon: '📈', category: 'Finance AI', status: 'active',
     description: 'Trợ lý giao dịch với 74 skill của claude-trading-skills: bối cảnh thị trường, sàng lọc cổ phiếu, kế hoạch lệnh, quản trị rủi ro, nhật ký giao dịch — chạy AI local.' },
   () => import('../modules/trading/tradingModule.js').then((m) => m.tradingModule));
+const worldviewModule = lazyModule(
+  { id: 'worldview', name: '5 phút chuyển thế giới', route: '/5-phut-chuyen-the-gioi', icon: '🌏', category: 'Thinking AI', status: 'active',
+    description: 'Có một vấn đề mà chưa có chính kiến? Đọc 5 phút: thế giới 30 ngày qua đang nói gì (Reddit, Hacker News, Polymarket, báo chí) và một góc nhìn nhân sinh quan mới, tiến bộ.' },
+  () => import('../modules/worldview/worldviewModule.js').then((m) => m.worldviewModule));
 const adminModule = lazyModule(
   { id: 'admin', name: 'Quản trị', route: '/admin', icon: '🛡️', category: 'Platform', status: 'active', hidden: true,
     description: 'Dashboard theo dõi, quản lý tài khoản và quyền truy cập' },
@@ -121,6 +125,8 @@ async function boot() {
   if (authStore.features.video) moduleRegistry.register(videoModule);
   // Trading AI chỉ xuất hiện khi máy chủ đã bật module (features.trading)
   if (authStore.features.trading) moduleRegistry.register(tradingModule);
+  // 5 phút chuyển thế giới chỉ xuất hiện khi máy chủ đã bật module (features.worldview)
+  if (authStore.features.worldview) moduleRegistry.register(worldviewModule);
 
   // 3. Render layout shell
   const sidebarMount   = document.getElementById('sidebarMount');
