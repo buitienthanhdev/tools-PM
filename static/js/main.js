@@ -92,6 +92,10 @@ const worldviewModule = lazyModule(
   { id: 'worldview', name: '5 phút chuyện thế giới', route: '/5-phut-chuyen-the-gioi', icon: '🌏', category: 'Thinking AI', status: 'active',
     description: 'Có một vấn đề mà chưa có chính kiến? Đọc 5 phút: thế giới 30 ngày qua đang nói gì (Reddit, Hacker News, Polymarket, báo chí) và một góc nhìn nhân sinh quan mới, tiến bộ.' },
   () => import('../modules/worldview/worldviewModule.js').then((m) => m.worldviewModule));
+const webdesignerModule = lazyModule(
+  { id: 'webdesigner', name: 'Web Designer', route: '/web-designer', icon: '🎨', category: 'Design AI', status: 'active',
+    description: 'Đưa link một trang web, AI quan sát và dựng lại thành HTML có thể sửa: ảnh chụp, font, màu, tài sản thật, so sánh song song; xuất gói Next.js cho Claude Code.' },
+  () => import('../modules/webdesigner/webdesignerModule.js').then((m) => m.webdesignerModule));
 const adminModule = lazyModule(
   { id: 'admin', name: 'Quản trị', route: '/admin', icon: '🛡️', category: 'Platform', status: 'active', hidden: true,
     description: 'Dashboard theo dõi, quản lý tài khoản và quyền truy cập' },
@@ -127,6 +131,8 @@ async function boot() {
   if (authStore.features.trading) moduleRegistry.register(tradingModule);
   // 5 phút chuyện thế giới chỉ xuất hiện khi máy chủ đã bật module (features.worldview)
   if (authStore.features.worldview) moduleRegistry.register(worldviewModule);
+  // Web Designer chỉ xuất hiện khi máy chủ đã bật module (features.webdesigner)
+  if (authStore.features.webdesigner) moduleRegistry.register(webdesignerModule);
 
   // 3. Render layout shell
   const sidebarMount   = document.getElementById('sidebarMount');

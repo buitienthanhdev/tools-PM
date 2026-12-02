@@ -157,7 +157,8 @@ def api_health():
                 + (["accounting"] if current_app.config.get("FEATURES", {}).get("accounting") else [])
                 + (["video"] if current_app.config.get("FEATURES", {}).get("video") else [])
                 + (["trading"] if current_app.config.get("FEATURES", {}).get("trading") else [])
-                + (["worldview"] if current_app.config.get("FEATURES", {}).get("worldview") else []),
+                + (["worldview"] if current_app.config.get("FEATURES", {}).get("worldview") else [])
+                + (["webdesigner"] if current_app.config.get("FEATURES", {}).get("webdesigner") else []),
             }
         )
     except Exception as e:
