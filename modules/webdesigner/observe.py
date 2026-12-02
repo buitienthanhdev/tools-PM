@@ -50,6 +50,9 @@ EXTRACT_JS = r"""
       if (c.length === 1) expand(c[0], depth + 1); else c.forEach((x) => expand(x, depth + 1));
     } else out.push(e); };
   wide(root).forEach((e) => expand(e, 0));
+  // Trang hẹp (nội dung căn giữa < 45% bề ngang, vd. example.com): lấy các khối con bất kể bề rộng, cuối cùng là cả trang
+  // (trang ngắn → một phần duy nhất, tránh mỗi đoạn văn thành một phần)
+  if (!out.length) { const k = kids(root); out.push(...(box(root).h <= 1800 || !k.length ? [root] : k)); }
   out.sort((a, b) => box(a).y - box(b).y);
 
   const sections = out.filter((e) => box(e).y < maxH).map((e) => {

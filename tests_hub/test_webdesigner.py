@@ -78,6 +78,17 @@ def test_merge_sections_cover_page():
     assert all(s["box"]["w"] == observe.DESKTOP[0] for s in out)
 
 
+@pytest.mark.skipif(os.environ.get("WEBDESIGNER_LIVE") != "1", reason="WEBDESIGNER_LIVE=1 để mở Chrome + Internet thật")
+@pytest.mark.parametrize("url", ["https://example.com", "https://tailwindcss.com"])
+def test_live_capture(tmp_path, url):
+    """Trang hẹp (example.com) lẫn trang dài nhiều phần đều phải ra ít nhất một phần + ảnh chụp từng phần."""
+    from modules.webdesigner import observe, settings
+
+    ex = observe.capture(url, str(tmp_path), settings.get())
+    assert ex["sections"] and all(os.path.isfile(tmp_path / s["shot"]) for s in ex["sections"])
+    assert sum(s["box"]["h"] for s in ex["sections"] if s.get("position") not in ("fixed", "sticky")) <= ex["shotHeight"]
+
+
 def _fake_ex(job_dir):
     from PIL import Image
 
