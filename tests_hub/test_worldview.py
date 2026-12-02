@@ -78,6 +78,14 @@ def test_strip_unknown_links():
     assert out == "[thật](https://example.org/sleep) và (bịa) [BBC](https://news.example/a). https://vn.example/b "
 
 
+def test_clean_latex():
+    from modules.worldview import engine
+
+    assert engine.clean_latex(r"Người tốt $\rightarrow$ Thành công") == "Người tốt → Thành công"
+    assert engine.clean_latex(r"A $\Rightarrow$ B, x $\geq$ 3, $\text{lãi} \times 2$, \to cuối") == "A ⇒ B, x ≥ 3, lãi × 2, → cuối"
+    assert engine.clean_latex("Giá $5 và $10, 50% \\total") == "Giá $5 và $10, 50% \\total"
+
+
 def test_engine_env_has_no_hub_secrets(tmp_path, monkeypatch):
     from modules.worldview import engine
 

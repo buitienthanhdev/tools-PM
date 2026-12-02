@@ -302,11 +302,34 @@ def _messages(question, evidence, history=None):
     return msgs
 
 
+LATEX = {"longrightarrow": "→", "rightarrow": "→", "to": "→", "longleftarrow": "←", "leftarrow": "←", "gets": "←",
+         "Longrightarrow": "⇒", "Rightarrow": "⇒", "implies": "⇒", "Leftarrow": "⇐", "leftrightarrow": "↔",
+         "Leftrightarrow": "⇔", "iff": "⇔", "uparrow": "↑", "downarrow": "↓", "nearrow": "↗", "searrow": "↘",
+         "times": "×", "div": "÷", "pm": "±", "cdot": "·", "neq": "≠", "ne": "≠", "leq": "≤", "le": "≤", "geq": "≥",
+         "ge": "≥", "approx": "≈", "sim": "~", "infty": "∞", "ldots": "…", "dots": "…", "cdots": "…", "%": "%",
+         "&": "&", "$": "$", "checkmark": "✓", "star": "★", "circ": "°", "degree": "°", "quad": " ", "qquad": " "}
+_LATEX_CMD = re.compile(r"\\(" + "|".join(sorted(map(re.escape, LATEX), key=len, reverse=True)) + r")(?![A-Za-z])")
+
+
+def clean_latex(text):
+    """Model hay chèn ký hiệu LaTeX ($\\rightarrow$, $\\geq$...) dù đã dặn không dùng → đổi sang ký tự Unicode.
+    Chỉ đụng tới đoạn $...$ có lệnh '\\', nên '$5 và $10' vẫn giữ nguyên."""
+    def span(m):
+        inner = m.group(2)
+        if "\\" not in inner:
+            return m.group(0)
+        inner = re.sub(r"\\(?:text|mathrm|mathbf|textbf)\{([^{}]*)\}", r"\1", inner)
+        return _LATEX_CMD.sub(lambda c: LATEX[c.group(1)], inner).strip()
+
+    text = re.sub(r"(\$\$?)([^$\n]{1,120}?)\1", span, text)
+    return _LATEX_CMD.sub(lambda c: LATEX[c.group(1)], text)
+
+
 def synthesize(question, evidence, history=None, on_wait=None, cfg=None, refs=None):
     cfg = cfg or settings.get()
     answer = llm.chat(cfg["model"], _messages(question, evidence, history), num_ctx=cfg["num_ctx"],
                       num_predict=cfg["num_predict"], temperature=0.5, name="worldview", on_wait=on_wait)
-    return strip_unknown_links(llm.strip_think(answer), evidence, refs)
+    return strip_unknown_links(clean_latex(llm.strip_think(answer)), evidence, refs)
 
 
 def status():

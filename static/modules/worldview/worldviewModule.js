@@ -18,8 +18,23 @@ async function api(path, opt = {}) {
   return d;
 }
 
+// Ký hiệu LaTeX model hay chèn ($\rightarrow$...) → Unicode (bài cũ trong lịch sử cũng hiện đúng)
+const LATEX = { longrightarrow: '→', rightarrow: '→', to: '→', longleftarrow: '←', leftarrow: '←', gets: '←',
+  Longrightarrow: '⇒', Rightarrow: '⇒', implies: '⇒', Leftarrow: '⇐', leftrightarrow: '↔', Leftrightarrow: '⇔', iff: '⇔',
+  uparrow: '↑', downarrow: '↓', nearrow: '↗', searrow: '↘', times: '×', div: '÷', pm: '±', cdot: '·', neq: '≠', ne: '≠',
+  leq: '≤', le: '≤', geq: '≥', ge: '≥', approx: '≈', sim: '~', infty: '∞', ldots: '…', dots: '…', cdots: '…',
+  checkmark: '✓', star: '★', circ: '°', degree: '°', quad: ' ', qquad: ' ', '%': '%', '&': '&', $: '$' };
+const LATEX_CMD = new RegExp('\\\\(' + Object.keys(LATEX).sort((a, b) => b.length - a.length)
+  .map((k) => k.replace(/[$%&]/g, '\\$&')).join('|') + ')(?![A-Za-z])', 'g');
+function delatex(s) {
+  const cmd = (t) => t.replace(LATEX_CMD, (_, k) => LATEX[k]);
+  return String(s ?? '').replace(/(\$\$?)([^$\n]{1,120}?)\1/g, (m, _d, inner) => (inner.includes('\\')
+    ? cmd(inner.replace(/\\(?:text|mathrm|mathbf|textbf)\{([^{}]*)\}/g, '$1')).trim() : m)).replace(LATEX_CMD, (_, k) => LATEX[k]);
+}
+
 // Markdown tối giản, an toàn (escape trước rồi mới định dạng); link chỉ nhận http(s)
 function md(src) {
+  src = delatex(src);
   const inline = (t) => t
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
