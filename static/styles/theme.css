@@ -1,100 +1,170 @@
 /* ============================================================
-   PM Tools Hub — Theme & Design Tokens
-   Webfolio-inspired: near-black canvas, hairline borders,
-   coral-orange accent (#fd5b38), Plus Jakarta Sans
+   SONXIT — macOS-Inspired AI Workspace Design System Tokens
+   Default: Light Workspace (#F5F5F7 / #FFFFFF / #2463EB)
+   Supports Dark Mode via [data-theme="dark"]
+   Maps legacy module variables for seamless compatibility.
    ============================================================ */
 
-:root {
-  /* Surfaces */
-  --bg-app: #0f0f0f;
-  --bg-sidebar: #0b0b0b;
-  --bg-header: rgba(15, 15, 15, 0.82);
-  --bg-card: #161616;
-  --bg-card-hover: #1c1c1c;
-  --bg-input: #121212;
-  --bg-glass: rgba(22, 22, 22, 0.72);
-  --bg-active: rgba(253, 91, 56, 0.1);
-  --bg-elevated: rgba(255, 255, 255, 0.06);
+:root,
+[data-theme="light"] {
+  color-scheme: light;
 
-  /* Borders & Dividers */
-  --border-color: rgba(255, 255, 255, 0.09);
-  --border-focus: rgba(255, 255, 255, 0.2);
-  --border-accent: rgba(253, 91, 56, 0.45);
+  /* ── Semantic Surfaces ── */
+  --bg-app: #F5F5F7;
+  --bg-surface: #FFFFFF;
+  --bg-surface-secondary: #F2F3F5;
+  --bg-surface-tertiary: #EAEAED;
+  --bg-surface-elevated: #FFFFFF;
+  --bg-sidebar: rgba(246, 246, 248, 0.88);
+  --bg-menubar: rgba(255, 255, 255, 0.82);
+  --bg-dock: rgba(255, 255, 255, 0.78);
+  --bg-glass: rgba(255, 255, 255, 0.84);
+  --bg-input: #FFFFFF;
+  --bg-hover: rgba(0, 0, 0, 0.045);
+  --bg-active: rgba(36, 99, 235, 0.10);
+  --bg-selection: rgba(36, 99, 235, 0.14);
 
-  /* Brand Accent — coral orange */
-  --primary: #fd5b38;
-  --primary-hover: #e8482a;
-  --primary-light: rgba(253, 91, 56, 0.12);
-  --primary-glow: 0 0 24px rgba(253, 91, 56, 0.3);
+  /* ── Borders & Separators ── */
+  --border-primary: #E5E5EA;
+  --border-subtle: #EDEDF0;
+  --border-strong: #D1D1D6;
+  --border-focus: rgba(36, 99, 235, 0.45);
+  --border-accent: rgba(36, 99, 235, 0.35);
 
-  --secondary: #ff9a7a;
-  --secondary-light: rgba(255, 154, 122, 0.14);
+  /* ── Typography Colors ── */
+  --text-primary: #1D1D1F;
+  --text-secondary: #6E6E73;
+  --text-muted: #86868B;
+  --text-inverse: #FFFFFF;
 
-  --purple: #8b5cf6;
-  --amber: #fbbf24;
-  --rose: #f87171;
-  --success: #34d399;
+  /* ── Accent & Status ── */
+  --accent-primary: #2463EB;
+  --accent-hover: #1D4ED8;
+  --accent-tint: rgba(36, 99, 235, 0.10);
+  --status-success: #248A52;
+  --status-success-tint: rgba(36, 138, 82, 0.10);
+  --status-warning: #D18B22;
+  --status-warning-tint: rgba(209, 139, 34, 0.12);
+  --status-error: #D94848;
+  --status-error-tint: rgba(217, 72, 72, 0.10);
 
-  /* Typography Colors */
-  --text-main: #ffffff;
-  --text-muted: rgba(255, 255, 255, 0.64);
-  --text-dim: rgba(255, 255, 255, 0.4);
-  --text-inverse: #0f0f0f;
+  /* ── Shadows ── */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.03);
+  --shadow-md: 0 8px 24px -6px rgba(0, 0, 0, 0.09), 0 2px 6px rgba(0, 0, 0, 0.04);
+  --shadow-lg: 0 20px 48px -12px rgba(0, 0, 0, 0.14), 0 4px 12px rgba(0, 0, 0, 0.05);
+  --shadow-dock: 0 10px 32px -6px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  --shadow-glow: 0 8px 20px -6px rgba(36, 99, 235, 0.35);
 
-  /* Radius */
-  --radius-sm: 5px;
-  --radius-md: 8px;
-  --radius-lg: 14px;
+  /* ── Concentric Radii ── */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
   --radius-xl: 20px;
   --radius-full: 9999px;
 
-  /* Typography Fonts */
-  --font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  /* ── Spacing Scale ── */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
 
-  /* Shadows */
-  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 8px 24px -8px rgba(0, 0, 0, 0.6);
-  --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.7);
-  --shadow-glow: 0 10px 30px -10px rgba(253, 91, 56, 0.45);
+  /* ── Layout Dimensions ── */
+  --menubar-h: 44px;
+  --sidebar-w: 248px;
+  --sidebar-w-collapsed: 64px;
+  --inspector-w: 300px;
+  --dock-h: 60px;
 
-  /* Hero gradient (purple → crimson → bronze) */
-  --hero-gradient:
-    radial-gradient(60% 90% at 85% 10%, rgba(91, 33, 182, 0.55), transparent 60%),
-    radial-gradient(55% 80% at 55% 45%, rgba(159, 18, 57, 0.55), transparent 65%),
-    radial-gradient(60% 90% at 5% 100%, rgba(133, 77, 14, 0.55), transparent 60%),
-    #120d10;
+  /* ── Typography ── */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Plus Jakarta Sans", "Segoe UI", Roboto, sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Transitions */
-  --transition-fast: 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-  --transition-smooth: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  /* ── Motion ── */
+  --ease-mac: cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-fast: 140ms var(--ease-mac);
+  --transition-normal: 200ms var(--ease-mac);
+  --transition-smooth: 260ms var(--ease-mac);
+
+  /* ── Legacy Compatibility Aliases (for all 12 existing modules) ── */
+  --bg-header: var(--bg-menubar);
+  --bg-card: var(--bg-surface);
+  --bg-card-hover: var(--bg-surface-secondary);
+  --bg-elevated: var(--bg-surface-secondary);
+  --border-color: var(--border-primary);
+  --primary: var(--accent-primary);
+  --primary-hover: var(--accent-hover);
+  --primary-light: var(--accent-tint);
+  --primary-glow: var(--shadow-glow);
+  --secondary: #4F7DF3;
+  --secondary-light: rgba(79, 125, 243, 0.12);
+  --purple: #7C3AED;
+  --amber: var(--status-warning);
+  --rose: var(--status-error);
+  --success: var(--status-success);
+  --text-main: var(--text-primary);
+  --text-dim: var(--text-muted);
+  --hero-gradient: linear-gradient(180deg, #FFFFFF 0%, #F5F5F7 100%);
 }
 
-/* Light theme (toggle) — warm paper with the same accent */
-[data-theme="light"] {
-  --bg-app: #f5f4f1;
-  --bg-sidebar: #ffffff;
-  --bg-header: rgba(245, 244, 241, 0.86);
-  --bg-card: #ffffff;
-  --bg-card-hover: #faf9f7;
-  --bg-input: #faf9f7;
-  --bg-glass: rgba(255, 255, 255, 0.8);
-  --bg-active: rgba(253, 91, 56, 0.08);
-  --bg-elevated: rgba(15, 15, 15, 0.05);
+[data-theme="dark"] {
+  color-scheme: dark;
 
-  --border-color: rgba(15, 15, 15, 0.09);
-  --border-focus: rgba(15, 15, 15, 0.22);
+  /* ── Semantic Surfaces (macOS Dark) ── */
+  --bg-app: #141416;
+  --bg-surface: #1C1C1F;
+  --bg-surface-secondary: #232327;
+  --bg-surface-tertiary: #2C2C31;
+  --bg-surface-elevated: #242428;
+  --bg-sidebar: rgba(24, 24, 27, 0.92);
+  --bg-menubar: rgba(24, 24, 27, 0.84);
+  --bg-dock: rgba(34, 34, 38, 0.82);
+  --bg-glass: rgba(28, 28, 31, 0.84);
+  --bg-input: #17171A;
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-active: rgba(59, 130, 246, 0.18);
+  --bg-selection: rgba(59, 130, 246, 0.24);
 
-  --text-main: #0f0f0f;
-  --text-muted: rgba(15, 15, 15, 0.64);
-  --text-dim: rgba(15, 15, 15, 0.42);
-  --text-inverse: #ffffff;
+  /* ── Borders & Separators ── */
+  --border-primary: rgba(255, 255, 255, 0.10);
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --border-focus: rgba(96, 165, 250, 0.55);
+  --border-accent: rgba(59, 130, 246, 0.45);
 
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.05);
-  --shadow-md: 0 8px 24px -10px rgba(0, 0, 0, 0.12);
-  --shadow-lg: 0 24px 48px -16px rgba(0, 0, 0, 0.16);
+  /* ── Typography Colors ── */
+  --text-primary: #F5F5F7;
+  --text-secondary: #A1A1A6;
+  --text-muted: #7C7C82;
+  --text-inverse: #141416;
+
+  /* ── Accent & Status ── */
+  --accent-primary: #3B82F6;
+  --accent-hover: #2563EB;
+  --accent-tint: rgba(59, 130, 246, 0.16);
+  --status-success: #34D399;
+  --status-success-tint: rgba(52, 211, 153, 0.14);
+  --status-warning: #FBBF24;
+  --status-warning-tint: rgba(251, 191, 36, 0.14);
+  --status-error: #F87171;
+  --status-error-tint: rgba(248, 113, 113, 0.14);
+
+  /* ── Shadows ── */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.40);
+  --shadow-md: 0 10px 28px -6px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 24px 56px -12px rgba(0, 0, 0, 0.70);
+  --shadow-dock: 0 12px 36px -6px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.10);
+  --shadow-glow: 0 8px 24px -6px rgba(59, 130, 246, 0.40);
+
+  --hero-gradient: linear-gradient(180deg, #1C1C1F 0%, #141416 100%);
 }
 
+/* ── Global Reset & Base ── */
 *, *::before, *::after {
   box-sizing: border-box;
   margin: 0;
@@ -106,17 +176,40 @@ html, body {
   width: 100%;
   overflow: hidden;
   font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
   background-color: var(--bg-app);
-  color: var(--text-main);
+  color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 ::selection {
-  background: var(--primary);
-  color: #fff;
+  background: var(--accent-primary);
+  color: #FFFFFF;
 }
 
-::-webkit-scrollbar { width: 8px; height: 8px; }
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* ── Scrollbars (subtle macOS style) ── */
+::-webkit-scrollbar { width: 7px; height: 7px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--border-focus); border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: var(--primary); }
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 136, 0.28);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 136, 0.48);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

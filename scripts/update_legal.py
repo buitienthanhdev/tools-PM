@@ -18,6 +18,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 os.environ.setdefault("PYTHONUTF8", "1")
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 CR = ROOT / "data" / "legal_crawl"
 UA = {"User-Agent": "Mozilla/5.0 (PMToolsHub legal-research)"}
 SITEMAPS = 25
@@ -73,17 +77,18 @@ def update_lvn(e):
     log("luatvietnam: đã nạp", added, "| còn tồn đọng", max(0, len(todo) - 150))
 
 
-def update_laws(e):
+def _crawl_chinhphu_group(e, tg: str, label: str, max_new: int = 40):
     import crawl_chinhphu_laws as cl
 
-    cat_file = CR / "catalog_3.json"
-    old = {r["docid"] for r in json.loads(cat_file.read_text(encoding="utf-8"))}
+    cat_file = CR / f"catalog_{tg}.json"
+    cat = json.loads(cat_file.read_text(encoding="utf-8")) if cat_file.is_file() else []
+    old = {r["docid"] for r in cat}
     s = requests.Session()
     s.headers.update(UA)
-    page = s.get(f"{cl.BASE}?classid=1&mode=1&typegroupid=3", timeout=60).text
-    new = [r for r in cl.rows(page) if r["docid"] not in old]
-    log("chinhphu: luật mới:", len(new))
-    cat = json.loads(cat_file.read_text(encoding="utf-8"))
+    page = s.get(f"{cl.BASE}?classid=1&mode=1&typegroupid={tg}", timeout=60).text
+    new = [r for r in cl.rows(page) if r["docid"] not in old][:max_new]
+    log(f"chinhphu ({label}): văn bản mới:", len(new))
+    added = 0
     for r in new:
         cat.append(r)
         pdf = next((f for f in r["files"] if f.lower().endswith((".pdf", ".docx"))), None)
@@ -92,12 +97,25 @@ def update_laws(e):
         try:
             time.sleep(1.5)
             text = e.extract_text(pdf.rsplit("/", 1)[-1], s.get(pdf, timeout=120).content)
+            if len(text.strip()) < 300:
+                continue
             name = f"{r['title']} ({r['code']})"[:170] if r["code"] else r["title"][:170]
-            e.add_law(name, text)
-            log("  nạp luật:", name[:80])
+            e.add_law(name, text, save=False)
+            added += 1
+            log(f"  nạp {label}:", name[:80])
+            if added % 5 == 0:
+                e.flush()
+                cat_file.write_text(json.dumps(cat, ensure_ascii=False, indent=1), encoding="utf-8")
         except Exception as ex:
-            log("  lỗi luật", r["title"][:60], "|", ex)
+            log(f"  lỗi {label}", r["title"][:60], "|", ex)
+    e.flush()
     cat_file.write_text(json.dumps(cat, ensure_ascii=False, indent=1), encoding="utf-8")
+    log(f"chinhphu ({label}): đã nạp", added)
+
+
+def update_laws(e):
+    _crawl_chinhphu_group(e, "3", "Luật", max_new=30)
+    _crawl_chinhphu_group(e, "4", "Nghị định mới", max_new=15)
 
 
 def main():

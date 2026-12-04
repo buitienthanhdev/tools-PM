@@ -66,15 +66,47 @@ export const authStore = new AuthStore();
 window.authStore = authStore;
 
 // Mọi API trả 401 (hết phiên) → làm mới trạng thái và đưa về trang đăng nhập.
+// Đồng thời theo dõi các request POST đang chạy để hiện 3 chấm động tức thì trên thanh bên.
+const _MODULE_API_PREFIXES = [
+  ['/api/transcribe', 'whisper'],
+  ['/api/voxcpm', 'voxcpm'],
+  ['/api/image/', 'image'],
+  ['/api/genreport', 'genreport'],
+  ['/api/legal/', 'legal'],
+  ['/api/cv/', 'reviewingcv'],
+  ['/api/accounting/', 'accounting'],
+  ['/api/video/', 'video'],
+  ['/api/trading/', 'trading'],
+  ['/api/worldview/', 'worldview'],
+  ['/api/webdesigner/', 'webdesigner'],
+  ['/api/workspace/conversations/', 'chat'],
+];
+
+function _detectModuleFromRequest(url, init) {
+  const method = String((init && init.method) || 'GET').toUpperCase();
+  if (method !== 'POST' && method !== 'PUT' && method !== 'PATCH') return null;
+  if (!url.startsWith('/api/')) return null;
+  for (const [prefix, modId] of _MODULE_API_PREFIXES) {
+    if (url.startsWith(prefix)) return modId;
+  }
+  return null;
+}
+
 const _fetch = window.fetch.bind(window);
 window.fetch = async (...args) => {
-  const res = await _fetch(...args);
+  const url = String(typeof args[0] === 'string' ? args[0] : args[0]?.url || '');
+  const modId = _detectModuleFromRequest(url, args[1]);
+  if (modId && window.globalStore?.beginModuleWork) window.globalStore.beginModuleWork(modId);
   try {
-    const url = String(typeof args[0] === 'string' ? args[0] : args[0]?.url || '');
-    if (res.status === 401 && url.startsWith('/api/') && !url.startsWith('/api/auth/')) {
-      if (authStore.user) { authStore.user = null; eventBus.emit('auth:changed', null); }
-      eventBus.emit('auth:expired');
-    }
-  } catch { /* bỏ qua */ }
-  return res;
+    const res = await _fetch(...args);
+    try {
+      if (res.status === 401 && url.startsWith('/api/') && !url.startsWith('/api/auth/')) {
+        if (authStore.user) { authStore.user = null; eventBus.emit('auth:changed', null); }
+        eventBus.emit('auth:expired');
+      }
+    } catch { /* bỏ qua */ }
+    return res;
+  } finally {
+    if (modId && window.globalStore?.endModuleWork) window.globalStore.endModuleWork(modId);
+  }
 };

@@ -88,6 +88,317 @@ def api_gpu_status():
     return jsonify(gpu.status())
 
 
+def _infer_module_id(text: str):
+    s = (text or "").lower()
+    for key, mid in (
+        ("whisper", "whisper"),
+        ("voxcpm", "voxcpm"),
+        ("esrgan", "image"),
+        ("image", "image"),
+        ("genreport", "genreport"),
+        ("legal", "legal"),
+        ("spacet", "spacet"),
+        ("cv", "reviewingcv"),
+        ("reviewingcv", "reviewingcv"),
+        ("accounting", "accounting"),
+        ("easyocr", "accounting"),
+        ("video", "video"),
+        ("trading", "trading"),
+        ("worldview", "worldview"),
+        ("webdesigner", "webdesigner"),
+        ("workspace-chat", "chat"),
+        ("chat", "chat"),
+    ):
+        if key in s:
+            return mid
+    return None
+
+
+def _gpu_hardware_stats():
+    import subprocess
+
+    info = {
+        "available": False,
+        "name": "None",
+        "utilization_percent": 0,
+        "vram_used_mb": 0,
+        "vram_total_mb": 0,
+        "vram_percent": 0,
+        "temperature_c": None,
+        "power_w": None,
+    }
+    try:
+        out = subprocess.check_output(
+            [
+                "nvidia-smi",
+                "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
+                "--format=csv,noheader,nounits",
+            ],
+            stderr=subprocess.DEVNULL,
+            timeout=2.5,
+            text=True,
+        ).strip()
+        if out:
+            parts = [p.strip() for p in out.splitlines()[0].split(",")]
+            if len(parts) >= 4:
+                used = float(parts[2])
+                total = max(float(parts[3]), 1.0)
+                info.update(
+                    available=True,
+                    name=parts[0],
+                    utilization_percent=round(float(parts[1]), 1),
+                    vram_used_mb=round(used, 1),
+                    vram_total_mb=round(total, 1),
+                    vram_percent=round((used / total) * 100.0, 1),
+                    temperature_c=round(float(parts[4]), 1) if len(parts) > 4 and parts[4] not in ("N/A", "[N/A]", "") else None,
+                    power_w=round(float(parts[5]), 1) if len(parts) > 5 and parts[5] not in ("N/A", "[N/A]", "") else None,
+                )
+                return info
+    except Exception:
+        pass
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            free_b, total_b = torch.cuda.mem_get_info(0)
+            used_mb = (total_b - free_b) / (1024 * 1024)
+            total_mb = max(total_b / (1024 * 1024), 1.0)
+            info.update(
+                available=True,
+                name=torch.cuda.get_device_name(0),
+                vram_used_mb=round(used_mb, 1),
+                vram_total_mb=round(total_mb, 1),
+                vram_percent=round((used_mb / total_mb) * 100.0, 1),
+            )
+    except Exception:
+        pass
+    return info
+
+
+def _loaded_models(gpu_st):
+    import requests
+
+    models = []
+    # 1. Ollama loaded models (/api/ps)
+    try:
+        base = hubcfg.get()["ollama_url"]
+        r = requests.get(f"{base}/api/ps", timeout=2)
+        if r.ok:
+            for m in r.json().get("models", []):
+                size_mb = round((m.get("size") or 0) / (1024 * 1024), 1)
+                vram_mb = round((m.get("size_vram") or 0) / (1024 * 1024), 1)
+                ram_mb = round(max(0.0, size_mb - vram_mb), 1)
+                models.append(
+                    {
+                        "name": m.get("name", "ollama"),
+                        "family": "Ollama LLM",
+                        "module_id": _infer_module_id(gpu_st.get("owner") or ""),
+                        "vram_mb": vram_mb,
+                        "ram_mb": ram_mb,
+                        "size_mb": size_mb,
+                        "status": "Đang chạy" if gpu_st.get("busy") and gpu_st.get("family") == "ollama" else "Đang giữ trong VRAM",
+                        "expires_at": m.get("expires_at"),
+                    }
+                )
+    except Exception:
+        pass
+
+    # 2. Loaded Whisper models
+    try:
+        for wname in list(speech._wmodel.keys()):
+            models.append(
+                {
+                    "name": f"Whisper ({wname})",
+                    "family": "Whisper STT",
+                    "module_id": "whisper",
+                    "vram_mb": None,
+                    "ram_mb": None,
+                    "size_mb": None,
+                    "status": "Đang chạy" if gpu_st.get("busy") and gpu_st.get("family") == "whisper" else "Đã nạp",
+                }
+            )
+    except Exception:
+        pass
+
+    # 3. Other active GPU family not already listed
+    fam = gpu_st.get("family")
+    if fam and fam not in ("ollama", "whisper"):
+        models.append(
+            {
+                "name": gpu_st.get("owner") or fam,
+                "family": fam,
+                "module_id": _infer_module_id(gpu_st.get("owner") or fam),
+                "vram_mb": None,
+                "ram_mb": None,
+                "size_mb": None,
+                "status": "Đang chạy" if gpu_st.get("busy") else "Đang giữ trong VRAM",
+            }
+        )
+    return models
+
+
+_monitor_cache = {"at": 0.0, "data": None}
+_monitor_lock = threading.Lock()
+_psutil_primed = False
+
+
+@bp.route("/api/system/monitor")
+def api_system_monitor():
+    """Task Manager telemetry. Requires login (core.auth guard). Hardware, models, queue details and uptime are
+    for admins only (audit 2026-12-03 S-1: they used to be public); other users get the active module ids that
+    drive the sidebar activity dots."""
+    from core import auth
+
+    data = _monitor_payload()
+    if auth.is_admin():
+        return jsonify(data)
+    return jsonify({"restricted": True, "timestamp": data["timestamp"],
+                    "active_module_ids": data["active_module_ids"]})
+
+
+def _monitor_payload():
+    """Telemetry dict (cached 2s to eliminate subprocess/polling overhead)."""
+    global _psutil_primed
+    now = time.monotonic()
+    with _monitor_lock:
+        if _monitor_cache["data"] is not None and (now - _monitor_cache["at"]) < 2.0:
+            return _monitor_cache["data"]
+
+    import psutil
+    from core.jobs import jobs as all_jobs
+
+    if not _psutil_primed:
+        psutil.cpu_percent(interval=None)
+        _psutil_primed = True
+
+    vm = psutil.virtual_memory()
+    freq = psutil.cpu_freq()
+    cpu_info = {
+        "percent": round(psutil.cpu_percent(interval=None), 1),
+        "cores_logical": psutil.cpu_count(logical=True) or 1,
+        "cores_physical": psutil.cpu_count(logical=False) or 1,
+        "freq_mhz": round(freq.current, 0) if freq else None,
+    }
+    ram_info = {
+        "total_mb": round(vm.total / (1024 * 1024), 1),
+        "used_mb": round(vm.used / (1024 * 1024), 1),
+        "available_mb": round(vm.available / (1024 * 1024), 1),
+        "percent": round(vm.percent, 1),
+    }
+    gpu_hw = _gpu_hardware_stats()
+    gpu_st = gpu.status()
+
+    # Ordered active module call queue: 1, 2, 3, 4...
+    active_modules = []
+    seen_keys = set()
+    order = 1
+
+    if gpu_st.get("busy") and gpu_st.get("owner"):
+        mid = _infer_module_id(gpu_st["owner"]) or _infer_module_id(gpu_st.get("family"))
+        active_modules.append(
+            {
+                "order": order,
+                "module_id": mid or (gpu_st.get("family") or "gpu"),
+                "task": gpu_st["owner"],
+                "family": gpu_st.get("family") or "gpu",
+                "status": "running",
+                "elapsed_s": gpu_st.get("running_seconds", 0),
+                "source": "GPU",
+            }
+        )
+        seen_keys.add(gpu_st["owner"])
+        order += 1
+
+    for wname in gpu_st.get("waiting_list", []):
+        if wname in seen_keys:
+            continue
+        active_modules.append(
+            {
+                "order": order,
+                "module_id": _infer_module_id(wname) or "gpu",
+                "task": wname,
+                "family": "queue",
+                "status": "queued",
+                "elapsed_s": 0,
+                "source": "GPU Queue",
+            }
+        )
+        seen_keys.add(wname)
+        order += 1
+
+    for jid, j in list(all_jobs.items()):
+        if j.get("status") in ("queued", "processing"):
+            key = f"job:{jid}"
+            if key in seen_keys:
+                continue
+            active_modules.append(
+                {
+                    "order": order,
+                    "module_id": j.get("module") or _infer_module_id(j.get("title") or ""),
+                    "task": j.get("title") or j.get("module") or jid,
+                    "family": j.get("module") or "job",
+                    "status": "running" if j.get("status") == "processing" else "queued",
+                    "progress": j.get("progress"),
+                    "elapsed_s": round(max(0.0, time.time() - (j.get("created_at", time.time()))), 1)
+                    if j.get("created_at") and j.get("created_at") < 1e12
+                    else 0,
+                    "source": "Background Job",
+                }
+            )
+            seen_keys.add(key)
+            order += 1
+
+    # Also detect active Video Workspace jobs stored in its SQLite DB
+    if current_app.config.get("FEATURES", {}).get("video"):
+        try:
+            from modules.video_workspace import db as video_db
+
+            vjobs = video_db.all_(
+                "SELECT id, status, stage, message, progress, started_at, created_at FROM jobs "
+                "WHERE deleted_at IS NULL AND status IN ('queued', 'running') ORDER BY created_at ASC LIMIT 10"
+            )
+            for vj in vjobs:
+                key = f"video:{vj['id']}"
+                if key in seen_keys:
+                    continue
+                started = vj.get("started_at") or vj.get("created_at") or time.time()
+                active_modules.append(
+                    {
+                        "order": order,
+                        "module_id": "video",
+                        "task": vj.get("message") or f"Video ({vj.get('stage') or vj['status']})",
+                        "family": "video",
+                        "status": "running" if vj["status"] == "running" else "queued",
+                        "progress": round((vj.get("progress") or 0) * 100, 1) if (vj.get("progress") or 0) <= 1 else vj.get("progress"),
+                        "elapsed_s": round(max(0.0, time.time() - started), 1),
+                        "source": "Video Worker",
+                    }
+                )
+                seen_keys.add(key)
+                order += 1
+        except Exception:
+            pass
+
+    active_ids = sorted({m["module_id"] for m in active_modules if m.get("module_id")})
+
+    payload = {
+        "timestamp": int(time.time() * 1000),
+        "uptime_seconds": round(time.time() - SERVER_START_TIME, 1),
+        "cpu": cpu_info,
+        "ram": ram_info,
+        "gpu": gpu_hw,
+        "gpu_scheduler": gpu_st,
+        "active_modules": active_modules,
+        "active_module_ids": active_ids,
+        "models": _loaded_models(gpu_st),
+        "recent_calls": gpu_st.get("history", [])[:10],
+    }
+    with _monitor_lock:
+        _monitor_cache["at"] = time.monotonic()
+        _monitor_cache["data"] = payload
+    return payload
+
+
 @bp.route("/api/gpu/release", methods=["POST"])
 def api_gpu_release():
     """Admin: nhả mọi model khỏi VRAM ngay (không chờ hết thời gian rảnh)."""
@@ -134,8 +445,16 @@ def api_health():
 
         import whisper as wh
 
+        from core import auth
+
         uptime = time.time() - SERVER_START_TIME
         image_ai_runtime_available, _ = image._onnx_runtime_available()
+        if not auth.current_user():
+            # public: only what the page needs to show "System Ready" (audit 2026-12-03 S-1: uptime, versions and
+            # the module list were public too; uptime tells when the machine restarted)
+            return jsonify({"status": "ok", "cuda": torch.cuda.is_available(),
+                            "device": "cuda" if torch.cuda.is_available() else "cpu",
+                            "image_ai_runtime_available": image_ai_runtime_available})
         return jsonify(
             {
                 "status": "ok",
@@ -258,7 +577,7 @@ def _asset_version():
 _index_cache = {}
 
 
-def _serve_index():
+def _serve_index(allow_304=True):
     ver = _asset_version()
     index = Path(STATIC_DIR) / (f"{assets.DIST}/index.html" if _ver["dist"] else "index.html")
     _, _, etag, raw, _ = _static_entry(index)
@@ -268,7 +587,7 @@ def _serve_index():
         _index_cache.clear()
         _index_cache[key] = (html, gzip.compress(html, 6), f'"{ver}-{etag.strip(chr(34))}"')
     html, gz, tag = _index_cache[key]
-    if tag in request.headers.get("If-None-Match", ""):
+    if allow_304 and tag in request.headers.get("If-None-Match", ""):
         resp = Response(status=304)
     else:
         use_gz = "gzip" in request.headers.get("Accept-Encoding", "")
@@ -303,7 +622,37 @@ def serve_spa(path):
             if immutable:
                 resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
             return resp
-    return _serve_index()
+    known = _is_known_route(path)
+    resp = _serve_index(allow_304=known)
+    if not known:
+        # audit 2026-12-03 E-2: an unknown address used to answer 200 with the home page (soft 404). The app shell
+        # still loads (the router shows "not found"), but crawlers get a real 404 and do not index it.
+        resp.status_code = 404
+        resp.headers["X-Robots-Tag"] = "noindex"
+    return resp
+
+
+_ROUTE_DECL = re.compile(r"""\broute:\s*['"](/[^'"]*)['"]""")
+_routes = {"at": 0.0, "set": frozenset()}
+
+
+def _is_known_route(path):
+    """Client routes declared in the front-end modules (`route: '/x'`), matched like moduleRegistry: exact,
+    case-insensitive. Re-read at most once a minute, so a new module needs no server change."""
+    now = time.monotonic()
+    if now - _routes["at"] > 60 or not _routes["set"]:
+        found = {"/", "/index.html"}
+        root = Path(STATIC_DIR)
+        for js in root.rglob("*.js"):
+            if assets.DIST in js.relative_to(root).parts:
+                continue
+            try:
+                found.update(r.lower() for r in _ROUTE_DECL.findall(js.read_text("utf-8", errors="ignore")))
+            except OSError:
+                continue
+        _routes.update(at=now, set=frozenset(found))
+    p = "/" + (path or "").strip("/").lower()
+    return p in _routes["set"]
 
 
 @bp.app_errorhandler(404)

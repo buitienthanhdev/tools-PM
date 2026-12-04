@@ -8,6 +8,24 @@ import { authStore } from '../stores/authStore.js';
 import { eventBus } from '../stores/eventBus.js';
 import { tracker } from '../services/tracker.js';
 
+const DEFAULT_TITLE = 'ZEROXAI — AI Workspace by buitienthanhdev';
+
+// Shown for an address no module owns (the server answers the same address with HTTP 404 + noindex)
+const NOT_FOUND = {
+  id: 'notfound',
+  name: 'Không tìm thấy trang',
+  route: '/',
+  render(el) {
+    el.innerHTML = `
+      <div class="panel-card" style="text-align:center; padding:3rem; max-width:560px; margin:3rem auto;">
+        <h1 style="font-size:1.6rem;">Không tìm thấy trang</h1>
+        <p style="color:var(--text-dim); margin-top:0.5rem;">Địa chỉ này không tồn tại hoặc đã được đổi.</p>
+        <button type="button" class="btn btn-primary" style="margin-top:1.5rem;" data-nf-home>Về trang chủ</button>
+      </div>`;
+    el.querySelector('[data-nf-home]').onclick = () => window.router.navigate('/');
+  },
+};
+
 class Router {
   constructor() {
     this.currentModule = null;
@@ -40,9 +58,13 @@ class Router {
   handleRouteResolution(path) {
     let moduleObj = moduleRegistry.getModuleByRoute(path);
 
-    if (!moduleObj) {
-      console.warn(`[Router] No module found for route '${path}'. Defaulting to Catalog.`);
-      moduleObj = moduleRegistry.getModuleById('catalog') || moduleRegistry.getAllModules()[0];
+    if (!moduleObj && moduleRegistry.getModuleById('catalog')) {
+      // audit 2026-12-03 E-2: an unknown address used to show the home page as if it existed (the server now
+      // answers it with 404 too)
+      console.warn(`[Router] No module found for route '${path}'.`);
+      moduleObj = NOT_FOUND;
+    } else if (!moduleObj) {
+      moduleObj = moduleRegistry.getAllModules()[0];
     }
 
     if (!moduleObj) {
@@ -59,7 +81,7 @@ class Router {
     }
 
     // Chặn công cụ khi chưa đăng nhập / chưa được cấp quyền
-    const OPEN = ['catalog', 'login'];
+    const OPEN = ['catalog', 'login', 'chat', 'projects', 'files', 'apps', 'system', 'notfound'];
     if (!OPEN.includes(moduleObj.id) && authStore.loaded) {
       if (moduleObj.id === 'admin' ? !authStore.isAdmin() : !authStore.can(moduleObj.id)) {
         if (!authStore.user) sessionStorage.setItem('pm_next', path);
@@ -80,7 +102,12 @@ class Router {
 
     // Mount new target module
     this.currentModule = moduleObj;
-    globalStore.setActiveRoute(moduleObj.route);
+    globalStore.setActiveRoute(moduleObj.route, moduleObj);
+
+    // audit 2026-12-03 E-4: one <title> for every page; each route now names itself, and the canonical URL follows
+    document.title = moduleObj.id === 'catalog' ? DEFAULT_TITLE : `${moduleObj.name} — ZEROXAI`;
+    const canonical = document.querySelector('link[rel="canonical"]');
+    if (canonical) canonical.setAttribute('href', `${location.origin}${moduleObj.id === 'notfound' ? '/' : moduleObj.route}`);
 
     tracker.page(window.location.pathname);
 

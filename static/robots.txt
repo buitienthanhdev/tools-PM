@@ -1,0 +1,8 @@
+# ZEROXAI — https://sonxit.io.vn (audit 2026-12-03 E-1)
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /uploads/
+Disallow: /admin
+
+Sitemap: https://sonxit.io.vn/sitemap.xml

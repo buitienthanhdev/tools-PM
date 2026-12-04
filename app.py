@@ -52,10 +52,11 @@ app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 600 * 1024 * 1024
 _ORIGINS = [
     o.strip()
-    for o in os.environ.get(
-        "PM_ALLOWED_ORIGINS",
-        "https://sonxit.io.vn,http://localhost:5000,http://127.0.0.1:5000",
-    ).split(",")
+    # Audit 2026-12-03 S-2: the default used to include http://localhost:5000 and http://127.0.0.1:5000, so every
+    # public response trusted a local dev origin with credentials. The site and its API share one origin, which
+    # needs no CORS; a page opened on this machine at http://127.0.0.1:5000 is same-origin and still passes the
+    # CSRF check below (_same_origin).
+    for o in os.environ.get("PM_ALLOWED_ORIGINS", "https://sonxit.io.vn").split(",")
     if o.strip()
 ]
 CORS(app, origins=_ORIGINS, supports_credentials=True)
@@ -63,13 +64,29 @@ auth.init_app(app)
 analytics.init_app(app)  # theo dõi truy cập cho dashboard quản trị (data/analytics/)
 
 
+def _same_origin(origin):
+    """The request's own origin (direct local access: http://127.0.0.1:5000 → this server)."""
+    return origin in (f"http://{request.host}", f"https://{request.host}")
+
+
 @app.before_request
 def _csrf_origin_check():
-    """Chặn CSRF: request ghi dữ liệu có header Origin thì phải thuộc danh sách cho phép."""
+    """Chặn CSRF: request ghi dữ liệu có header Origin thì phải thuộc danh sách cho phép (hoặc cùng origin)."""
     if request.method in ("POST", "PUT", "PATCH", "DELETE"):
         origin = request.headers.get("Origin")
-        if origin and origin not in _ORIGINS:
+        if origin and origin not in _ORIGINS and not _same_origin(origin):
             return jsonify({"error": "Origin không hợp lệ", "code": "bad_origin"}), 403
+
+
+# Audit 2026-12-03 S-4: the enforced part only holds what cannot break a working page (no plugins, no <base>
+# hijack, no framing by other sites, forms post to this site only). The full policy runs Report-Only first: the
+# browser console lists what it would block, without blocking it; enforce it once nothing legitimate shows up.
+_CSP = "object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+_CSP_REPORT_ONLY = ("default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com "
+                    "https://ajax.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+                    "media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; "
+                    "frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; "
+                    "form-action 'self'")
 
 
 @app.after_request
@@ -77,22 +94,33 @@ def _security_headers(resp):
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     resp.headers.setdefault("Referrer-Policy", "same-origin")
+    # S-5: no camera/geolocation/payment/USB for this site or embedded frames; the microphone stays allowed for
+    # this origin (Whisper and the voice tools record from the browser)
+    resp.headers.setdefault("Permissions-Policy", "camera=(), geolocation=(), payment=(), usb=(), microphone=(self)")
+    resp.headers.setdefault("Content-Security-Policy", _CSP)
+    resp.headers.setdefault("Content-Security-Policy-Report-Only", _CSP_REPORT_ONLY)
+    # S-3: HSTS only on the public HTTPS host (the Cloudflare tunnel forwards X-Forwarded-Proto: https), never on
+    # http://127.0.0.1. No includeSubDomains: the other subdomains were not checked.
+    if request.headers.get("X-Forwarded-Proto", request.scheme) == "https":
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=15552000")
     return resp
 
 
 from core.jobs import start_cleanup  # noqa: E402
 from modules.legal_rag.api import bp as legal_bp  # noqa: E402
 from modules.reviewingcv.api import bp as cv_bp  # noqa: E402
-from routes import admin_analytics, genreport, image, jobs, speech, system  # noqa: E402
+from routes import admin_analytics, agent_os, genreport, image, jobs, speech, system, workspace  # noqa: E402
 
 for _bp in (
     admin_analytics.bp,
+    agent_os.bp,
     legal_bp,
     cv_bp,
     speech.bp,
     genreport.bp,
     image.bp,
     jobs.bp,
+    workspace.bp,
     system.bp,
 ):
     app.register_blueprint(_bp)

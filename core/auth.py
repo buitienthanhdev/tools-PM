@@ -163,7 +163,9 @@ _PREFIX_MODULE = [
     ("/api/worldview", "worldview"),
     ("/api/webdesigner", "webdesigner"),
 ]
-_PUBLIC = ("/api/auth/", "/api/health", "/api/ping", "/api/track/")  # track: beacon lượt xem/lỗi trình duyệt (giới hạn tốc độ)
+# track: beacon lượt xem/lỗi trình duyệt (giới hạn tốc độ). /api/system/monitor is NOT public (audit 2026-12-03 S-1:
+# it exposed the server's hardware, loaded models, job queue and uptime to anyone)
+_PUBLIC = ("/api/auth/", "/api/health", "/api/ping", "/api/track/", "/api/workspace/capabilities")
 
 
 def _deny(code, msg, status):
