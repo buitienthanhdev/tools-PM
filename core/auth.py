@@ -20,9 +20,9 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import analytics, config
 
-MODULES = ["whisper", "voxcpm", "image", "genreport", "legal", "spacet", "reviewingcv", "accounting", "video", "trading", "worldview", "webdesigner"]
+MODULES = ["whisper", "voxcpm", "image", "genreport", "legal", "spacet", "reviewingcv", "accounting", "video", "trading", "worldview", "webdesigner", "image3d"]
 # Công cụ xử lý dữ liệu nhạy cảm: không tự cấp khi auto_approve, admin phải cấp riêng
-SENSITIVE_MODULES = {"accounting", "video", "webdesigner"}  # không tự cấp khi đăng ký (video chiếm GPU nhiều giờ; webdesigner mở URL bất kỳ bằng trình duyệt máy chủ)
+SENSITIVE_MODULES = {"accounting", "video", "webdesigner", "image3d"}  # không tự cấp khi đăng ký (video, image3d chiếm GPU; webdesigner mở URL bất kỳ bằng trình duyệt máy chủ)
 USERS_PATH = os.path.join(config.DATA_DIR, "users.json")
 SECRET_PATH = os.path.join(config.DATA_DIR, "secret.key")
 SETUP_CODE_PATH = os.path.join(config.DATA_DIR, "admin_setup_code.txt")
@@ -152,6 +152,7 @@ def is_admin():
 _PREFIX_MODULE = [
     ("/api/transcribe", "whisper"),
     ("/api/voxcpm", "voxcpm"),
+    ("/api/image3d", "image3d"),  # trước "/api/image" (khớp tiền tố)
     ("/api/image", "image"),
     ("/api/genreport", "genreport"),
     ("/api/legal", "legal"),

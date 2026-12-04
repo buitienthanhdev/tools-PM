@@ -122,6 +122,9 @@ if ($videoOk) { Set-ModuleEnabled "video" $true }
 Set-ModuleEnabled "trading" $true  # Trading AI (/trading): chỉ cần Ollama, không cài thêm gì
 Set-ModuleEnabled "worldview" $true  # 5 phút chuyện thế giới: Ollama + engine last30days (Python stdlib, đã vendor)
 Set-ModuleEnabled "webdesigner" $true  # Web Designer: Playwright (Chrome) + Ollama vision, template ai-website-cloner (đã vendor)
+# Image 3D: VGGT (đã vendor) chạy bằng venv video (torch CUDA); chỉ bật khi đã có trọng số
+$image3dOk = (Test-Path "D:\tools PM\venvs\image3d-models\VGGT-1B.pt") -and (Test-Path "D:\tools PM\venvs\video\Scripts\python.exe")
+if ($image3dOk) { Set-ModuleEnabled "image3d" $true } else { Write-Warning "Image 3D: chưa có trọng số/venv — chạy scripts\setup_image3d.py rồi deploy lại" }
 Restart-HubServer
 
 # 5. Xác minh
@@ -145,6 +148,11 @@ Write-Host "/5-phut-chuyen-the-gioi: HTTP $($page.StatusCode)"
 if (-not $me.features.webdesigner) { throw "features.webdesigner chưa bật" }
 $page = Invoke-WebRequest -Uri "http://127.0.0.1:5000/web-designer" -UseBasicParsing
 Write-Host "/web-designer: HTTP $($page.StatusCode)"
+if ($image3dOk) {
+    if (-not $me.features.image3d) { throw "features.image3d chưa bật" }
+    $page = Invoke-WebRequest -Uri "http://127.0.0.1:5000/image-3D" -UseBasicParsing
+    Write-Host "/image-3D: HTTP $($page.StatusCode)"
+}
 Write-Host ""
 Write-Host "XONG. Bước tiếp theo: vào https://sonxit.io.vn/admin → tick 'Kế toán AI' / 'Video Workspace' cho tài khoản cần dùng."
 Write-Host "Rollback nhanh: chạy lại script với -Rollback"

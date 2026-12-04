@@ -96,6 +96,10 @@ const webdesignerModule = lazyModule(
   { id: 'webdesigner', name: 'Web Designer', route: '/web-designer', icon: '🎨', category: 'Design AI', status: 'active',
     description: 'Đưa link một trang web, AI quan sát và dựng lại thành HTML có thể sửa: ảnh chụp, font, màu, tài sản thật, so sánh song song; xuất gói Next.js cho Claude Code.' },
   () => import('../modules/webdesigner/webdesignerModule.js').then((m) => m.webdesignerModule));
+const image3dModule = lazyModule(
+  { id: 'image3d', name: 'Image 3D', route: '/image-3D', icon: '🧊', category: 'Design AI', status: 'active',
+    description: 'Tải một hoặc nhiều ảnh của cùng một cảnh, VGGT (Meta AI) dựng lại thành đám mây điểm 3D màu, độ sâu và vị trí máy ảnh; xoay xem ngay trên web, xuất PLY.' },
+  () => import('../modules/image3d/image3dModule.js').then((m) => m.image3dModule));
 const adminModule = lazyModule(
   { id: 'admin', name: 'Quản trị', route: '/admin', icon: '🛡️', category: 'Platform', status: 'active', hidden: true,
     description: 'Dashboard theo dõi, quản lý tài khoản và quyền truy cập' },
@@ -133,6 +137,8 @@ async function boot() {
   if (authStore.features.worldview) moduleRegistry.register(worldviewModule);
   // Web Designer chỉ xuất hiện khi máy chủ đã bật module (features.webdesigner)
   if (authStore.features.webdesigner) moduleRegistry.register(webdesignerModule);
+  // Image 3D chỉ xuất hiện khi máy chủ đã bật module (features.image3d)
+  if (authStore.features.image3d) moduleRegistry.register(image3dModule);
 
   // 3. Render layout shell
   const sidebarMount   = document.getElementById('sidebarMount');

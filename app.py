@@ -103,12 +103,14 @@ from modules.video_workspace import settings as video_settings  # noqa: E402
 from modules.trading import settings as trading_settings  # noqa: E402
 from modules.worldview import settings as worldview_settings  # noqa: E402
 from modules.webdesigner import settings as webdesigner_settings  # noqa: E402
+from modules.image3d import settings as image3d_settings  # noqa: E402
 
 app.config["FEATURES"] = {"accounting": bool(accounting_settings.get()["enabled"]),
                           "video": bool(video_settings.get()["enabled"]),
                           "trading": bool(trading_settings.get()["enabled"]),
                           "worldview": bool(worldview_settings.get()["enabled"]),
-                          "webdesigner": bool(webdesigner_settings.get()["enabled"])}
+                          "webdesigner": bool(webdesigner_settings.get()["enabled"]),
+                          "image3d": bool(image3d_settings.get()["enabled"])}
 if app.config["FEATURES"]["accounting"]:
     from modules.accounting.api import init_app as accounting_init  # noqa: E402
 
@@ -137,6 +139,12 @@ if app.config["FEATURES"]["webdesigner"]:
     from modules.webdesigner.api import init_app as webdesigner_init  # noqa: E402
 
     webdesigner_init(app)
+
+# Image 3D (/image-3D): facebookresearch/vggt trong venv GPU riêng; bật bằng "image3d.enabled" / PM_IMAGE3D=1
+if app.config["FEATURES"]["image3d"]:
+    from modules.image3d.api import init_app as image3d_init  # noqa: E402
+
+    image3d_init(app)
 
 start_cleanup()
 
