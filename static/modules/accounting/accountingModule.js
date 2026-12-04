@@ -80,7 +80,13 @@ export const accountingModule = {
     loadCss();
     const s = (this.s = { el, polls: {}, view: 'overview', conv: null, convs: [], tasks: {}, counts: {}, attach: [], uploading: null });
     s.viewport = el.closest('.workspace-container');
-    el.innerHTML = '<div class="ac-empty" style="padding-top:160px"><p>Đang mở Kế toán AI…</p></div>';
+    el.innerHTML = `
+      ${pageHero(this, {
+        title: 'Kế toán AI <span class="thin">&amp; Đối soát</span> chứng từ',
+        sub: 'Kéo thả hóa đơn, sao kê ngân hàng, bảng tính Excel và ra lệnh tiếng Việt để đối soát, kiểm tra công thức, đề xuất định khoản và xuất báo cáo.',
+        meta: ['Hóa đơn XML / PDF', 'Đối soát ngân hàng', 'Đề xuất định khoản'],
+      })}
+      <div class="mp-panel" style="padding:48px;text-align:center;color:var(--text-secondary);">Đang mở Kế toán AI…</div>`;
     try {
       s.status = await api('/status');
     } catch (e) {
@@ -107,6 +113,11 @@ export const accountingModule = {
     s.viewport?.classList.add('ac-full');
     clearInterval(s.countTimer);
     s.el.innerHTML = `
+    ${pageHero(this, {
+      title: 'Kế toán AI <span class="thin">&amp; Đối soát</span> chứng từ',
+      sub: 'Kéo thả hóa đơn, sao kê ngân hàng, bảng tính Excel và ra lệnh tiếng Việt để đối soát, kiểm tra công thức, đề xuất định khoản và xuất báo cáo.',
+      meta: ['Hóa đơn XML / PDF', 'Đối soát ngân hàng', 'Đề xuất định khoản'],
+    })}
     <div class="ac-shell no-inspector">
       <aside class="ac-nav">
         <div class="ac-org"><label for="ac-org">Tổ chức</label>

@@ -1,333 +1,123 @@
 /* ============================================================
-   PM Tools Hub — trang công cụ (phong cách Webfolio):
-   header ngang nổi trên phần đầu trang, banner chuyển màu,
-   khối nội dung viền mảnh với tiêu đề "01 Chữ đậm chữ mảnh".
+   SONXIT — Shared Module Surface Styling (macOS Workspace)
+   Adapts all specialized AI modules cleanly to Light & Dark themes.
    ============================================================ */
 
-/* ---------- Header ngang (thay sidebar + topbar cũ) ---------- */
-#sidebarMount { display: none !important; }
-
-.main-wrapper { position: relative; }
-
-#topNavMount {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 40;
-}
-
-.hn {
-  height: 72px;
-  display: flex;
-  align-items: stretch;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  color: #fff;
-  transition: background 0.35s;
-}
-
-.hn.is-solid,
-.route-spacet .hn {
-  background: rgba(15, 15, 15, 0.88);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-}
-
-.hn-logo {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 40px 0 48px;
-  border-right: 1px solid rgba(255, 255, 255, 0.1);
-  text-decoration: none;
-  color: #fff;
-}
-
-.hn-logo img {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-}
-
-.hn-logo b { font-size: 18px; font-weight: 700; letter-spacing: -0.4px; }
-.hn-logo b span { color: var(--primary); font-weight: 300; }
-
-.hn-links {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 44px;
-  padding-left: 48px;
-}
-
-.hn-links > a,
-.hn-drop > button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 72px;
-  background: none;
-  border: none;
-  color: #fff;
-  font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
-  text-decoration: none;
-  cursor: pointer;
-  transition: color 0.25s;
-}
-
-.hn-links > a:hover,
-.hn-drop > button:hover,
-.hn-links > a.on,
-.hn-drop.open > button { color: var(--primary); }
-
-.hn-drop { position: relative; }
-.hn-drop > button svg { transition: transform 0.25s; }
-.hn-drop.open > button svg { transform: rotate(180deg); }
-
-.hn-menu {
-  position: absolute;
-  top: 72px;
-  left: -24px;
-  width: 560px;
-  padding: 14px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  background: #141414;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-top: 2px solid var(--primary);
-  box-shadow: 0 30px 60px rgba(0, 0, 0, 0.6);
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(10px);
-  transition: all 0.25s;
-}
-
-.hn-drop.open .hn-menu { opacity: 1; visibility: visible; transform: none; }
-
-.hn-menu a {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 8px;
-  color: #fff;
-  text-decoration: none;
-  transition: background 0.2s;
-}
-
-.hn-menu a:hover,
-.hn-menu a.on { background: rgba(255, 255, 255, 0.05); }
-
-.hn-menu a span.ic {
-  width: 38px;
-  height: 38px;
-  flex: none;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  display: grid;
-  place-items: center;
-  color: var(--primary);
-}
-
-.hn-menu a b { display: block; font-size: 14px; font-weight: 600; }
-.hn-menu a small {
-  display: block;
-  margin-top: 2px;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 1.5px;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.45);
-}
-
-.hn-right {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 0 48px 0 30px;
-  border-left: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.hn-cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 18px;
-  border-radius: 5px;
-  border: 1px solid var(--primary);
-  background: var(--primary);
-  color: #fff;
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
-  cursor: pointer;
-  transition: all 0.3s;
-}
-
-.hn-cta:hover { background: transparent; color: var(--primary); }
-
-/* Trang công cụ: nội dung chạy sát mép, header nổi phía trên */
-.workspace-container { padding: 0; }
-.workspace-content { max-width: none; gap: 0; display: block; }
-.route-spacet .workspace-container { padding-top: 72px; }
-.route-spacet .workspace-content { display: flex; flex-direction: column; }
-
-/* ---------- Phần đầu trang ---------- */
+/* Compact macOS Module Header (replaces legacy 340px Webfolio banner) */
 .mp-hero {
   position: relative;
   overflow: hidden;
-  padding: 160px 75px 96px;
-  border-bottom: 1px solid var(--border-color);
-  background: var(--hero-gradient);
-  color: #fff;
-}
-
-.mp-hero::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0.2;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.6'/%3E%3C/svg%3E");
+  padding: 20px 24px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-xs);
 }
 
 .mp-hero-in { position: relative; z-index: 2; max-width: 980px; }
 
 .mp-crumb {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 13px;
-  font-weight: 500;
-  color: rgba(255, 255, 255, 0.55);
-  margin-bottom: 34px;
+  display: none; /* Breadcrumbs live in the persistent macOS top menu bar */
 }
-
-.mp-crumb a { color: rgba(255, 255, 255, 0.8); text-decoration: none; transition: color 0.2s; }
-.mp-crumb a:hover { color: var(--primary); }
-.mp-crumb i { font-style: normal; opacity: 0.4; }
-.mp-crumb span { color: var(--primary); }
 
 .mp-eyebrow {
   display: inline-block;
-  font-size: 14px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 2px;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--primary);
+  color: var(--accent-primary);
 }
 
 .mp-hero h1 {
-  margin-top: 16px;
-  font-size: clamp(2.4rem, 4.8vw, 4.3rem);
-  line-height: 1.15;
-  font-weight: 600;
-  letter-spacing: -1px;
+  margin-top: 4px;
+  font-size: clamp(1.35rem, 2.2vw, 1.75rem);
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
 }
 
-.mp-hero h1 .thin { font-weight: 200; }
+.mp-hero h1 .thin { font-weight: 400; color: var(--text-secondary); }
 
 .mp-hero p {
-  margin-top: 22px;
-  max-width: 640px;
-  font-size: 17px;
-  line-height: 1.75;
-  color: rgba(255, 255, 255, 0.7);
+  margin-top: 6px;
+  max-width: 720px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
 }
 
-.mp-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; }
+.mp-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 
 .mp-meta span {
-  padding: 7px 14px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(0, 0, 0, 0.18);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.8);
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-primary);
+  background: var(--bg-surface-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 
-.mp-word {
-  position: absolute;
-  z-index: 1;
-  right: 40px;
-  bottom: -46px;
-  font-size: clamp(6rem, 14vw, 13rem);
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: -4px;
-  color: transparent;
-  -webkit-text-stroke: 1.5px rgba(255, 255, 255, 0.15);
-  white-space: nowrap;
-  pointer-events: none;
-  user-select: none;
-}
+.mp-word { display: none; }
 
-/* ---------- Thân trang ---------- */
+/* ---------- Module Body ---------- */
 .mp-body {
-  max-width: 1340px;
+  width: 100%;
   margin: 0 auto;
-  padding: 80px 40px 110px;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 30px;
+  gap: 16px;
 }
 
 .mp-grid {
   display: grid;
-  grid-template-columns: 420px 1fr;
-  gap: 30px;
+  grid-template-columns: minmax(320px, 400px) 1fr;
+  gap: 16px;
   align-items: start;
 }
 
 .mp-panel {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 14px;
-  padding: 34px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  padding: 20px 22px;
+  box-shadow: var(--shadow-xs);
   min-width: 0;
 }
 
-.mp-panel.flex { display: flex; flex-direction: column; gap: 22px; }
+.mp-panel.flex { display: flex; flex-direction: column; gap: 16px; }
 
 .mp-head {
   display: flex;
   align-items: baseline;
-  gap: 14px;
+  gap: 10px;
   flex-wrap: wrap;
-  padding-bottom: 22px;
-  margin-bottom: 28px;
-  border-bottom: 1px solid var(--border-color);
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-.mp-panel.flex .mp-head { margin-bottom: 4px; }
+.mp-panel.flex .mp-head { margin-bottom: 2px; }
 
 .mp-num {
-  font-size: 22px;
-  font-weight: 600;
-  color: var(--primary);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-primary);
   font-variant-numeric: tabular-nums;
 }
 
 .mp-head h3 {
-  font-size: 24px;
+  font-size: 16px;
   font-weight: 600;
-  letter-spacing: -0.4px;
-  color: var(--text-main);
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
 }
 
-.mp-head h3 .thin { font-weight: 200; }
+.mp-head h3 .thin { font-weight: 400; color: var(--text-secondary); }
 
 .mp-actions {
   margin-left: auto;
@@ -348,7 +138,7 @@
   border-radius: 12px;
   padding: 34px 20px;
   text-align: center;
-  background: rgba(255, 255, 255, 0.015);
+  background: var(--bg-surface-secondary);
   cursor: pointer;
   transition: all 0.25s;
 }
@@ -461,7 +251,7 @@
   border-bottom: 1px solid var(--border-color);
 }
 .mp-table td { padding: 12px 14px; border-bottom: 1px solid var(--border-color); vertical-align: top; line-height: 1.6; }
-.mp-table tr:hover td { background: rgba(255, 255, 255, 0.02); }
+.mp-table tr:hover td { background: var(--bg-hover); }
 
 .mp-success {
   display: flex;
@@ -507,9 +297,11 @@
   .hn-right { padding: 0 14px; }
   .hn-cta span { display: none; }
   .hn-menu { position: fixed; left: 10px; right: 10px; width: auto; grid-template-columns: 1fr; }
-  .mp-hero { padding: 120px 20px 70px; }
+  /* audit 2026-12-03 R-3: was 120px/70px (the old full-height banner): on a phone the compact header took half
+     the first screen and pushed the login form below the fold */
+  .mp-hero { padding: 18px 16px; }
   .mp-word { font-size: 5rem; right: 10px; bottom: -20px; }
-  .mp-body { padding: 40px 14px 80px; }
+  .mp-body { padding: 16px 14px 80px; }
   .mp-panel { padding: 22px; }
   .mp-head h3 { font-size: 20px; }
 }
@@ -679,7 +471,7 @@
   color: #fff;
   text-decoration: none;
   padding: 8px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid var(--border-primary);
   border-radius: 999px;
   transition: all 0.25s;
 }

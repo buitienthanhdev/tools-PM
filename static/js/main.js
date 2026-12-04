@@ -1,24 +1,27 @@
 /**
- * PM Tools Hub — Main Bootstrapper
- * Static imports preserve singleton instances (moduleRegistry, eventBus, etc.)
+ * SONXIT — AI Workspace Main Bootstrapper
+ * Unified macOS-inspired application shell + lazy-loaded AI modules.
  */
 
 import { moduleRegistry } from './moduleRegistry.js';
-import { router }         from './router.js';
-import { globalStore }    from '../stores/globalStore.js';
-import { eventBus }       from '../stores/eventBus.js';
-import { jobTracker }     from '../services/jobTracker.js';
+import { router } from './router.js';
+import { globalStore } from '../stores/globalStore.js';
+import { workspaceStore } from '../stores/workspaceStore.js';
+import { eventBus } from '../stores/eventBus.js';
+import { jobTracker } from '../services/jobTracker.js';
 import { ToastContainer } from '../components/toast.js';
-import { renderTopNav }   from '../layouts/topNav.js';
-import { renderSidebar }  from '../layouts/sidebar.js';
+import { renderTopNav } from '../layouts/topNav.js';
+import { renderSidebar } from '../layouts/sidebar.js';
 import { renderWorkspaceContainer } from '../layouts/workspace.js';
+import { renderInspector } from '../layouts/inspector.js';
+import { renderDock } from '../layouts/dock.js';
+import { initCommandPalette } from '../components/commandPalette.js';
+import { initNotificationCenter } from '../components/notificationCenter.js';
 
 import { catalogModule } from '../modules/catalog/catalogModule.js';
 import { authModule } from '../modules/auth/authModule.js';
 import { authStore } from '../stores/authStore.js';
 
-// Công cụ chỉ tải mã khi mở lần đầu (lazy) — trang chủ không phải tải ~500KB JS của mọi công cụ.
-// Metadata ở đây phải khớp với object export trong từng file module.
 function lazyModule(meta, load) {
   let real = null;
   let pending = null;
@@ -33,7 +36,7 @@ function lazyModule(meta, load) {
           pending = null;
           throw err;
         }
-        if (router.currentModule !== stub) return; // người dùng đã chuyển trang trong lúc tải
+        if (router.currentModule !== stub) return;
       }
       return real.render(el);
     },
@@ -47,6 +50,31 @@ function lazyModule(meta, load) {
   };
   return stub;
 }
+
+const chatModule = lazyModule(
+  { id: 'chat', name: 'AI Assistant', route: '/chat', icon: '💬', category: 'Workspace', status: 'active',
+    description: 'Trò chuyện với ZEROXAI (của buitienthanhdev), quản lý dự án, thư mục tệp và điều phối công cụ' },
+  () => import('../modules/chat/chatModule.js').then((m) => m.chatModule));
+const studioModule = lazyModule(
+  { id: 'studio', name: 'Agent Studio', route: '/agent-studio', icon: '⚡', category: 'Workspace', status: 'active',
+    description: 'Môi trường Multi-Agent Hybrid (Visual Canvas · Playwright Browser · Code · Replay)' },
+  () => import('../modules/studio/studioModule.js').then((m) => m.studioModule));
+const projectsModule = lazyModule(
+  { id: 'projects', name: 'Projects', route: '/projects', icon: '🗂️', category: 'Workspace', status: 'active',
+    description: 'Quản lý không gian dự án: hội thoại, tệp, đầu việc và công cụ AI liên kết' },
+  () => import('../modules/projects/projectsModule.js').then((m) => m.projectsModule));
+const filesModule = lazyModule(
+  { id: 'files', name: 'Files & Assets', route: '/files', icon: '📁', category: 'Workspace', status: 'active',
+    description: 'Quản lý tệp tải lên, tài liệu và tài nguyên tạo bởi AI theo phong cách Finder' },
+  () => import('../modules/files/filesModule.js').then((m) => m.filesModule));
+const appsModule = lazyModule(
+  { id: 'apps', name: 'Applications', route: '/apps', icon: '⊞', category: 'Workspace', status: 'active',
+    description: 'Khám phá và mở nhanh toàn bộ ứng dụng AI trong hệ sinh thái ZEROXAI' },
+  () => import('../modules/apps/appsModule.js').then((m) => m.appsModule));
+const systemStatusModule = lazyModule(
+  { id: 'system', name: 'Tình trạng máy', route: '/system-status', icon: '📊', category: 'System', status: 'active',
+    description: 'Theo dõi CPU, RAM, GPU, thứ tự module AI đang chạy và model đang chiếm tài nguyên' },
+  () => import('../modules/system/systemStatusModule.js').then((m) => m.systemStatusModule));
 
 const whisperModule = lazyModule(
   { id: 'whisper', name: 'Whisper Speech AI', route: '/Whisper', icon: '🎙️', category: 'Speech AI', status: 'active',
@@ -101,14 +129,75 @@ const adminModule = lazyModule(
     description: 'Dashboard theo dõi, quản lý tài khoản và quyền truy cập' },
   () => import('../modules/auth/adminModule.js').then((m) => m.adminModule));
 
-async function boot() {
-  console.log('[PM Tools Hub] Booting platform...');
+function initShortcutsModal(containerEl) {
+  const open = () => {
+    containerEl.innerHTML = `
+      <div class="mac-cmd-overlay open" id="macShortcutsOverlay" role="dialog" aria-modal="true" aria-label="Phím tắt bàn phím">
+        <div class="mac-cmd-box" style="max-width:440px;">
+          <div class="mac-notif-head">
+            <span>Phím tắt bàn phím</span>
+            <button type="button" class="mac-icon-btn" id="closeShortcutsBtn">✕</button>
+          </div>
+          <div style="padding:14px 16px;display:flex;flex-direction:column;gap:8px;font-size:13px;">
+            <div class="mac-insp-kv"><span>Spotlight Command Palette</span><kbd class="mac-dd-kbd">Cmd/Ctrl + K</kbd></div>
+            <div class="mac-insp-kv"><span>Ẩn / Hiện Thanh bên (Sidebar)</span><kbd class="mac-dd-kbd">Cmd/Ctrl + \\</kbd></div>
+            <div class="mac-insp-kv"><span>Ẩn / Hiện Inspector</span><kbd class="mac-dd-kbd">Cmd/Ctrl + I</kbd></div>
+            <div class="mac-insp-kv"><span>Ẩn / Hiện Dock nổi</span><kbd class="mac-dd-kbd">Cmd/Ctrl + Shift + D</kbd></div>
+            <div class="mac-insp-kv"><span>Đóng hộp thoại / Menu</span><kbd class="mac-dd-kbd">Esc</kbd></div>
+          </div>
+        </div>
+      </div>`;
+    const overlay = containerEl.querySelector('#macShortcutsOverlay');
+    const close = () => { containerEl.innerHTML = ''; };
+    containerEl.querySelector('#closeShortcutsBtn')?.addEventListener('click', close);
+    overlay?.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  };
+  eventBus.on('shortcuts:open', open);
+}
 
-  // 1. Toast system
+function bindGlobalKeyboardShortcuts() {
+  document.addEventListener('keydown', (e) => {
+    const mod = e.metaKey || e.ctrlKey;
+    const tag = (e.target?.tagName || '').toLowerCase();
+    const typing = tag === 'input' || tag === 'textarea' || e.target?.isContentEditable;
+
+    if (mod && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      eventBus.emit('spotlight:open');
+    } else if (mod && e.key === '\\') {
+      e.preventDefault();
+      globalStore.toggleSidebar();
+    } else if (mod && !e.shiftKey && e.key.toLowerCase() === 'i') {
+      e.preventDefault();
+      globalStore.toggleInspector();
+    } else if (mod && e.shiftKey && e.key.toLowerCase() === 'd') {
+      e.preventDefault();
+      globalStore.toggleDock();
+    } else if (!mod && !typing && e.key === '?') {
+      e.preventDefault();
+      eventBus.emit('shortcuts:open');
+    } else if (e.key === 'Escape') {
+      const sm = document.getElementById('shortcutsModalMount');
+      if (sm && sm.innerHTML) sm.innerHTML = '';
+    }
+  });
+}
+
+async function boot() {
+  console.log('[SONXIT] Booting macOS-inspired AI Workspace...');
+
   new ToastContainer();
 
-  // 2. Register modules into the SHARED registry singleton
+  // Core workspace surfaces
   moduleRegistry.register(catalogModule);
+  moduleRegistry.register(chatModule);
+  moduleRegistry.register(studioModule);
+  moduleRegistry.register(projectsModule);
+  moduleRegistry.register(filesModule);
+  moduleRegistry.register(appsModule);
+  moduleRegistry.register(systemStatusModule);
+
+  // Specialized AI tools
   moduleRegistry.register(whisperModule);
   moduleRegistry.register(voxcpmModule);
   moduleRegistry.register(imageModule);
@@ -120,70 +209,96 @@ async function boot() {
   moduleRegistry.register(adminModule);
   window.moduleRegistry = moduleRegistry;
 
-  // Biết ai đang đăng nhập trước khi dựng trang
   await authStore.refresh();
 
-  // Kế toán AI chỉ xuất hiện khi máy chủ đã bật module (features.accounting)
   if (authStore.features.accounting) moduleRegistry.register(accountingModule);
-  // Video Workspace chỉ xuất hiện khi máy chủ đã bật module (features.video)
   if (authStore.features.video) moduleRegistry.register(videoModule);
-  // Trading AI chỉ xuất hiện khi máy chủ đã bật module (features.trading)
   if (authStore.features.trading) moduleRegistry.register(tradingModule);
-  // 5 phút chuyện thế giới chỉ xuất hiện khi máy chủ đã bật module (features.worldview)
   if (authStore.features.worldview) moduleRegistry.register(worldviewModule);
-  // Web Designer chỉ xuất hiện khi máy chủ đã bật module (features.webdesigner)
   if (authStore.features.webdesigner) moduleRegistry.register(webdesignerModule);
 
-  // 3. Render layout shell
-  const sidebarMount   = document.getElementById('sidebarMount');
-  const topNavMount    = document.getElementById('topNavMount');
+  // Non-blocking background workspace load so shell + Home paint immediately (0 delay)
+  workspaceStore.loadAll().catch(() => {});
+  eventBus.on('auth:changed', () => workspaceStore.loadAll().catch(() => {}));
+
+  // Render unified macOS Application Shell
+  const topNavMount = document.getElementById('topNavMount');
+  const sidebarMount = document.getElementById('sidebarMount');
   const workspaceMount = document.getElementById('workspaceMount');
+  const inspectorMount = document.getElementById('inspectorMount');
+  const dockMount = document.getElementById('dockMount');
+  const cmdMount = document.getElementById('commandPaletteMount');
+  const notifMount = document.getElementById('notifCenterMount');
+  const shortcutsMount = document.getElementById('shortcutsModalMount');
 
-  if (sidebarMount)   renderSidebar(sidebarMount);
-  if (topNavMount)    renderTopNav(topNavMount);
+  if (topNavMount) renderTopNav(topNavMount);
+  if (sidebarMount) renderSidebar(sidebarMount);
   if (workspaceMount) renderWorkspaceContainer(workspaceMount);
+  if (inspectorMount) renderInspector(inspectorMount);
+  if (dockMount) renderDock(dockMount);
+  if (cmdMount) initCommandPalette(cmdMount);
+  if (notifMount) initNotificationCenter(notifMount);
+  if (shortcutsMount) initShortcutsModal(shortcutsMount);
 
-  // 4. Init router — must come AFTER modules are registered
+  bindGlobalKeyboardShortcuts();
+
   const viewport = document.getElementById('workspaceContent');
   if (viewport) router.init(viewport);
 
-  // 5. Global listener for completed background jobs
   window.addEventListener('monali:job_completed', (e) => {
     const job = e.detail;
-    eventBus.emit('toast:show', {
-      message: `🎉 ${job.title} đã hoàn thành! Click để xem kết quả.`,
+    globalStore.addNotification({
+      title: `${job.title} đã hoàn thành`,
+      body: 'Nhấn để mở kết quả tác vụ.',
       type: 'success',
-      duration: 10000,
-      onClick: () => router.navigate(job.route)
+      route: job.route,
+    });
+    eventBus.emit('toast:show', {
+      message: `${job.title} đã hoàn thành! Nhấn để xem kết quả.`,
+      type: 'success',
+      duration: 8000,
+      onClick: () => router.navigate(job.route),
     });
   });
 
-  // Lưới an toàn: server khởi động lại vẫn mở được trang (static/sw.js)
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
 
-  // 6. Health polling
   async function checkHealth() {
     try {
       const r = await fetch('/api/health');
       if (r.ok) globalStore.setSystemHealth(await r.json());
-    } catch { globalStore.setSystemHealth({ status: 'connecting', device: 'CPU' }); }
+    } catch {
+      globalStore.setSystemHealth({ status: 'connecting', device: 'CPU' });
+    }
   }
   checkHealth();
   setInterval(() => { if (!document.hidden) checkHealth(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkHealth(); });
 
-  // Rê chuột / chạm vào link công cụ → tải sẵn mã của công cụ đó để mở tức thì
+  // Poll /api/system/monitor every 8s globally (0ms fetch hook handles instant active dots)
+  async function pollMonitor() {
+    // needs a login since audit 2026-12-03 S-1: a guest would only collect 401s every 8 seconds
+    if (!authStore.user) return;
+    try {
+      const r = await fetch('/api/system/monitor');
+      if (r.ok) globalStore.setSystemMonitor(await r.json());
+    } catch { /* ignore */ }
+  }
+  setTimeout(pollMonitor, 1200);
+  setInterval(() => { if (!document.hidden) pollMonitor(); }, 8000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollMonitor(); });
+
   const warm = (e) => {
-    const a = e.target.closest?.('a[href], [data-route]');
-    const path = a && (a.getAttribute('data-route') || a.getAttribute('href'));
+    const a = e.target.closest?.('a[href], [data-route], [data-dock-route]');
+    const path = a && (a.getAttribute('data-route') || a.getAttribute('data-dock-route') || a.getAttribute('href'));
     if (path && path.startsWith('/')) moduleRegistry.getModuleByRoute(path)?.preload?.().catch(() => {});
   };
   document.addEventListener('pointerover', warm, { passive: true });
   document.addEventListener('touchstart', warm, { passive: true });
 
-  console.log('[PM Tools Hub] Platform ready!');
+  console.log('[SONXIT] Workspace ready.');
 }
 
 document.addEventListener('DOMContentLoaded', boot);

@@ -1,0 +1,593 @@
+"""ZEROXAI Workspace API — Conversations, Multi-Step Agent (SSE + JSON), Projects, Files, Skills & Capabilities."""
+
+import hashlib
+import json
+import mimetypes
+import os
+import queue
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
+from werkzeug.utils import secure_filename
+
+from core import agent_orchestrator, auth, automation_runner, config, llm, memory_store, skills_loader, tool_registry
+from core.jobs import UPLOAD_DIR
+
+bp = Blueprint("workspace", __name__, url_prefix="/api/workspace")
+_lock = threading.RLock()
+WORKSPACE_DIR = os.path.join(config.DATA_DIR, "workspace")
+os.makedirs(WORKSPACE_DIR, exist_ok=True)
+
+
+@bp.record_once
+def _start_auto_scheduler(state):
+    automation_runner.start_scheduler(state.app, WORKSPACE_DIR)
+
+
+def _user_dir():
+    user = auth.current_user()
+    if not user:
+        return None
+    slug = hashlib.sha256(user["email"].encode("utf-8")).hexdigest()[:16]
+    path = os.path.join(WORKSPACE_DIR, slug)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _read_store(name, default):
+    udir = _user_dir()
+    if not udir:
+        return default
+    fp = os.path.join(udir, f"{name}.json")
+    try:
+        with open(fp, encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return default
+
+
+def _write_store(name, data):
+    udir = _user_dir()
+    if not udir:
+        return
+    fp = os.path.join(udir, f"{name}.json")
+    tmp = fp + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, fp)
+
+
+def _file_kind(name: str):
+    ext = Path(name).suffix.lower()
+    if ext in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg"):
+        return "image"
+    if ext in (".mp4", ".webm", ".mov", ".mkv", ".avi"):
+        return "video"
+    if ext in (".mp3", ".wav", ".m4a", ".flac", ".ogg"):
+        return "audio"
+    if ext in (".pdf", ".doc", ".docx", ".txt", ".md", ".csv", ".xlsx", ".xls", ".json"):
+        return "document"
+    return "other"
+
+
+def _register_workspace_artifact(udir: str, user: dict, orig_name: str, stored_name: str, project_id=None, source="ZEROXAI", extra=None):
+    fp = os.path.join(UPLOAD_DIR, stored_name)
+    st = os.stat(fp)
+    item = {
+        "id": uuid.uuid4().hex[:10],
+        "name": orig_name,
+        "stored_name": stored_name,
+        "url": f"/uploads/{stored_name}",
+        "kind": _file_kind(orig_name),
+        "mime": mimetypes.guess_type(orig_name)[0] or "application/octet-stream",
+        "size": st.st_size,
+        "project_id": project_id or None,
+        "source": source,
+        "owner": (user["name"] or user["email"]) if user else "Guest",
+        "modified_at": int(st.st_mtime * 1000),
+    }
+    if extra:
+        item.update(extra)
+    fp_store = os.path.join(udir, "files.json")
+    with _lock:
+        try:
+            with open(fp_store, encoding="utf-8") as f:
+                items = json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError):
+            items = []
+        items.insert(0, item)
+        tmp = fp_store + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(items[:200], f, ensure_ascii=False, indent=1)
+        os.replace(tmp, fp_store)
+    return item
+
+
+LOCKED_CHAT_MODEL = "gemma4:31b"
+
+
+def _pick_model(requested=None):
+    installed = llm.installed()
+    if not installed:
+        return None
+    if LOCKED_CHAT_MODEL in installed or f"{LOCKED_CHAT_MODEL}:latest" in installed:
+        return LOCKED_CHAT_MODEL
+    return next((m for m in installed if "embed" not in m.lower()), installed[0])
+
+
+# ── Capabilities & Skills (cached 15s for <1ms boot) ──────────
+_cap_cache = {"at": 0.0, "data": None}
+
+
+@bp.route("/capabilities")
+def api_capabilities():
+    now = time.monotonic()
+    if _cap_cache["data"] is not None and (now - _cap_cache["at"]) < 15.0:
+        return jsonify(_cap_cache["data"])
+    features = current_app.config.get("FEATURES", {})
+    caps = [
+        {"id": "image", "title": "Chỉnh sửa & nâng cấp ảnh", "subtitle": "Image Workspace", "route": "/Image", "icon": "image", "prompt": "Tôi muốn nâng cấp và phục hồi chất lượng ảnh"},
+        {"id": "genreport", "title": "Tạo báo cáo tiến độ", "subtitle": "GenReport (.docx)", "route": "/genreport", "icon": "genreport", "prompt": "Giúp tôi lập dàn ý báo cáo tiến độ dự án tuần này"},
+        {"id": "whisper", "title": "Bóc băng âm thanh & phụ đề", "subtitle": "Whisper Speech AI", "route": "/Whisper", "icon": "whisper", "prompt": "Hướng dẫn tôi bóc băng cuộc họp và xuất phụ đề SRT"},
+        {"id": "legal", "title": "Tra cứu & tư vấn pháp luật", "subtitle": "Legal RAG AI", "route": "/legal", "icon": "legal", "prompt": "Tra cứu quy định pháp luật Việt Nam liên quan đến hợp đồng lao động"},
+    ]
+    if features.get("webdesigner"):
+        caps.append({"id": "webdesigner", "title": "Thiết kế & dựng website", "subtitle": "Web Designer", "route": "/web-designer", "icon": "webdesigner", "prompt": "Phân tích và dựng lại giao diện một trang web"})
+    if features.get("accounting"):
+        caps.append({"id": "accounting", "title": "Phân tích chứng từ kế toán", "subtitle": "Kế toán AI", "route": "/accounting", "icon": "accounting", "prompt": "Đối soát hóa đơn, sao kê và đề xuất định khoản"})
+    skills = [{"id": s["id"], "name": s["name"], "description": s["description"], "tools": s["tools"]} for s in skills_loader.list_skills()]
+    tools = [{"name": k, "module_id": v["module_id"], "description": v["description"]} for k, v in tool_registry.TOOLS.items()]
+    data = {
+        "capabilities": caps,
+        "ollama_models": [LOCKED_CHAT_MODEL],
+        "locked_model": LOCKED_CHAT_MODEL,
+        "skills": skills,
+        "tools": tools,
+    }
+    _cap_cache["at"] = now
+    _cap_cache["data"] = data
+    return jsonify(data)
+
+
+# ── Conversations ─────────────────────────────────────────────
+@bp.route("/conversations", methods=["GET"])
+def list_conversations():
+    with _lock:
+        convs = _read_store("conversations", [])
+    convs.sort(key=lambda c: (not c.get("pinned", False), -(c.get("updated_at") or 0)))
+    return jsonify({"conversations": convs})
+
+
+@bp.route("/conversations", methods=["POST"])
+def create_conversation():
+    d = request.get_json(silent=True) or {}
+    now = int(time.time() * 1000)
+    conv = {
+        "id": uuid.uuid4().hex[:12],
+        "title": str(d.get("title") or "Cuộc trò chuyện mới").strip()[:120],
+        "project_id": d.get("project_id") or None,
+        "pinned": False,
+        "created_at": now,
+        "updated_at": now,
+        "messages": [],
+    }
+    with _lock:
+        convs = _read_store("conversations", [])
+        convs.insert(0, conv)
+        _write_store("conversations", convs[:100])
+    return jsonify({"conversation": conv}), 201
+
+
+@bp.route("/conversations/<conv_id>", methods=["GET", "PATCH", "DELETE"])
+def conversation_detail(conv_id):
+    with _lock:
+        convs = _read_store("conversations", [])
+        idx = next((i for i, c in enumerate(convs) if c["id"] == conv_id), None)
+        if idx is None:
+            return jsonify({"error": "Không tìm thấy cuộc trò chuyện"}), 404
+        if request.method == "GET":
+            return jsonify({"conversation": convs[idx]})
+        if request.method == "DELETE":
+            convs.pop(idx)
+            _write_store("conversations", convs)
+            return jsonify({"ok": True})
+        d = request.get_json(silent=True) or {}
+        if "title" in d:
+            convs[idx]["title"] = str(d["title"]).strip()[:120] or convs[idx]["title"]
+        if "pinned" in d:
+            convs[idx]["pinned"] = bool(d["pinned"])
+        if "project_id" in d:
+            convs[idx]["project_id"] = d["project_id"] or None
+        convs[idx]["updated_at"] = int(time.time() * 1000)
+        _write_store("conversations", convs)
+        return jsonify({"conversation": convs[idx]})
+
+
+def _prepare_message_turn(conv_id, d):
+    content = str(d.get("content") or "").strip()
+    attachments = d.get("attachments") or []
+    if not content and not attachments:
+        return None, (jsonify({"error": "Nội dung tin nhắn trống"}), 400)
+
+    now = int(time.time() * 1000)
+    user_msg = {
+        "id": uuid.uuid4().hex[:10],
+        "role": "user",
+        "content": content,
+        "attachments": attachments[:8],
+        "created_at": now,
+    }
+    udir = _user_dir()
+    user = auth.current_user()
+    with _lock:
+        convs = _read_store("conversations", [])
+        conv = next((c for c in convs if c["id"] == conv_id), None)
+        if not conv:
+            return None, (jsonify({"error": "Không tìm thấy cuộc trò chuyện"}), 404)
+        if not conv["messages"] and content:
+            conv["title"] = content[:64] + ("…" if len(content) > 64 else "")
+        conv["messages"].append(user_msg)
+        conv["updated_at"] = now
+        history = list(conv["messages"][-12:])
+        project_id = conv.get("project_id")
+        _write_store("conversations", convs)
+
+        projects = _read_store("projects", [])
+        project = next((p for p in projects if p["id"] == project_id), None) if project_id else None
+        all_files = _read_store("files", [])
+
+    return {
+        "content": content,
+        "attachments": attachments,
+        "user_msg": user_msg,
+        "history": history,
+        "project": project,
+        "all_files": all_files,
+        "user": user,
+        "user_dir": udir,
+        "model": _pick_model(d.get("model")),
+    }, None
+
+
+def _persist_assistant_message(udir, conv_id, agent_res, model_name):
+    assistant_msg = {
+        "id": uuid.uuid4().hex[:10],
+        "role": "assistant",
+        "content": agent_res.get("content", ""),
+        "error": agent_res.get("error"),
+        "model": model_name,
+        "execution_steps": agent_res.get("execution_steps", []),
+        "artifacts": agent_res.get("artifacts", []),
+        "live_job": agent_res.get("live_job"),
+        "action": agent_res.get("action"),
+        "skills_used": agent_res.get("skills_used", []),
+        "suggested_tools": agent_res.get("suggested_tools", []),
+        "created_at": int(time.time() * 1000),
+    }
+    fp = os.path.join(udir, "conversations.json")
+    with _lock:
+        try:
+            with open(fp, encoding="utf-8") as f:
+                convs = json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError):
+            convs = []
+        conv = next((c for c in convs if c["id"] == conv_id), None)
+        if conv:
+            conv["messages"].append(assistant_msg)
+            conv["updated_at"] = assistant_msg["created_at"]
+            tmp = fp + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(convs, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, fp)
+    return assistant_msg, conv
+
+
+@bp.route("/conversations/<conv_id>/messages", methods=["POST"])
+def send_message(conv_id):
+    d = request.get_json(silent=True) or {}
+    turn, err_resp = _prepare_message_turn(conv_id, d)
+    if err_resp:
+        return err_resp
+
+    udir, user, proj = turn["user_dir"], turn["user"], turn["project"]
+    reg_art = lambda orig, stored, source="ZEROXAI", extra=None: _register_workspace_artifact(
+        udir, user, orig, stored, project_id=proj["id"] if proj else None, source=source, extra=extra
+    )
+    agent_res = agent_orchestrator.run_agent(
+        prompt=turn["content"],
+        history=turn["history"],
+        attachments=turn["attachments"],
+        project=proj,
+        all_files=turn["all_files"],
+        user=user,
+        user_dir=udir,
+        model=turn["model"],
+        register_artifact=reg_art,
+    )
+    assistant_msg, conv = _persist_assistant_message(udir, conv_id, agent_res, turn["model"])
+    return jsonify({"user_message": turn["user_msg"], "assistant_message": assistant_msg, "conversation": conv})
+
+
+@bp.route("/conversations/<conv_id>/stream", methods=["POST"])
+def stream_message(conv_id):
+    """Real-time SSE streaming of multi-step ZEROXAI Agent execution."""
+    d = request.get_json(silent=True) or {}
+    turn, err_resp = _prepare_message_turn(conv_id, d)
+    if err_resp:
+        return err_resp
+
+    app_obj = current_app._get_current_object()
+    udir, user, proj = turn["user_dir"], turn["user"], turn["project"]
+    q = queue.Queue()
+    cancel_event = threading.Event()
+
+    def worker():
+        with app_obj.app_context():
+            try:
+                reg_art = lambda orig, stored, source="ZEROXAI", extra=None: _register_workspace_artifact(
+                    udir, user, orig, stored, project_id=proj["id"] if proj else None, source=source, extra=extra
+                )
+                agent_res = agent_orchestrator.run_agent(
+                    prompt=turn["content"],
+                    history=turn["history"],
+                    attachments=turn["attachments"],
+                    project=proj,
+                    all_files=turn["all_files"],
+                    user=user,
+                    user_dir=udir,
+                    model=turn["model"],
+                    register_artifact=reg_art,
+                    on_event=lambda ev, data: q.put((ev, data)),
+                    cancel_event=cancel_event,
+                )
+                assistant_msg, conv = _persist_assistant_message(udir, conv_id, agent_res, turn["model"])
+                q.put(("final", {"user_message": turn["user_msg"], "assistant_message": assistant_msg, "conversation": conv}))
+            except Exception as exc:
+                q.put(("error", {"error": str(exc)}))
+            finally:
+                q.put((None, None))
+
+    threading.Thread(target=worker, daemon=True).start()
+
+    def generate():
+        try:
+            while True:
+                ev, data = q.get()
+                if ev is None:
+                    break
+                yield f"event: {ev}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+        finally:
+            cancel_event.set()
+
+    return Response(
+        stream_with_context(generate()),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+# ── Projects ──────────────────────────────────────────────────
+@bp.route("/projects", methods=["GET"])
+def list_projects():
+    with _lock:
+        projects = _read_store("projects", [])
+    projects.sort(key=lambda p: -(p.get("updated_at") or 0))
+    return jsonify({"projects": projects})
+
+
+@bp.route("/projects", methods=["POST"])
+def create_project():
+    d = request.get_json(silent=True) or {}
+    name = str(d.get("name") or "").strip()[:100]
+    if not name:
+        return jsonify({"error": "Tên dự án không được để trống"}), 400
+    now = int(time.time() * 1000)
+    proj = {
+        "id": uuid.uuid4().hex[:10],
+        "name": name,
+        "description": str(d.get("description") or "").strip()[:400],
+        "status": d.get("status") or "active",
+        "modules": list(d.get("modules") or []),
+        "tasks": list(d.get("tasks") or []),
+        "created_at": now,
+        "updated_at": now,
+    }
+    with _lock:
+        projects = _read_store("projects", [])
+        projects.insert(0, proj)
+        _write_store("projects", projects[:100])
+    return jsonify({"project": proj}), 201
+
+
+@bp.route("/projects/<proj_id>", methods=["GET", "PATCH", "DELETE"])
+def project_detail(proj_id):
+    with _lock:
+        projects = _read_store("projects", [])
+        idx = next((i for i, p in enumerate(projects) if p["id"] == proj_id), None)
+        if idx is None:
+            return jsonify({"error": "Không tìm thấy dự án"}), 404
+        if request.method == "GET":
+            return jsonify({"project": projects[idx]})
+        if request.method == "DELETE":
+            projects.pop(idx)
+            _write_store("projects", projects)
+            return jsonify({"ok": True})
+        d = request.get_json(silent=True) or {}
+        for k in ("name", "description", "status", "modules", "tasks"):
+            if k in d:
+                projects[idx][k] = d[k]
+        projects[idx]["updated_at"] = int(time.time() * 1000)
+        _write_store("projects", projects)
+        return jsonify({"project": projects[idx]})
+
+
+# ── Files & Artifacts ─────────────────────────────────────────
+@bp.route("/files", methods=["GET"])
+def list_files():
+    with _lock:
+        meta_list = _read_store("files", [])
+    existing = []
+    for item in meta_list:
+        fp = os.path.join(UPLOAD_DIR, item.get("stored_name", ""))
+        if os.path.isfile(fp):
+            st = os.stat(fp)
+            item["size"] = st.st_size
+            item["modified_at"] = int(st.st_mtime * 1000)
+            existing.append(item)
+    existing.sort(key=lambda x: -(x.get("modified_at") or 0))
+    return jsonify({"files": existing})
+
+
+@bp.route("/files", methods=["POST"])
+def upload_file():
+    if "file" not in request.files:
+        return jsonify({"error": "Thiếu tệp tải lên"}), 400
+    f = request.files["file"]
+    if not f or not f.filename:
+        return jsonify({"error": "Tên tệp không hợp lệ"}), 400
+    orig = os.path.basename(f.filename)
+    safe = secure_filename(orig) or "file"
+    fid = uuid.uuid4().hex[:10]
+    stored = f"ws_{fid}_{safe}"
+    dest = os.path.join(UPLOAD_DIR, stored)
+    f.save(dest)
+    item = _register_workspace_artifact(
+        _user_dir(),
+        auth.current_user(),
+        orig,
+        stored,
+        project_id=request.form.get("project_id") or None,
+        source=request.form.get("source") or "Upload",
+    )
+    return jsonify({"file": item}), 201
+
+
+@bp.route("/files/<file_id>", methods=["DELETE"])
+def delete_file(file_id):
+    with _lock:
+        items = _read_store("files", [])
+        idx = next((i for i, x in enumerate(items) if x["id"] == file_id), None)
+        if idx is None:
+            return jsonify({"error": "Không tìm thấy tệp"}), 404
+        item = items.pop(idx)
+        _write_store("files", items)
+    fp = os.path.join(UPLOAD_DIR, item.get("stored_name", ""))
+    try:
+        if os.path.isfile(fp):
+            os.remove(fp)
+    except OSError:
+        pass
+    return jsonify({"ok": True})
+
+
+# ── Long-Term Memory (ZEROXAI Memory) ─────────────────────────
+@bp.route("/memory", methods=["GET"])
+def list_memory():
+    return jsonify({"memories": memory_store.list_memories(_user_dir())})
+
+
+@bp.route("/memory", methods=["POST"])
+def create_memory():
+    d = request.get_json(silent=True) or {}
+    try:
+        item = memory_store.add_memory(_user_dir(), d.get("text"), category=d.get("category") or "preference")
+        return jsonify({"memory": item}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@bp.route("/memory/<mem_id>", methods=["DELETE"])
+def remove_memory(mem_id):
+    if not memory_store.delete_memory(_user_dir(), mem_id):
+        return jsonify({"error": "Không tìm thấy mục ghi nhớ"}), 404
+    return jsonify({"ok": True})
+
+
+# ── Skill Studio (skills/*/SKILL.md) ──────────────────────────
+@bp.route("/skills", methods=["GET"])
+def list_skills_api():
+    return jsonify({"skills": skills_loader.list_skills(include_disabled=True)})
+
+
+@bp.route("/skills", methods=["POST"])
+def save_skill_api():
+    d = request.get_json(silent=True) or {}
+    try:
+        sk = skills_loader.save_skill(
+            name=d.get("name"),
+            description=d.get("description") or "",
+            triggers=d.get("triggers") or "",
+            tools=d.get("tools") or "",
+            instructions=d.get("instructions") or "",
+            skill_id=d.get("id") or None,
+        )
+        return jsonify({"skill": sk}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@bp.route("/skills/<skill_id>", methods=["PATCH", "DELETE"])
+def skill_detail_api(skill_id):
+    if request.method == "DELETE":
+        if not skills_loader.delete_skill(skill_id):
+            return jsonify({"error": "Không tìm thấy kỹ năng"}), 404
+        return jsonify({"ok": True})
+    d = request.get_json(silent=True) or {}
+    if "enabled" in d:
+        if not skills_loader.toggle_skill(skill_id, bool(d["enabled"])):
+            return jsonify({"error": "Không tìm thấy kỹ năng"}), 404
+        return jsonify({"ok": True, "enabled": bool(d["enabled"])})
+    return jsonify({"error": "Thiếu tham số cập nhật"}), 400
+
+
+# ── Scheduled Agent Automations ───────────────────────────────
+@bp.route("/automations", methods=["GET"])
+def list_automations_api():
+    return jsonify({"automations": automation_runner.list_automations(_user_dir())})
+
+
+@bp.route("/automations", methods=["POST"])
+def create_automation_api():
+    d = request.get_json(silent=True) or {}
+    user = auth.current_user() or {}
+    try:
+        it = automation_runner.create_automation(
+            _user_dir(),
+            name=d.get("name"),
+            prompt=d.get("prompt"),
+            schedule_type=d.get("schedule_type") or "daily",
+            time_hhmm=d.get("time_hhmm") or "08:00",
+            interval_minutes=d.get("interval_minutes") or 60,
+            project_id=d.get("project_id") or None,
+            user_email=user.get("email") or "",
+        )
+        return jsonify({"automation": it}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@bp.route("/automations/<auto_id>", methods=["PATCH", "DELETE"])
+def automation_detail_api(auto_id):
+    if request.method == "DELETE":
+        if not automation_runner.delete_automation(_user_dir(), auto_id):
+            return jsonify({"error": "Không tìm thấy tác vụ tự động"}), 404
+        return jsonify({"ok": True})
+    d = request.get_json(silent=True) or {}
+    it = automation_runner.update_automation(_user_dir(), auto_id, d)
+    if not it:
+        return jsonify({"error": "Không tìm thấy tác vụ tự động"}), 404
+    return jsonify({"automation": it})
+
+
+@bp.route("/automations/<auto_id>/run", methods=["POST"])
+def run_automation_api(auto_id):
+    app_obj = current_app._get_current_object()
+    udir = _user_dir()
+    user = auth.current_user()
+    updated, err = automation_runner.run_automation_now(app_obj, udir, auto_id, user=user)
+    if err and not updated:
+        return jsonify({"error": err}), 404
+    return jsonify({"automation": updated, "error": err})

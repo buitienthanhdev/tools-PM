@@ -3,14 +3,15 @@
    Dùng token của Hub (theme.css). Tiền tố ac-. Nạp động bởi accountingModule.js
    ============================================================ */
 
-.ac-full { overflow: hidden !important; padding: 72px 0 0 !important; display: flex; flex-direction: column; }
-.ac-full > .workspace-content { flex: 1; min-height: 0; max-width: none; width: 100%; margin: 0; gap: 0; display: flex; flex-direction: column; }
+.ac-full { overflow: auto !important; padding: 20px 24px 28px !important; display: flex; flex-direction: column; }
+.ac-full > .workspace-content { flex: 1; min-height: 0; max-width: 1360px; width: 100%; margin: 0 auto; gap: 16px; display: flex; flex-direction: column; }
 
 .ac-shell {
   --ac-ok: var(--success); --ac-warn: var(--amber); --ac-bad: var(--rose);
-  --ac-line: var(--border-color); --ac-soft: var(--bg-elevated);
-  flex: 1; min-height: 0; display: grid; grid-template-columns: 232px minmax(0, 1fr) 400px;
-  background: var(--bg-app); color: var(--text-main); font-size: 14px;
+  --ac-line: var(--border-primary); --ac-soft: var(--bg-surface-secondary);
+  flex: 1; min-height: 620px; display: grid; grid-template-columns: 232px minmax(0, 1fr) 360px;
+  background: var(--bg-surface); color: var(--text-primary); font-size: 14px;
+  border: 1px solid var(--border-primary); border-radius: var(--radius-md); overflow: hidden; box-shadow: var(--shadow-xs);
 }
 .ac-shell.no-inspector { grid-template-columns: 232px minmax(0, 1fr) 0; }
 .ac-shell.no-inspector .ac-insp { display: none; }

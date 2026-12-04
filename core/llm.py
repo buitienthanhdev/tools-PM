@@ -1,5 +1,7 @@
 """Gọi Ollama dùng chung cho GenReport, Pháp luật, Reviewing CV (qua điều phối GPU, báo lỗi rõ ràng)."""
 
+import base64
+import io
 import json
 import re
 
@@ -12,13 +14,51 @@ class LLMError(RuntimeError):
     """Lỗi AI local, thông điệp đã đủ rõ để hiển thị cho người dùng."""
 
 
-def installed():
+def installed_models():
+    """Return full model metadata dicts from Ollama /api/tags, or None if unreachable."""
     try:
         r = requests.get(f"{config.get()['ollama_url']}/api/tags", timeout=4)
         r.raise_for_status()
-        return [m["name"] for m in r.json().get("models", [])]
+        return r.json().get("models", [])
     except requests.RequestException:
         return None
+
+
+def installed():
+    ms = installed_models()
+    return [m["name"] for m in ms] if ms is not None else None
+
+
+def pick_vision_model(preferred=None):
+    """Pick a local Ollama model with native vision capability (prioritizing gemma4:31b)."""
+    ms = installed_models()
+    if not ms:
+        return preferred or "gemma4:31b"
+    vision_names = [
+        m["name"] for m in ms
+        if "vision" in (m.get("capabilities") or [])
+        or any(k in m["name"].lower() for k in ("vl", "vision", "llava", "gemma4", "qwen3.8", "qwen2.5vl"))
+    ]
+    if "gemma4:31b" in vision_names:
+        return "gemma4:31b"
+    if preferred and preferred in vision_names:
+        return preferred
+    return vision_names[0] if vision_names else preferred
+
+
+def encode_image_b64(path, max_side=1600):
+    """Read an image file, resize if huge, and return base64 string for Ollama multimodal chat."""
+    from PIL import Image
+
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+        w, h = im.size
+        if max(w, h) > max_side:
+            ratio = max_side / float(max(w, h))
+            im = im.resize((max(1, int(w * ratio)), max(1, int(h * ratio))), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=88)
+        return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
 def status(model):
@@ -119,6 +159,90 @@ def chat(
         raise LLMError("Model không trả về nội dung")
     if data.get("done_reason") == "length":
         raise LLMError("Câu trả lời bị cắt giữa chừng (quá dài)")
+    return text
+
+
+def chat_stream(
+    model,
+    messages,
+    *,
+    num_ctx=16384,
+    num_predict=4096,
+    temperature=0.35,
+    timeout=900,
+    name="llm-stream",
+    on_wait=None,
+    on_token=None,
+    cancel_event=None,
+):
+    """Stream tokens live from Ollama /api/chat (strips <think> blocks, supports cancel_event)."""
+    st = status(model)
+    if not st["ok"]:
+        raise LLMError(st["error"])
+    payload = {
+        "model": model,
+        "stream": True,
+        "think": False,
+        "keep_alive": "30m",
+        "messages": messages,
+        "options": {
+            "temperature": temperature,
+            "num_ctx": num_ctx,
+            "num_predict": num_predict,
+        },
+    }
+    url = f"{config.get()['ollama_url']}/api/chat"
+    chunks = []
+    in_think = False
+    try:
+        with gpu.task(name, "ollama", on_wait=on_wait):
+            r = requests.post(url, json=payload, timeout=(15, timeout), stream=True)
+            if r.status_code == 400 and "think" in r.text.lower():
+                r.close()
+                payload.pop("think", None)
+                r = requests.post(url, json=payload, timeout=(15, timeout), stream=True)
+            if r.status_code != 200:
+                body = r.text[:200]
+                r.close()
+                raise LLMError(f"Ollama lỗi HTTP {r.status_code}: {body}")
+            try:
+                for raw_line in r.iter_lines(decode_unicode=True):
+                    if cancel_event is not None and cancel_event.is_set():
+                        break
+                    if not raw_line:
+                        continue
+                    try:
+                        obj = json.loads(raw_line)
+                    except json.JSONDecodeError:
+                        continue
+                    piece = (obj.get("message") or {}).get("content") or ""
+                    if piece:
+                        # Filter out <think>...</think> if model still emits it
+                        if "<think>" in piece:
+                            in_think = True
+                            piece = piece.split("<think>", 1)[0]
+                        if in_think:
+                            if "</think>" in piece:
+                                in_think = False
+                                piece = piece.split("</think>", 1)[1]
+                            else:
+                                piece = ""
+                        if piece:
+                            chunks.append(piece)
+                            if on_token:
+                                on_token(piece)
+                    if obj.get("done"):
+                        break
+            finally:
+                r.close()
+    except requests.ConnectionError:
+        raise LLMError("Mất kết nối Ollama (localhost:11434)") from None
+    except requests.Timeout:
+        raise LLMError(f"Ollama trả lời quá {timeout}s") from None
+
+    text = strip_think("".join(chunks))
+    if not text and not (cancel_event is not None and cancel_event.is_set()):
+        raise LLMError("Model không trả về nội dung")
     return text
 
 

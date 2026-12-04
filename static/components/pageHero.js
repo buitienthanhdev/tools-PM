@@ -6,10 +6,17 @@
 import { moduleRegistry } from '../js/moduleRegistry.js';
 import { svgIcon } from './icons.js';
 
-/** Số thứ tự 01, 02… theo thứ tự đăng ký (bỏ trang chủ). */
+const APP_ORDER = [
+  'whisper', 'voxcpm', 'image', 'genreport', 'legal', 'spacet',
+  'reviewingcv', 'accounting', 'video', 'trading', 'worldview', 'webdesigner',
+];
+
+/** Số thứ tự 01..12 đúng thứ tự Applications trên thanh bên. */
 export function moduleNumber(mod) {
-  const list = moduleRegistry.getAllModules().filter((m) => m.id !== 'catalog' && !m.hidden);
-  return String(list.findIndex((m) => m.id === mod.id) + 1).padStart(2, '0');
+  const idx = APP_ORDER.indexOf(mod.id);
+  if (idx >= 0) return String(idx + 1).padStart(2, '0');
+  const list = moduleRegistry.getAllModules().filter((m) => !['catalog', 'chat', 'projects', 'files', 'apps', 'system'].includes(m.id) && !m.hidden);
+  return String(Math.max(1, list.findIndex((m) => m.id === mod.id) + 1)).padStart(2, '0');
 }
 
 /**

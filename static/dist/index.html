@@ -1,22 +1,46 @@
 <!DOCTYPE html>
-<html lang="vi" data-theme="dark">
+<html lang="vi" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PM Tools Hub — AI Workspace Platform</title>
+  <title>ZEROXAI — AI Workspace by buitienthanhdev</title>
+  <meta name="description" content="ZEROXAI — không gian làm việc AI: bóc băng &amp; phụ đề (Whisper), giọng nói (VoxCPM), nâng cấp ảnh, báo cáo tiến độ, tra cứu pháp luật, kế toán, video và nhiều công cụ AI khác." />
+  <link rel="canonical" href="https://sonxit.io.vn/" />
+  <meta name="theme-color" content="#111216" />
+
+  <!-- Chia sẻ liên kết (Zalo, Facebook, X…) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="ZEROXAI" />
+  <meta property="og:locale" content="vi_VN" />
+  <meta property="og:url" content="https://sonxit.io.vn/" />
+  <meta property="og:title" content="ZEROXAI — AI Workspace" />
+  <meta property="og:description" content="Bóc băng &amp; phụ đề, giọng nói, ảnh, báo cáo, pháp luật và nhiều công cụ AI khác trong một không gian làm việc." />
+  <meta property="og:image" content="https://sonxit.io.vn/assets/og-image.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
 
   <!-- Favicon -->
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png" />
   <link rel="icon" type="image/webp" href="/assets/logo-sm.webp" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
 
   <!-- Styles -->
-  <script>
-    // Máy yếu (ít nhân/RAM) hoặc người dùng muốn giảm chuyển động → tắt hiệu ứng nặng
+
+  <!-- Preload core modules -->
+  <!-- data-cfasync="false": Cloudflare Rocket Loader must not rewrite these scripts (it turned the ES module entry
+       into a deferred copy and main.js was fetched twice; audit 2026-12-03 P-2) -->
+  <script data-cfasync="false">
     (function () {
+      var saved = localStorage.getItem('sonxit_theme');
+      if (saved === 'dark' || saved === 'light') {
+        document.documentElement.setAttribute('data-theme', saved);
+      }
       var n = navigator, c = n.hardwareConcurrency || 4, m = n.deviceMemory || 8;
       var slow = c <= 4 || m <= 4 || (n.connection && n.connection.saveData) ||
                  (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
       if (slow) { document.documentElement.classList.add('lite'); return; }
-      // Máy thường: font tự host (không gọi Google). Máy lite: dùng font hệ thống, 0 byte font.
       var h = document.head;
       ['plus-jakarta-sans-latin', 'plus-jakarta-sans-vietnamese'].forEach(function (f) {
         var l = document.createElement('link');
@@ -31,20 +55,38 @@
   </script>
   <link rel="stylesheet" href="/dist/app.css" />
   <link rel="modulepreload" href="/dist/main.js" />
-  <link rel="modulepreload" href="/dist/c-2MTW4ZAX.js" />
-  <link rel="modulepreload" href="/dist/c-A7EUOZAY.js" />
+  <link rel="modulepreload" href="/dist/c-2WLMTMHD.js" />
+  <link rel="modulepreload" href="/dist/c-3VUM7IAM.js" />
+  <link rel="modulepreload" href="/dist/c-4YVHA6KW.js" />
+  <link rel="modulepreload" href="/dist/c-7SQBCFL7.js" />
+  <link rel="modulepreload" href="/dist/c-LOG5GFPV.js" />
+  <link rel="modulepreload" href="/dist/c-M523RBZI.js" />
+  <link rel="modulepreload" href="/dist/c-MSZIOSMT.js" />
   <link rel="modulepreload" href="/dist/c-T7IPFF7B.js" />
+  <link rel="modulepreload" href="/dist/c-UYIBINFJ.js" />
 </head>
 <body>
-  <div class="app-container">
-    <div id="sidebarMount"></div>
-    <div class="main-wrapper">
-      <div id="topNavMount"></div>
-      <div id="workspaceMount" style="flex:1;display:flex;flex-direction:column;overflow:hidden;"></div>
+  <div class="sonxit-shell" id="sonxitShell">
+    <div id="topNavMount"></div>
+    <div class="sonxit-body">
+      <div id="sidebarBackdrop" class="sonxit-backdrop" aria-hidden="true"></div>
+      <div id="sidebarMount"></div>
+      <div class="sonxit-main-col">
+        <div id="workspaceMount" class="sonxit-workspace-mount"></div>
+      </div>
+      <div id="inspectorMount"></div>
     </div>
+    <div id="dockMount"></div>
   </div>
+  <div id="commandPaletteMount"></div>
+  <div id="notifCenterMount"></div>
+  <div id="shortcutsModalMount"></div>
+  <noscript>
+    <h1>ZEROXAI — AI Workspace</h1>
+    <p>Không gian làm việc AI: bóc băng &amp; phụ đề (Whisper), giọng nói (VoxCPM), nâng cấp ảnh, báo cáo tiến độ,
+      tra cứu pháp luật, kế toán, video và nhiều công cụ AI khác. Vui lòng bật JavaScript để sử dụng.</p>
+  </noscript>
 
-  <!-- Single module entry — static imports share singletons correctly -->
-  <script type="module" src="/dist/main.js"></script>
+  <script data-cfasync="false" type="module" src="/dist/main.js"></script>
 </body>
 </html>

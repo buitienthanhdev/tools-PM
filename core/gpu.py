@@ -18,7 +18,7 @@ from . import config
 
 _lock = threading.Lock()
 _meta = threading.Lock()
-_state = {"owner": None, "family": None, "since": None, "waiting": [], "idle_since": None, "released_at": None}
+_state = {"owner": None, "family": None, "since": None, "waiting": [], "idle_since": None, "released_at": None, "history": []}
 _evictors = {}  # family -> callable
 
 
@@ -146,7 +146,16 @@ def task(name, family, on_wait=None, should_abort=None):
         yield
     finally:
         with _meta:
-            _state.update(owner=None, since=None, idle_since=time.time())
+            ended = time.time()
+            started = _state.get("since") or ended
+            _state["history"] = ([{
+                "owner": name,
+                "family": family,
+                "started_at": started,
+                "ended_at": ended,
+                "duration_s": round(max(0.0, ended - started), 1),
+            }] + _state.get("history", []))[:20]
+            _state.update(owner=None, since=None, idle_since=ended)
         _free_cuda()
         _lock.release()
 
@@ -160,6 +169,8 @@ def status():
             "family": _state["family"],
             "running_seconds": round(time.time() - _state["since"], 1) if busy else 0,
             "waiting": len(_state["waiting"]),
+            "waiting_list": list(_state["waiting"]),
+            "history": list(_state.get("history", [])),
             "idle_release_seconds": _idle_seconds(),
             "release_in": (max(0, round(_idle_seconds() - (time.time() - _state["idle_since"])))
                            if not busy and _state["family"] and _state["idle_since"] and _idle_seconds() > 0 else None),

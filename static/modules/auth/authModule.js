@@ -52,13 +52,14 @@ export const authModule = {
     const draw = () => {
       const reg = this._tab === 'register';
       form.innerHTML = `
-        ${reg ? `<div class="form-group"><label class="form-label">Họ tên</label><input class="form-input" name="name" autocomplete="name" placeholder="Nguyễn Văn A" /></div>` : ''}
-        <div class="form-group"><label class="form-label">${reg ? 'Email' : 'Email / Tên đăng nhập'}</label><input class="form-input" type="${reg ? 'email' : 'text'}" name="email" autocomplete="${reg ? 'email' : 'username'}" required placeholder="${reg ? 'ban@example.com' : 'Email hoặc tên đăng nhập'}" /></div>
-        <div class="form-group"><label class="form-label">Mật khẩu</label><input class="form-input" type="password" name="password" required minlength="${reg ? 8 : 1}" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="${reg ? 'Tối thiểu 8 ký tự' : ''}" /></div>
-        ${reg && authStore.needsAdminSetup ? `<div class="form-group"><label class="form-label">Mã cài đặt admin <span style="text-transform:none;letter-spacing:0;color:var(--text-dim)">(chỉ dùng cho email quản trị lần đầu)</span></label><input class="form-input" name="setup_code" autocomplete="off" /></div>` : ''}
-        <div id="au-err" class="mp-error" style="display:none;margin-bottom:16px;"></div>
+        ${reg ? `<div class="form-group"><label class="form-label" for="au-name">Họ tên</label><input class="form-input" id="au-name" name="name" autocomplete="name" placeholder="Nguyễn Văn A" /></div>` : ''}
+        <div class="form-group"><label class="form-label" for="au-email">${reg ? 'Email' : 'Email / Tên đăng nhập'}</label><input class="form-input" id="au-email" type="${reg ? 'email' : 'text'}" name="email" autocomplete="${reg ? 'email' : 'username'}" required placeholder="${reg ? 'ban@example.com' : 'Email hoặc tên đăng nhập'}" /></div>
+        <div class="form-group"><label class="form-label" for="au-password">Mật khẩu</label><input class="form-input" id="au-password" type="password" name="password" required minlength="${reg ? 8 : 1}" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="${reg ? 'Tối thiểu 8 ký tự' : ''}" /></div>
+        ${reg && authStore.needsAdminSetup ? `<div class="form-group"><label class="form-label" for="au-setup">Mã cài đặt admin <span style="text-transform:none;letter-spacing:0;color:var(--text-dim)">(chỉ dùng cho email quản trị lần đầu)</span></label><input class="form-input" id="au-setup" name="setup_code" autocomplete="off" /></div>` : ''}
+        <div id="au-err" class="mp-error" role="alert" style="display:none;margin-bottom:16px;"></div>
         <button class="btn btn-primary btn-block btn-lg" type="submit">${reg ? 'Tạo tài khoản' : 'Đăng nhập'}</button>
-        ${reg ? '<div class="mp-hint" style="margin-top:14px;">' + svgIcon('bulb', 15, 2) + '<span>Sau khi đăng ký, quản trị viên sẽ duyệt và cấp quyền cho bạn.</span></div>' : ''}`;
+        ${reg ? '<div class="mp-hint" style="margin-top:14px;">' + svgIcon('bulb', 15, 2) + '<span>Sau khi đăng ký, quản trị viên sẽ duyệt và cấp quyền cho bạn.</span></div>'
+              : '<div class="mp-hint" style="margin-top:14px;">' + svgIcon('lock', 15, 2) + '<span>Quên mật khẩu? Liên hệ quản trị viên để được đặt lại.</span></div>'}`;
     };
     draw();
 
@@ -114,8 +115,8 @@ export const authModule = {
         <div class="mp-panel">
           ${panelHead('02', 'Đổi', 'mật khẩu')}
           <form id="au-pw" style="max-width:420px;">
-            <div class="form-group"><label class="form-label">Mật khẩu cũ</label><input class="form-input" type="password" name="old" required autocomplete="current-password" /></div>
-            <div class="form-group"><label class="form-label">Mật khẩu mới</label><input class="form-input" type="password" name="new" required minlength="8" autocomplete="new-password" /></div>
+            <div class="form-group"><label class="form-label" for="au-pw-old">Mật khẩu cũ</label><input class="form-input" id="au-pw-old" type="password" name="old" required autocomplete="current-password" /></div>
+            <div class="form-group"><label class="form-label" for="au-pw-new">Mật khẩu mới</label><input class="form-input" id="au-pw-new" type="password" name="new" required minlength="8" autocomplete="new-password" /></div>
             <button class="btn btn-secondary" type="submit">Cập nhật mật khẩu</button>
           </form>
         </div>

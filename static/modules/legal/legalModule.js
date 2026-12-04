@@ -5,7 +5,7 @@
 
 import { eventBus } from '../../stores/eventBus.js';
 import { authStore } from '../../stores/authStore.js';
-import { panelHead, svgIcon } from '../../components/pageHero.js';
+import { pageHero, panelHead, svgIcon } from '../../components/pageHero.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -87,13 +87,15 @@ export const legalModule = {
     s.busy = false;
     try { s.adminKey = sessionStorage.getItem('legalAdminKey') || ''; } catch { s.adminKey = ''; }
 
-    // Chat chiếm trọn vùng làm việc, khóa cuộn trang: chỉ danh sách tin nhắn bên trong được cuộn
-    this._viewport = el.closest('.workspace-container');
-    this._viewport?.classList.add('lg-full');
     loadLibs(); // tải trước
 
     el.innerHTML = `
-    <div class="lg-shell">
+    ${pageHero(this, {
+      title: 'AI Tư vấn <span class="thin">pháp luật</span> Việt Nam',
+      sub: 'Hỏi đáp pháp luật bằng AI cục bộ (RAG) — trích dẫn căn cứ điều luật, nghị định và thông tư rõ ràng.',
+      meta: ['Legal RAG', 'Trích dẫn điều luật', 'AI Local'],
+    })}
+    <div class="lg-shell" style="border:1px solid var(--border-primary);border-radius:var(--radius-md);background:var(--bg-surface);height:calc(100vh - 220px);min-height:520px;overflow:hidden;box-shadow:var(--shadow-xs);">
       <div class="lg-top">
         <span class="mp-num" id="lg-logo" style="cursor:default;user-select:none">01</span>
         <h3>Trợ lý <span class="thin">pháp luật</span></h3>

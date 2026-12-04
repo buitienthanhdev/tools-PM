@@ -1,179 +1,261 @@
 /* ============================================================
-   PM Tools Hub — Landing page (route "/"), bố cục theo Webfolio.
-   Ảnh xem trước module: static/assets/previews/<id>.webp
-   (chụp lại bằng script khi giao diện module thay đổi).
-   CSS: static/styles/home.css
+   SONXIT — Home: AI Command Center (route "/")
+   Unified desktop-like entry with AI Composer, dynamic capabilities,
+   recent projects, recent conversations, and favorite applications.
    ============================================================ */
 
 import { moduleRegistry } from '../../js/moduleRegistry.js';
 import { router } from '../../js/router.js';
-import { svgIcon } from '../../components/icons.js';
 import { authStore } from '../../stores/authStore.js';
+import { globalStore } from '../../stores/globalStore.js';
+import { workspaceStore } from '../../stores/workspaceStore.js';
+import { eventBus } from '../../stores/eventBus.js';
+import { moduleIcon, svgIcon } from '../../components/icons.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const preview = (id) => `/assets/previews/${id}.webp`;
-// Máy yếu (class .lite do index.html đặt): bỏ bộ ảnh trang trí ở hero và phần nổi — không tải luôn
-const LITE = document.documentElement.classList.contains('lite');
-const num = (i) => String(i + 1).padStart(2, '0');
 
-const BAND = ['Chạy trên GPU riêng', 'Không cần cài đặt', 'Tự giám sát 24/7', 'Hỗ trợ tiếng Việt'];
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 12) return 'Chào buổi sáng';
+  if (h < 18) return 'Chào buổi chiều';
+  return 'Chào buổi tối';
+}
 
 export const catalogModule = {
   id: 'catalog',
-  name: 'Trang chủ Hub',
+  name: 'Home',
   route: '/',
   icon: '🏠',
-  category: 'Platform',
-  description: 'Trung tâm tổng hợp & điều phối các công cụ AI',
+  category: 'Workspace',
+  description: 'SONXIT AI Command Center — trung tâm điều phối AI, dự án và công cụ',
   status: 'active',
 
-  _cleanup: null,
+  _unsub: null,
+  _attachments: [],
 
   render(containerEl) {
     this.unmount(containerEl);
-    document.body.classList.add('route-home');
+    this._attachments = [];
 
-    const modules = moduleRegistry.getAllModules().filter((m) => m.id !== 'catalog' && !m.hidden);
-    const ids = modules.map((m) => m.id);
-    const band = [...BAND, ...BAND].map((t) => `<span>${esc(t)}</span>`).join('');
+    const draw = () => {
+      const user = authStore.user;
+      const st = globalStore.getState();
+      const nameSuffix = user ? `, ${esc(user.name || user.email.split('@')[0])}` : '';
+      const caps = workspaceStore.capabilities.length
+        ? workspaceStore.capabilities.slice(0, 4)
+        : [
+            { id: 'image', title: 'Chỉnh sửa & nâng cấp ảnh', subtitle: 'Image Workspace', route: '/Image', icon: 'image' },
+            { id: 'genreport', title: 'Tạo báo cáo tiến độ', subtitle: 'GenReport (.docx)', route: '/genreport', icon: 'genreport' },
+            { id: 'whisper', title: 'Bóc băng âm thanh', subtitle: 'Whisper Speech AI', route: '/Whisper', icon: 'whisper' },
+            { id: 'legal', title: 'Tra cứu pháp luật', subtitle: 'Legal RAG AI', route: '/legal', icon: 'legal' },
+          ];
 
-    containerEl.innerHTML = `
-    <div class="wfl">
-      <nav class="wfl-nav" id="wfl-nav">
-        <div class="wfl-container wfl-nav-in">
-          <div class="wfl-nav-links">
-            <a href="#wfl-tools" data-jump="wfl-tools">Công cụ</a>
-            <a href="#wfl-features" data-jump="wfl-features">Tính năng</a>
-            <a href="#wfl-devices" data-jump="wfl-devices">Thiết bị</a>
-            <a href="/login" id="wfl-login" data-route="/login">${authStore.user ? esc(authStore.user.name || authStore.user.email) : 'Đăng nhập'}</a>
-          </div>
-          <div class="wfl-nav-cta">
-            <button class="wfl-btn" type="button" data-jump="wfl-tools">${svgIcon('arrow', 18, 2)} Bắt đầu ngay</button>
-            <a class="gh-ava" href="https://github.com/buitienthanhdev" target="_blank" rel="noopener" title="GitHub · buitienthanhdev"><span class="gh-ring"></span><img src="https://github.com/buitienthanhdev.png?size=96" alt="buitienthanhdev" loading="lazy" decoding="async" width="40" height="40" /></a>
-          </div>
+      const recentConvs = workspaceStore.conversations.slice(0, 4);
+      const recentProjs = workspaceStore.projects.slice(0, 4);
+      const favTools = st.favorites
+        .map((id) => moduleRegistry.getModuleById(id))
+        .filter((m) => m && !m.hidden)
+        .slice(0, 6);
+
+      containerEl.innerHTML = `
+        <div class="sx-home">
+          <header class="sx-home-hero">
+            <span class="sx-home-eyebrow">WORKSPACE / HOME</span>
+            <h1 class="sx-home-title">${greeting()}${nameSuffix}.</h1>
+            <p class="sx-home-sub">Bạn muốn hoàn thành công việc gì hôm nay?</p>
+          </header>
+
+          <form class="sx-composer" id="homeComposer">
+            <textarea id="homePromptInput" placeholder="Hỏi ZEROXAI (của buitienthanhdev) bất cứ điều gì, hoặc mô tả tác vụ bạn cần thực hiện…" rows="2" aria-label="Nhập yêu cầu cho ZEROXAI"></textarea>
+            <div class="sx-composer-attachments" id="homeAttachList"></div>
+            <div class="sx-composer-bar">
+              <div class="sx-composer-tools">
+                <input type="file" id="homeFileInput" multiple hidden />
+                <button type="button" class="mac-icon-btn" id="homeAttachBtn" title="Đính kèm tệp hoặc ảnh" aria-label="Đính kèm tệp">
+                  ${svgIcon('paperclip', 16, 1.9)}
+                </button>
+                <select class="sx-composer-select" id="homeProjectSelect" aria-label="Ngữ cảnh dự án">
+                  <option value="">Không gắn dự án</option>
+                  ${workspaceStore.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === st.activeProjectId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+                </select>
+              </div>
+              <button type="submit" class="sx-send-btn" id="homeSendBtn" title="Gửi cho SONXIT AI (Enter)" aria-label="Gửi">
+                ${svgIcon('arrowUp', 16, 2.2)}
+              </button>
+            </div>
+          </form>
+
+          <section aria-label="Tác vụ gợi ý">
+            <div class="sx-cap-grid">
+              ${caps.map((c) => `
+                <button type="button" class="sx-cap-card" data-cap-route="${esc(c.route)}" data-cap-prompt="${esc(c.prompt || '')}">
+                  <span class="sx-cap-ic">${svgIcon(c.icon || c.id, 18, 1.85)}</span>
+                  <div>
+                    <b>${esc(c.title)}</b>
+                    <small>${esc(c.subtitle || '')}</small>
+                  </div>
+                </button>`).join('')}
+            </div>
+          </section>
+
+          <section class="sx-overview-grid" aria-label="Tổng quan không gian làm việc">
+            <div class="sx-card">
+              <div class="sx-section-head">
+                <h2>Hội thoại gần đây</h2>
+                <button type="button" class="sx-link-btn" data-go="/chat">Mở AI Assistant →</button>
+              </div>
+              ${recentConvs.length ? recentConvs.map((c) => `
+                <button type="button" class="sx-list-row" data-open-conv="${esc(c.id)}">
+                  <span style="display:inline-flex;align-items:center;gap:8px;min-width:0;">
+                    <span style="color:var(--text-muted);display:inline-flex;">${svgIcon('chat', 15, 1.8)}</span>
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(c.title)}</span>
+                  </span>
+                  <small>${(c.messages || []).length} tin</small>
+                </button>`).join('') : `
+                <div style="padding:12px 6px;font-size:13px;color:var(--text-muted);">
+                  Chưa có hội thoại nào. Nhập câu hỏi ở khung trên để bắt đầu.
+                </div>`}
+            </div>
+
+            <div class="sx-card">
+              <div class="sx-section-head">
+                <h2>Dự án đang mở</h2>
+                <button type="button" class="sx-link-btn" data-go="/projects">Quản lý dự án →</button>
+              </div>
+              ${recentProjs.length ? recentProjs.map((p) => `
+                <button type="button" class="sx-list-row" data-open-proj="${esc(p.id)}">
+                  <span style="display:inline-flex;align-items:center;gap:8px;min-width:0;">
+                    <span style="color:var(--accent-primary);display:inline-flex;">${svgIcon('projects', 15, 1.8)}</span>
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(p.name)}</span>
+                  </span>
+                  <small>${esc(p.status || 'active')}</small>
+                </button>`).join('') : `
+                <div style="padding:12px 6px;font-size:13px;color:var(--text-muted);">
+                  Chưa có dự án nào. <button type="button" class="sx-link-btn" data-go="/projects">Tạo dự án đầu tiên</button>
+                </div>`}
+            </div>
+          </section>
+
+          <section aria-label="Ứng dụng yêu thích">
+            <div class="sx-section-head">
+              <h2>Ứng dụng yêu thích</h2>
+              <button type="button" class="sx-link-btn" data-go="/apps">Xem tất cả công cụ →</button>
+            </div>
+            <div class="sx-apps-mini">
+              ${favTools.map((m) => `
+                <button type="button" class="sx-cap-card" data-go="${esc(m.route)}">
+                  <span class="sx-cap-ic">${moduleIcon(m, 18, 1.85)}</span>
+                  <div style="min-width:0;">
+                    <b style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(m.name)}</b>
+                    <small>${esc(m.category)}</small>
+                  </div>
+                </button>`).join('')}
+            </div>
+          </section>
         </div>
-      </nav>
+      `;
 
-      <header class="wfl-hero wfl-noise">
-        <div class="wfl-iso" aria-hidden="true">
-          ${(LITE ? [] : ['voxcpm', 'spacet', 'whisper', 'reviewingcv', 'genreport', 'image']).filter((id) => ids.includes(id)).map((id) => `<img src="${preview(id)}" alt="" loading="eager" />`).join('')}
-        </div>
-        <div class="wfl-container wfl-hero-c">
-          <h1>Bộ công cụ <span class="thin">AI Workspace</span> mạnh mẽ nhất đã sẵn sàng</h1>
-          <div class="wfl-hero-word" aria-hidden="true">PM Tools</div>
-        </div>
-      </header>
+      const form = containerEl.querySelector('#homeComposer');
+      const input = containerEl.querySelector('#homePromptInput');
+      const fileInput = containerEl.querySelector('#homeFileInput');
+      const attachList = containerEl.querySelector('#homeAttachList');
+      const projSelect = containerEl.querySelector('#homeProjectSelect');
 
-      <section class="wfl-demos" id="wfl-tools">
-        <div class="wfl-demos-box">
-          <h2 class="wfl-demos-title wfl-reveal">Bộ <b>${modules.length}</b> công cụ AI</h2>
-          <div class="wfl-grid">
-            ${modules.map((m, i) => `
-              <button class="wfl-card wfl-reveal" type="button" data-route="${esc(m.route)}" title="${esc(m.description)}">
-                <div class="wfl-card-img">
-                  <img src="${preview(m.id)}" alt="${esc(m.name)}" loading="lazy" onerror="this.parentNode.style.background='#161616'" />
-                  <span class="wfl-card-no">${num(i)}</span>
-                  ${authStore.can(m.id) ? '' : `<span class="wfl-lock">${svgIcon('lock', 12, 2)} ${authStore.user ? 'Chưa cấp quyền' : 'Đăng nhập'}</span>`}
-                  <span class="wfl-card-go">Mở</span>
-                </div>
-                <div class="wfl-card-cap"><h3>${esc(m.name)}</h3><small>${esc(m.category)}</small></div>
-              </button>`).join('')}
-          </div>
-        </div>
-      </section>
+      const paintAttachments = () => {
+        attachList.innerHTML = this._attachments.map((f, i) => `
+          <span class="sx-attach-chip">
+            ${svgIcon('file', 12, 2)} <span>${esc(f.name)}</span>
+            <button type="button" data-rm-att="${i}" aria-label="Xóa tệp">${svgIcon('x', 12, 2)}</button>
+          </span>`).join('');
+        attachList.querySelectorAll('[data-rm-att]').forEach((b) => {
+          b.onclick = () => {
+            this._attachments.splice(Number(b.dataset.rmAtt), 1);
+            paintAttachments();
+          };
+        });
+      };
 
-      <section class="wfl-pages" id="wfl-features">
-        <div class="wfl-container wfl-reveal">
-          <span class="wfl-eyebrow">Tính năng nổi bật</span>
-          <h2>Mọi công cụ chạy ngay trong trình duyệt, không cần cài đặt</h2>
-        </div>
-        <div class="wfl-collage" aria-hidden="true">
-          <div class="wfl-collage-in">
-            ${[...ids, 'mobile', ...ids].slice(0, 12).map((id) => `<img src="${preview(id)}" alt="" loading="lazy" />`).join('')}
-          </div>
-        </div>
-        <div class="wfl-container wfl-counters">
-          <div class="wfl-counter"><b>${modules.length}+</b><small>Công cụ AI</small></div>
-          <div class="wfl-counter"><b>24/7</b><small>Tự giám sát</small></div>
-        </div>
-      </section>
+      const addFiles = (fileList) => {
+        Array.from(fileList || []).forEach((f) => {
+          if (this._attachments.length < 6) this._attachments.push(f);
+        });
+        paintAttachments();
+      };
 
-      <section class="wfl-resp" id="wfl-devices">
-        <div class="wfl-container wfl-resp-in">
-          <div class="wfl-devices wfl-reveal" aria-hidden="true">
-            <div class="wfl-tablet"><img src="${preview(ids.includes('reviewingcv') ? 'reviewingcv' : ids[0])}" alt="" loading="lazy" /></div>
-            <div class="wfl-phone"><img src="${preview('mobile')}" alt="" loading="lazy" /></div>
-          </div>
-          <div class="wfl-resp-text wfl-reveal">
-            <span class="wfl-eyebrow">Trên mọi thiết bị</span>
-            <h2>Dùng mượt <span class="thin">trên mọi</span> thiết bị</h2>
-            <p>Giao diện tự nhận kích thước màn hình và co giãn nội dung, dùng tốt trên máy tính, máy tính bảng lẫn điện thoại.</p>
-            <button class="wfl-more" type="button" data-jump="wfl-tools">Khám phá ngay <span>${svgIcon('arrow', 16, 2)}</span></button>
-          </div>
-        </div>
-      </section>
+      containerEl.querySelector('#homeAttachBtn')?.addEventListener('click', () => fileInput?.click());
+      fileInput?.addEventListener('change', () => { addFiles(fileInput.files); fileInput.value = ''; });
+      projSelect?.addEventListener('change', () => globalStore.setActiveProject(projSelect.value || null));
 
-      <section class="wfl-band" aria-hidden="true">
-        <div class="wfl-band-track">${band}${band}</div>
-      </section>
-
-      <section class="wfl-cta wfl-noise">
-        ${(LITE ? [] : ['image', 'voxcpm', 'whisper', 'genreport', 'reviewingcv', 'legal']).filter((id) => ids.includes(id)).map((id, i) => `<img class="wfl-float f${i + 1}" src="${preview(id)}" alt="" loading="lazy" />`).join('')}
-        <div class="wfl-cta-in wfl-reveal">
-          <span class="wfl-tag">Sẵn sàng cho bạn!</span>
-          <h2 class="wfl-glass">Bắt đầu làm việc cùng<br>AI ngay hôm nay!</h2>
-          <p>Không cần tài khoản, không cần cài đặt<br>Chọn một công cụ và bắt đầu trong vài giây!</p>
-          <button class="wfl-btn pill" type="button" data-jump="wfl-tools">Chọn công cụ</button>
-        </div>
-      </section>
-
-      <button class="wfl-top" id="wfl-top" type="button" title="Lên đầu trang">${svgIcon('down', 18, 2).replace('<svg', '<svg style="transform:rotate(180deg)"')}</button>
-    </div>`;
-
-    const scroller = document.getElementById('mainWorkspaceViewport') || containerEl;
-    const nav = containerEl.querySelector('#wfl-nav');
-    const topBtn = containerEl.querySelector('#wfl-top');
-
-    containerEl.querySelectorAll('[data-route]').forEach((el) => {
-      el.addEventListener('click', () => router.navigate(el.getAttribute('data-route')));
-    });
-    containerEl.querySelectorAll('[data-jump]').forEach((el) => {
-      el.addEventListener('click', (e) => {
+      form?.addEventListener('dragover', (e) => { e.preventDefault(); form.classList.add('drag-over'); });
+      form?.addEventListener('dragleave', () => form.classList.remove('drag-over'));
+      form?.addEventListener('drop', (e) => {
         e.preventDefault();
-        containerEl.querySelector('#' + el.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        form.classList.remove('drag-over');
+        addFiles(e.dataTransfer?.files);
       });
-    });
-    topBtn.addEventListener('click', () => scroller.scrollTo({ top: 0, behavior: 'smooth' }));
 
-    const onScroll = () => {
-      const y = scroller.scrollTop;
-      nav.classList.toggle('is-solid', y > 40);
-      topBtn.classList.toggle('show', y > 600);
-    };
-    scroller.addEventListener('scroll', onScroll, { passive: true });
-    scroller.scrollTop = 0;
-    onScroll();
+      const submitPrompt = async () => {
+        const content = (input?.value || '').trim();
+        if (!content && !this._attachments.length) return;
+        const uploaded = [];
+        for (const f of this._attachments) {
+          if (workspaceStore.isServerBacked()) {
+            try {
+              const item = await workspaceStore.uploadFile(f, { project_id: projSelect?.value || null, source: 'Home Composer' });
+              uploaded.push({ id: item.id, name: item.name, url: item.url, kind: item.kind });
+            } catch {
+              uploaded.push({ name: f.name, kind: 'file' });
+            }
+          } else {
+            uploaded.push({ name: f.name, kind: 'file' });
+          }
+        }
+        workspaceStore.pendingPrompt = {
+          content,
+          attachments: uploaded,
+          project_id: projSelect?.value || null,
+        };
+        router.navigate('/chat');
+      };
 
-    const io = new IntersectionObserver((entries) => {
-      entries.forEach((en) => {
-        if (en.isIntersecting) {
-          en.target.classList.add('in');
-          io.unobserve(en.target);
+      form?.addEventListener('submit', (e) => { e.preventDefault(); submitPrompt(); });
+      input?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          submitPrompt();
         }
       });
-    }, { root: scroller, threshold: 0.12 });
-    containerEl.querySelectorAll('.wfl-reveal').forEach((el) => io.observe(el));
 
-    this._cleanup = () => {
-      scroller.removeEventListener('scroll', onScroll);
-      io.disconnect();
+      containerEl.querySelectorAll('[data-cap-route]').forEach((b) => {
+        b.addEventListener('click', () => router.navigate(b.dataset.capRoute));
+      });
+      containerEl.querySelectorAll('[data-go]').forEach((b) => {
+        b.addEventListener('click', () => router.navigate(b.dataset.go));
+      });
+      containerEl.querySelectorAll('[data-open-conv]').forEach((b) => {
+        b.addEventListener('click', () => {
+          sessionStorage.setItem('sonxit_open_conv', b.dataset.openConv);
+          router.navigate('/chat');
+        });
+      });
+      containerEl.querySelectorAll('[data-open-proj]').forEach((b) => {
+        b.addEventListener('click', () => {
+          globalStore.setActiveProject(b.dataset.openProj);
+          router.navigate('/projects');
+        });
+      });
     };
+
+    const u1 = eventBus.on('workspace:updated', draw);
+    const u2 = eventBus.on('favorites:changed', draw);
+    const u3 = eventBus.on('auth:changed', draw);
+    this._unsub = () => { u1?.(); u2?.(); u3?.(); };
+    draw();
   },
 
   unmount(containerEl) {
-    if (this._cleanup) this._cleanup();
-    this._cleanup = null;
-    document.body.classList.remove('route-home');
+    if (this._unsub) this._unsub();
+    this._unsub = null;
     if (containerEl) containerEl.innerHTML = '';
   },
 };

@@ -1,23 +1,12 @@
 /**
  * SpaceT — God's Eye View (quả địa cầu 3D thời gian thực) nhúng vào Hub tại /SpaceT.
- *
- * Ứng dụng đầy đủ chạy riêng ở https://spacet.sonxit.io.vn (cùng tên miền gốc với Hub nên
- * dùng chung cache trình duyệt); module này chỉ nhúng nó vào khung làm việc, tràn viền,
- * và tắt các hiệu ứng động của Hub khi đang ở trang này để nhường GPU cho quả cầu.
+ * Đồng bộ concept: Box 1 (pageHero mô tả module) → Box 2 (khung quả địa cầu 3D).
  */
 
-const SPACET_ORIGIN = 'https://spacet.sonxit.io.vn';
-const ROUTE_CLASS = 'route-spacet';
-const STYLE_ID = 'spacet-route-style';
-const SLOW_LOAD_MS = 30000;
+import { pageHero } from '../../components/pageHero.js';
 
-// Hub chrome only: the app inside the iframe is a separate document and is untouched.
-const ROUTE_CSS = `
-.${ROUTE_CLASS} .workspace-container { padding: 72px 0 0; overflow: hidden; display: flex; }
-.${ROUTE_CLASS} .workspace-content { max-width: none; width: 100%; margin: 0; gap: 0; flex: 1; min-height: 0; }
-.${ROUTE_CLASS} .app-topnav { backdrop-filter: none; -webkit-backdrop-filter: none; }
-.${ROUTE_CLASS} *, .${ROUTE_CLASS} *::before, .${ROUTE_CLASS} *::after { animation: none !important; }
-`;
+const SPACET_ORIGIN = 'https://spacet.sonxit.io.vn';
+const SLOW_LOAD_MS = 30000;
 
 export const spacetModule = {
   id: 'spacet',
@@ -33,16 +22,13 @@ export const spacetModule = {
   render(el) {
     this.unmount();
 
-    if (!document.getElementById(STYLE_ID)) {
-      const style = document.createElement('style');
-      style.id = STYLE_ID;
-      style.textContent = ROUTE_CSS;
-      document.head.appendChild(style);
-    }
-    document.body.classList.add(ROUTE_CLASS);
-
     el.innerHTML = `
-      <div style="position:relative;flex:1;min-height:0;background:#05070d;">
+      ${pageHero(this, {
+        title: 'Quả địa cầu 3D <span class="thin">thời gian thực</span> (SpaceT)',
+        sub: 'Theo dõi trực tiếp chuyến bay, vệ tinh quỹ đạo, địa chấn và dữ liệu thời tiết toàn cầu trên bản đồ 3D tương tác.',
+        meta: ['3D Globe', 'Live Flights & Satellites', "God's Eye View"],
+      })}
+      <div class="mp-panel" style="padding:0;overflow:hidden;position:relative;height:calc(100vh - 220px);min-height:540px;background:#05070d;">
         <iframe id="st-frame" src="${SPACET_ORIGIN}/" title="SpaceT — God's Eye View"
           allow="fullscreen; geolocation; clipboard-write" referrerpolicy="strict-origin-when-cross-origin"
           style="position:absolute;inset:0;width:100%;height:100%;border:0;"></iframe>
@@ -66,14 +52,14 @@ export const spacetModule = {
 
     this._cleanup = () => {
       clearTimeout(slowTimer);
-      document.body.classList.remove(ROUTE_CLASS);
     };
   },
 
-  unmount() {
+  unmount(el) {
     if (this._cleanup) {
       this._cleanup();
       this._cleanup = null;
     }
+    if (el) el.innerHTML = '';
   },
 };
