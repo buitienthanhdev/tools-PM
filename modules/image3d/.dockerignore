@@ -1,6 +1,6 @@
 **
 !Dockerfile
 !service.py
-!profiles.py
+!quality.py
 !view_preprocess.py
 !camera_rig.json

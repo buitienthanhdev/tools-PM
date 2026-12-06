@@ -1,10 +1,17 @@
 """Flask blueprint /api/image3d/* (core.auth._guard: đăng nhập + quyền "image3d").
 
-POST   /jobs  (multipart: images[]) → job nền gửi ảnh tới Pixal3D standalone service
-GET    /jobs                                   → job của tôi
-GET    /jobs/<id>                              → trạng thái + kết quả
-GET    /jobs/<id>/file/<model.glb|views/NAME.png|images/NN.ext>
-GET    /jobs/<id>/download                     → zip kết quả và ảnh gốc
+Vòng đời job (lưu tại <data>/image3d/jobs/<id>/job.json, sống qua F5 và khởi động lại máy chủ):
+  analyzing → analyzed → running → done | error | cancelled
+
+GET    /status                         trạng thái service, preset, tuỳ chọn hợp lệ
+GET    /jobs                           job của tôi (lịch sử)
+POST   /jobs                           multipart front,right,back,left (+title) → phân tích nền (kiểm tra, tách nền, chuẩn hoá)
+GET    /jobs/<id>                      trạng thái + phân tích + tiến độ + báo cáo
+POST   /jobs/<id>/start                JSON {preset, overrides, acceptWarnings} → dựng 3D (job nền, xếp hàng GPU)
+POST   /jobs/<id>/cancel               huỷ khi đang chờ GPU / đang dựng
+GET    /jobs/<id>/file/<path>          ảnh gốc, mặt nạ, ảnh chuẩn hoá, render so sánh, model.glb, report.json
+GET    /jobs/<id>/export/<fmt>         glb | obj (zip OBJ+MTL+PNG) | ply (màu đỉnh) | stl
+GET    /jobs/<id>/download             zip toàn bộ dự án
 DELETE /jobs/<id>
 """
 
@@ -21,19 +28,26 @@ import traceback
 import zipfile
 
 from flask import Blueprint, jsonify, request, send_file, send_from_directory
-from PIL import Image
 
 from core import auth, gpu
 
-from . import pixal3d, settings
-from .profiles import RENDER_PRESETS
+from . import analysis, pixal3d, settings
+from .profiles import FACE_TARGETS, MAX_CANDIDATES, RENDER_PRESETS, TEXTURE_SIZES, resolve
 
 bp = Blueprint("image3d", __name__, url_prefix="/api/image3d")
 SOURCE = "https://github.com/TencentARC/Pixal3D"
-VERSION = "Pixal3D Multi-View + TRELLIS.2 standalone"
+VERSION = "Pixal3D Multi-View + TRELLIS.2"
 JOB_ID = re.compile(r"^[a-f0-9]{12}$")
-EXTS = {".jpg": "jpg", ".jpeg": "jpg", ".png": "png", ".webp": "webp", ".bmp": "bmp"}
-STAGES = {"queue": 0, "prepare": 1, "generate": 2, "export": 3, "done": 4}
+VIEWS = analysis.VIEWS
+EXT = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}
+EXPORTS = {"obj": "model_obj.zip", "ply": "model.ply", "stl": "model.stl"}
+FILE_RE = re.compile(
+    r"^(model\.glb|observed\.bin|report\.json|analysis\.json|run\.log|"
+    r"(views|cutouts|masks|renders)/(front|right|back|left|top|bottom)\.png|"
+    r"originals/(front|right|back|left)\.(png|jpg|webp)|"
+    # job cũ (trước bản nâng cấp)
+    r"preview\.bin|scene\.ply|mesh\.ply|cameras\.json|depth/\d{2}\.jpg|images/\d{2}\.(jpg|png|webp|bmp))$")
+ACTIVE = ("analyzing", "running")
 _jobs = {}
 _lock = threading.Lock()
 _logger = logging.getLogger(__name__)
@@ -52,13 +66,19 @@ def _save(job):
     os.makedirs(d, exist_ok=True)
     tmp = os.path.join(d, "job.json.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(job, f, ensure_ascii=False)
+        json.dump({k: v for k, v in job.items() if not k.startswith("_")}, f, ensure_ascii=False)
     os.replace(tmp, os.path.join(d, "job.json"))
 
 
 def _update(job, **kw):
-    job.update(kw)
-    _save(job)
+    with _lock:
+        job.update(kw)
+        _save(job)
+
+
+def _log(job, line):
+    with open(os.path.join(_dir(job["id"]), "run.log"), "a", encoding="utf-8") as f:
+        f.write(time.strftime("%H:%M:%S ") + line.rstrip() + "\n")
 
 
 def _load_all():
@@ -73,56 +93,143 @@ def _load_all():
                 job = json.load(f)
         except (OSError, ValueError):
             continue
-        if job.get("status") == "running":
-            job.update(status="error", error="Máy chủ khởi động lại khi đang dựng — hãy chạy lại", msg="")
+        if job.get("status") in ACTIVE:
+            job.update(status="error", error="Máy chủ khởi động lại khi job đang chạy — hãy chạy lại", msg="")
+            _save(job)
         _jobs[jid] = job
 
 
 def _cleanup(cfg):
     limit = time.time() - cfg["retention_days"] * 86400
     for jid, job in list(_jobs.items()):
-        if job.get("created", 0) < limit and job.get("status") != "running":
+        if job.get("created", 0) < limit and job.get("status") not in ACTIVE:
             shutil.rmtree(_dir(jid), ignore_errors=True)
             _jobs.pop(jid, None)
 
 
-def _problems(cfg):
-    error = pixal3d.check_ready(cfg)
-    return [error] if error else []
+def _dir_size(path):
+    return sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs)
 
 
-def _run(job):
+# ───────────────────────────── Phân tích ─────────────────────────────
+
+def _analyze(job):
+    """Kiểm tra từng ảnh → tách nền (GPU, BiRefNet) → chuẩn hoá chung → kiểm tra chéo 4 góc."""
     cfg = settings.get()
-    logs = []
-
-    def progress(stage, msg):
-        _update(job, stage=stage, msg=msg)
-
-    def on_wait(position):
-        _update(job, stage=STAGES["queue"], msg=f"Đang chờ GPU ({position} lượt trước)")
-
-    _update(job, stage=STAGES["prepare"], msg="Đang chuẩn bị ảnh 4 góc", started=time.time())
+    d = _dir(job["id"])
+    issues, per_view = [], {}
     try:
-        with gpu.task(f"image3d:{job['id']}", "image3d", on_wait=on_wait):
-            result = pixal3d.reconstruct(
-                _dir(job["id"]),
-                cfg,
-                logs,
-                progress,
-                job.get("preset", "quality"),
-            )
-        with open(os.path.join(_dir(job["id"]), "result.json"), "w", encoding="utf-8") as f:
-            json.dump(result, f, ensure_ascii=False)
-        _update(job, status="done", stage=STAGES["done"], msg="", result=result, finished=time.time())
+        _update(job, stage="validate", msg="Đang kiểm tra ảnh")
+        originals = {}
+        for name in VIEWS:
+            path = os.path.join(d, "originals", job["originals"][name])
+            with open(path, "rb") as f:
+                data = f.read()
+            im, info, iss = analysis.inspect_original(name, data)
+            originals[name], per_view[name] = im, info
+            issues += iss
+        _log(job, f"validate ok: {json.dumps(per_view, ensure_ascii=False)[:2000]}")
+
+        _update(job, stage="segment", msg="Đang tách nền (BiRefNet)")
+        need = {n: im for n, im in originals.items() if not per_view[n]["hasAlpha"]}
+        cutouts = {n: im.convert("RGBA") for n, im in originals.items() if per_view[n]["hasAlpha"]}
+        if need:
+            with gpu.task(f"image3d-seg:{job['id']}", "image3d",
+                          on_wait=lambda pos: _update(job, msg=f"Chờ GPU để tách nền ({pos} lượt trước)"),
+                          should_abort=lambda: job.get("_cancel")):
+                seg = pixal3d.segment(cfg, need)
+            for n, (rgba, matted) in seg.items():
+                cutouts[n] = rgba
+                per_view[n]["segmentation"] = "BiRefNet" if matted else "alpha có sẵn"
+        for n in cutouts:
+            per_view[n].setdefault("segmentation", "alpha có sẵn")
+        os.makedirs(os.path.join(d, "cutouts"), exist_ok=True)
+        os.makedirs(os.path.join(d, "masks"), exist_ok=True)
+        for n, rgba in cutouts.items():
+            rgba.save(os.path.join(d, "cutouts", f"{n}.png"))
+            rgba.getchannel("A").save(os.path.join(d, "masks", f"{n}.png"))
+            info, iss = analysis.inspect_cutout(n, rgba)
+            per_view[n]["mask"] = info
+            issues += iss
+
+        _update(job, stage="normalize", msg="Đang chuẩn hoá tỉ lệ & căn tâm")
+        usable = {n: c for n, c in cutouts.items() if not per_view[n]["mask"].get("empty")}
+        metrics, norm_meta = {}, None
+        if len(usable) == 4:
+            normalized, norm_meta = analysis.normalize_views(usable)
+            os.makedirs(os.path.join(d, "views"), exist_ok=True)
+            for n, im in normalized.items():
+                im.save(os.path.join(d, "views", f"{n}.png"))
+            _update(job, stage="crossview", msg="Đang kiểm tra nhất quán giữa 4 góc")
+            metrics, iss = analysis.cross_view_checks(normalized, per_view, norm_meta)
+            issues += iss
+        result = {"views": per_view, "issues": issues, "crossView": metrics, "normalization": norm_meta,
+                  "thresholds": analysis.THRESHOLDS,
+                  "blocking": any(i["level"] == "error" for i in issues) or len(usable) < 4}
+        with open(os.path.join(d, "analysis.json"), "w", encoding="utf-8") as f:
+            json.dump(result, f, ensure_ascii=False, indent=1)
+        _log(job, f"analysis: {len(issues)} issue(s), blocking={result['blocking']}")
+        _update(job, status="analyzed", stage="analyzed", msg="", analysis=result)
+    except gpu.Aborted:
+        _update(job, status="cancelled", msg="", error=None)
+    except Exception as exc:
+        _logger.exception("Image 3D analysis %s failed", job["id"])
+        _log(job, traceback.format_exc())
+        _update(job, status="error", msg="", error=f"Phân tích ảnh lỗi: {exc}"[:1000])
+
+
+# ───────────────────────────── Dựng 3D ─────────────────────────────
+
+def _run(job, run_cfg):
+    cfg = settings.get()
+    d = _dir(job["id"])
+    token = secrets.token_hex(8)
+    started = time.time()
+    _update(job, status="running", stage="queue", msg="Đang chờ GPU", started=started, finished=None,
+            error=None, config=run_cfg, progress=None)
+    _log(job, f"start reconstruction: {json.dumps(run_cfg)}")
+
+    def on_progress(p):
+        _update(job, stage=p.get("stage"), progress={k: p.get(k) for k in (
+            "stage", "stepsDone", "stepsTotal", "stageStep", "stageTotal", "candidate", "candidates")}, msg="")
+
+    try:
+        with gpu.task(f"image3d:{job['id']}", "image3d",
+                      on_wait=lambda pos: _update(job, msg=f"Đang chờ GPU ({pos} lượt trước)"),
+                      should_abort=lambda: job.get("_cancel")):
+            _update(job, stage="upload", msg="Đang gửi 4 ảnh tới Pixal3D")
+            paths = {n: os.path.join(d, "views", f"{n}.png") for n in VIEWS}
+            z = pixal3d.generate(cfg, paths, run_cfg, token, on_progress, lambda: job.get("_cancel"))
+        _update(job, stage="save", msg="Đang lưu kết quả")
+        for old in ("renders", "exports"):
+            shutil.rmtree(os.path.join(d, old), ignore_errors=True)
+        for name in z.namelist():
+            if name in ("model.glb", "report.json", "observed.bin") or re.match(r"^renders/[a-z]+\.png$", name):
+                target = os.path.join(d, *name.split("/"))
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with open(target, "wb") as f:
+                    f.write(z.read(name))
+        report = json.loads(z.read("report.json"))
+        report["hubTotalSec"] = round(time.time() - started, 1)
+        report["storageBytes"] = _dir_size(d)
+        with open(os.path.join(d, "report.json"), "w", encoding="utf-8") as f:
+            json.dump(report, f, ensure_ascii=False, indent=1)
+        _log(job, f"done in {report['hubTotalSec']} s; warnings={report.get('warnings')}")
+        _update(job, status="done", stage="done", msg="", finished=time.time(), report=report,
+                result={"model": "model.glb", "engine": VERSION, "preset": run_cfg["preset"],
+                        "modelBytes": os.path.getsize(os.path.join(d, "model.glb"))})
+    except (gpu.Aborted, pixal3d.Cancelled):
+        _log(job, "cancelled")
+        _update(job, status="cancelled", stage="cancelled", msg="", finished=time.time())
     except Exception as exc:
         _logger.exception("Image 3D job %s failed", job["id"])
-        logs.append(f"{type(exc).__name__}: {exc}\n")
-        logs.append(traceback.format_exc())
+        _log(job, traceback.format_exc())
         _update(job, status="error", msg="", finished=time.time(), error=str(exc)[:1000])
     finally:
-        with open(os.path.join(_dir(job["id"]), "run.log"), "w", encoding="utf-8") as f:
-            f.writelines(logs[-2000:])
+        job.pop("_cancel", None)
 
+
+# ───────────────────────────── HTTP ─────────────────────────────
 
 def _get(jid):
     if not JOB_ID.match(jid or "") or jid not in _jobs:
@@ -133,19 +240,31 @@ def _get(jid):
     return job, None
 
 
+PUBLIC = ("id", "title", "status", "stage", "msg", "error", "created", "started", "finished", "originals",
+          "analysis", "config", "progress", "report", "result", "images", "files", "preset", "version")
+
+
 def _public(job):
-    return {k: job.get(k) for k in ("id", "title", "status", "stage", "msg", "error", "created", "images", "files", "preset", "result")}
+    out = {k: job.get(k) for k in PUBLIC if k in job}
+    out["now"] = time.time()
+    out["cancelRequested"] = bool(job.get("_cancel"))
+    return out
 
 
 def status():
     cfg = settings.get()
-    probs = _problems(cfg)
-    return {"ready": not probs, "error": "; ".join(probs) or None, "source": SOURCE,
-            "version": VERSION, "workflow": "Pixal3D native multi-view inference",
-            "presets": {name: preset["label"] for name, preset in RENDER_PRESETS.items()},
-            "minImages": 1, "maxImages": 1, "maxImageMb": cfg["max_image_mb"],
-            "retentionDays": cfg["retention_days"],
-            "busy": sum(1 for j in _jobs.values() if j.get("status") == "running")}
+    st = pixal3d.health(cfg)
+    problem = pixal3d.check_ready(cfg)
+    return {"ready": not problem, "error": problem, "source": SOURCE, "version": VERSION,
+            "service": {k: st.get(k) for k in ("busy", "versions", "engine")},
+            "method": "Pixal3D: tái dựng sinh (generative) có điều kiện đa góc — 4 ảnh vào cùng một lượt lấy mẫu theo camera rig cố định",
+            "presets": {k: {kk: v[kk] for kk in ("label", "pipeline", "steps", "texture_size", "decimation_target", "remesh", "candidates")}
+                        for k, v in RENDER_PRESETS.items()},
+            "options": {"textureSizes": TEXTURE_SIZES, "faceTargets": FACE_TARGETS, "maxCandidates": MAX_CANDIDATES,
+                        "geometry": ["1024_cascade", "1536_cascade"]},
+            "exports": {"glb": True, "obj": True, "ply": True, "stl": True, "fbx": False},
+            "views": analysis.VIEW_LABELS, "maxImageMb": cfg["max_image_mb"], "retentionDays": cfg["retention_days"],
+            "busy": sum(1 for j in _jobs.values() if j.get("status") in ACTIVE)}
 
 
 @bp.route("/status")
@@ -157,7 +276,19 @@ def status_route():
 def list_jobs():
     me = auth.current_user()["email"]
     mine = sorted((j for j in _jobs.values() if j.get("owner") == me), key=lambda j: -j.get("created", 0))
-    return jsonify([{k: j.get(k) for k in ("id", "title", "status", "created", "images")} for j in mine[:30]])
+    keys = ("id", "title", "status", "created", "images", "preset", "version")
+    out = []
+    for j in mine[:50]:
+        item = {k: j.get(k) for k in keys}
+        item["preset"] = (j.get("config") or {}).get("preset") or j.get("preset")
+        rep = j.get("report") or {}
+        ious = [v.get("silhouetteIoU") for v in (rep.get("viewMetrics") or {}).values() if v.get("silhouetteIoU") is not None]
+        item["meanIoU"] = round(sum(ious) / len(ious), 3) if ious else None
+        item["hasModel"] = os.path.isfile(os.path.join(_dir(j["id"]), "model.glb"))
+        thumbs = ["renders/front.png", "views/front.png"] + [f"originals/{(j.get('originals') or {}).get('front', '')}"]
+        item["thumb"] = next((t for t in thumbs if FILE_RE.match(t) and os.path.isfile(os.path.join(_dir(j["id"]), t))), None)
+        out.append(item)
+    return jsonify(out)
 
 
 @bp.route("/jobs", methods=["POST"])
@@ -166,48 +297,42 @@ def create_job():
     st = status()
     if not st["ready"]:
         return jsonify({"error": st["error"]}), 503
-    files = [f for f in request.files.getlist("images") if f and f.filename]
-    if len(files) != 1:
-        return jsonify({"error": "Workflow Pixal3D cần đúng 1 ảnh bảng gồm 4 góc nhìn"}), 400
-    preset = request.form.get("preset", "quality")
-    if preset not in RENDER_PRESETS:
-        return jsonify({"error": "Chế độ dựng phải là fast hoặc quality"}), 400
+    missing = [analysis.VIEW_LABELS[n] for n in VIEWS if not (request.files.get(n) and request.files[n].filename)]
+    if missing:
+        return jsonify({"error": "Thiếu ảnh: " + ", ".join(missing) + ". Cần đủ 4 góc Trước, Phải, Sau, Trái."}), 400
     owner = auth.current_user()["email"]
     with _lock:
         _cleanup(cfg)
-        if sum(1 for j in _jobs.values() if j.get("owner") == owner and j.get("status") == "running") >= cfg["max_jobs_per_user"]:
-            return jsonify({"error": "Bạn đang có một bản dựng đang chạy, đợi xong rồi làm tiếp"}), 429
+        if sum(1 for j in _jobs.values() if j.get("owner") == owner and j.get("status") in ACTIVE) >= cfg["max_jobs_per_user"]:
+            return jsonify({"error": "Bạn đang có một job đang chạy, đợi xong hoặc huỷ rồi làm tiếp"}), 429
         jid = secrets.token_hex(6)
     d = _dir(jid)
-    os.makedirs(os.path.join(d, "images"), exist_ok=True)
-    names = []
+    os.makedirs(os.path.join(d, "originals"), exist_ok=True)
+    names = {}
+    limit = cfg["max_image_mb"] * 2**20
     try:
-        for i, f in enumerate(files):
-            ext = EXTS.get(os.path.splitext(f.filename)[1].lower())
-            if not ext:
-                raise ValueError(f"{f.filename}: chỉ nhận JPG, PNG, WEBP, BMP")
-            data = f.read(cfg["max_image_mb"] * 2**20 + 1)
-            if len(data) > cfg["max_image_mb"] * 2**20:
-                raise ValueError(f"{f.filename}: lớn hơn {cfg['max_image_mb']} MB")
+        for n in VIEWS:
+            f = request.files[n]
+            data = f.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError(f"{analysis.VIEW_LABELS[n]}: lớn hơn {cfg['max_image_mb']} MB")
             try:
-                with Image.open(io.BytesIO(data)) as im:
-                    im.verify()
-            except Exception:
-                raise ValueError(f"{f.filename}: không đọc được ảnh") from None
-            names.append(f"{i + 1:02d}.{ext}")
-            with open(os.path.join(d, "images", names[-1]), "wb") as out:
+                _, fmt = analysis.read_image(data)
+            except ValueError as e:
+                raise ValueError(f"{analysis.VIEW_LABELS[n]} ({f.filename}): {e}") from None
+            names[n] = f"{n}.{EXT[fmt]}"
+            with open(os.path.join(d, "originals", names[n]), "wb") as out:
                 out.write(data)
     except ValueError as e:
         shutil.rmtree(d, ignore_errors=True)
         return jsonify({"error": str(e)}), 400
-    title = (request.form.get("title") or "").strip()[:120] or os.path.splitext(files[0].filename)[0][:80] + (
-        f" (+{len(files) - 1} ảnh)" if len(files) > 1 else "")
+    title = (request.form.get("title") or "").strip()[:120] or os.path.splitext(request.files["front"].filename)[0][:80]
     with _lock:
-        job = _jobs[jid] = {"id": jid, "owner": owner, "title": title, "created": time.time(), "images": len(files), "files": names, "preset": preset,
-                            "status": "running", "stage": STAGES["queue"],
-                            "msg": "Đang chờ GPU" if st["busy"] else "Đang khởi động"}
+        job = _jobs[jid] = {"id": jid, "owner": owner, "title": title, "created": time.time(), "images": 4,
+                            "originals": names, "version": 2, "status": "analyzing", "stage": "validate",
+                            "msg": "Đang phân tích ảnh"}
         _save(job)
-    threading.Thread(target=_run, args=(job,), daemon=True).start()
+    threading.Thread(target=_analyze, args=(job,), daemon=True).start()
     return jsonify({"job": jid})
 
 
@@ -217,13 +342,56 @@ def get_job(jid):
     return err or jsonify(_public(job))
 
 
+@bp.route("/jobs/<jid>/start", methods=["POST"])
+def start_job(jid):
+    job, err = _get(jid)
+    if err:
+        return err
+    if job.get("version") != 2:
+        return jsonify({"error": "Job tạo bằng phiên bản cũ — hãy tải lại 4 ảnh"}), 409
+    if job.get("status") not in ("analyzed", "done", "error", "cancelled") or not job.get("analysis"):
+        return jsonify({"error": "Job chưa phân tích xong hoặc đang chạy"}), 409
+    an = job["analysis"]
+    if an.get("blocking"):
+        return jsonify({"error": "Ảnh có lỗi chặn (xem phần Phân tích) — hãy thay ảnh rồi phân tích lại"}), 400
+    body = request.get_json(silent=True) or {}
+    warns = [i for i in an.get("issues", []) if i["level"] == "warn"]
+    if warns and not body.get("acceptWarnings"):
+        return jsonify({"error": "Có cảnh báo về ảnh — xác nhận để tiếp tục", "needConfirm": True}), 409
+    try:
+        run_cfg = resolve(body.get("preset", "high"), body.get("overrides") or {})
+    except (ValueError, TypeError) as e:
+        return jsonify({"error": str(e)}), 400
+    cfg = settings.get()
+    owner = job["owner"]
+    with _lock:
+        if sum(1 for j in _jobs.values() if j.get("owner") == owner and j.get("status") in ACTIVE) >= cfg["max_jobs_per_user"]:
+            return jsonify({"error": "Bạn đang có một job đang chạy"}), 429
+        job["status"] = "running"
+        job.pop("_cancel", None)
+    threading.Thread(target=_run, args=(job, run_cfg), daemon=True).start()
+    return jsonify({"ok": True})
+
+
+@bp.route("/jobs/<jid>/cancel", methods=["POST"])
+def cancel_job(jid):
+    job, err = _get(jid)
+    if err:
+        return err
+    if job.get("status") not in ACTIVE:
+        return jsonify({"error": "Job không chạy"}), 409
+    job["_cancel"] = True
+    _log(job, "cancel requested")
+    return jsonify({"ok": True})
+
+
 @bp.route("/jobs/<jid>", methods=["DELETE"])
 def delete_job(jid):
     job, err = _get(jid)
     if err:
         return err
-    if job.get("status") == "running":
-        return jsonify({"error": "Bản dựng đang chạy"}), 409
+    if job.get("status") in ACTIVE:
+        return jsonify({"error": "Job đang chạy — huỷ trước"}), 409
     shutil.rmtree(_dir(jid), ignore_errors=True)
     _jobs.pop(jid, None)
     return jsonify({"ok": True})
@@ -234,10 +402,7 @@ def job_file(jid, name):
     job, err = _get(jid)
     if err:
         return err
-    if not re.match(
-        r"^(model\.glb|views/(front|right|back|left)\.png|preview\.bin|scene\.ply|mesh\.ply|cameras\.json|depth/\d{2}\.jpg|images/\d{2}\.(jpg|png|webp|bmp))$",
-        name,
-    ):
+    if not FILE_RE.match(name) or not os.path.isfile(os.path.join(_dir(jid), name)):
         return jsonify({"error": "Không có file này"}), 404
     attachment = name in {"model.glb", "scene.ply", "mesh.ply"}
     resp = send_from_directory(_dir(jid), name, max_age=0, as_attachment=attachment,
@@ -246,25 +411,56 @@ def job_file(jid, name):
     return resp
 
 
+_convert_lock = threading.Lock()
+
+
+@bp.route("/jobs/<jid>/export/<fmt>")
+def export(jid, fmt):
+    job, err = _get(jid)
+    if err:
+        return err
+    d = _dir(jid)
+    glb = os.path.join(d, "model.glb")
+    if not os.path.isfile(glb):
+        return jsonify({"error": "Chưa có mô hình"}), 409
+    stem = re.sub(r"[^\w\-]+", "_", job.get("title") or jid)[:60] or jid
+    if fmt == "glb":
+        return send_file(glb, as_attachment=True, download_name=f"{stem}.glb")
+    if fmt == "fbx":
+        return jsonify({"error": "FBX chưa hỗ trợ: máy chủ không có bộ chuyển đổi FBX (Blender/Autodesk FBX SDK). Dùng GLB hoặc OBJ."}), 501
+    if fmt not in EXPORTS:
+        return jsonify({"error": "Định dạng không hỗ trợ"}), 400
+    target = os.path.join(d, "exports", EXPORTS[fmt])
+    with _convert_lock:
+        if not os.path.isfile(target):
+            try:
+                content, _ = pixal3d.convert(settings.get(), glb, fmt)
+            except (pixal3d.Pixal3DError, pixal3d.Cancelled) as e:
+                return jsonify({"error": f"Xuất {fmt.upper()} lỗi: {e}"}), 502
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target + ".tmp", "wb") as f:
+                f.write(content)
+            os.replace(target + ".tmp", target)
+            _log(job, f"export {fmt}: {len(content)} bytes")
+    ext = os.path.splitext(EXPORTS[fmt])[1]
+    name = f"{stem}_obj.zip" if fmt == "obj" else f"{stem}{ext}"
+    return send_file(target, as_attachment=True, download_name=name)
+
+
 README = """Image 3D — PM Tools ({date})
 
-model.glb     Mô hình 3D có texture, mở bằng Blender hoặc trình xem GLB/glTF.
-views/        Bốn ảnh góc nhìn đầu vào đã tách từ ảnh bảng.
-images/       Ảnh bảng 4 góc đã tải lên.
+model.glb        Mô hình 3D có texture PBR (glTF 2.0, texture WebP). Mở bằng Blender, three.js, Windows 3D Viewer.
+exports/         OBJ+MTL+PNG / PLY (màu đỉnh) / STL nếu đã xuất.
+originals/       4 ảnh gốc Trước/Phải/Sau/Trái.
+cutouts/, masks/ Ảnh đã tách nền và mặt nạ.
+views/           4 ảnh đã chuẩn hoá (cùng tỉ lệ, căn tâm) — đúng đầu vào của mô hình.
+renders/         Mô hình render lại từ 4 góc + trên/dưới để so với ảnh gốc.
+analysis.json    Kết quả kiểm tra ảnh và nhất quán giữa các góc.
+report.json      Cấu hình, thời gian, VRAM, chỉ số silhouette/màu, thống kê lưới.
+run.log          Nhật ký xử lý.
 
-Dựng bằng Pixal3D Multi-View + TRELLIS.2 độc lập: {workflow}.
-Thứ tự ảnh đầu vào từ trái sang phải: Front, Left, Back, Right.
-"""
-
-LEGACY_README = """Image 3D — PM Tools ({date})
-
-scene.ply     Đám mây điểm màu dày ({points} điểm).
-mesh.ply      Lưới Poisson nếu COLMAP tạo được.
-cameras.json  Vị trí/góc chụp COLMAP đã ước lượng cho {registered} ảnh.
-images/       Ảnh gốc đã tải lên.
-
-Mở PLY bằng MeshLab, CloudCompare hoặc Blender (File > Import > PLY).
-Dựng bằng COLMAP {version}; chất lượng: {quality}.
+Phương pháp: {method}
+Engine: {version}. Vùng không thấy trong 4 ảnh (đỉnh, đáy, khe khuất) là do mô hình suy ra.
 """
 
 
@@ -273,35 +469,16 @@ def download(jid):
     job, err = _get(jid)
     if err:
         return err
-    if job.get("status") != "done":
-        return jsonify({"error": "Bản dựng chưa xong"}), 409
-    d, r = _dir(jid), job.get("result") or {}
+    d = _dir(jid)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for fn in ("model.glb", "scene.ply", "mesh.ply", "cameras.json"):
-            path = os.path.join(d, fn)
-            if os.path.isfile(path):
-                z.write(path, fn)
-        for sub in ("depth", "images", "views"):
-            folder = os.path.join(d, sub)
-            if os.path.isdir(folder):
-                for fn in sorted(os.listdir(folder)):
-                    z.write(os.path.join(folder, fn), f"{sub}/{fn}")
-        if r.get("model"):
-            readme = README.format(
-                date=time.strftime("%Y-%m-%d"),
-                version=VERSION,
-                workflow=r.get("workflow", "3d_pixal3d_multi_views"),
-            )
-        else:
-            readme = LEGACY_README.format(
-                date=time.strftime("%Y-%m-%d"),
-                points=r.get("points"),
-                registered=r.get("registered"),
-                version=r.get("colmapVersion", "legacy"),
-                quality=r.get("quality"),
-            )
-        z.writestr("DOC-TRUOC.txt", readme)
+        for root, _, files in os.walk(d):
+            for fn in sorted(files):
+                if fn.endswith(".tmp"):
+                    continue
+                full = os.path.join(root, fn)
+                z.write(full, os.path.relpath(full, d).replace(os.sep, "/"))
+        z.writestr("DOC-TRUOC.txt", README.format(date=time.strftime("%Y-%m-%d"), version=VERSION, method=status()["method"]))
     buf.seek(0)
     return send_file(buf, mimetype="application/zip", as_attachment=True, download_name=f"image3d-{jid}.zip")
 

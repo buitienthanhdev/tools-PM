@@ -72,9 +72,11 @@ RUN python3 -m pip install fastapi uvicorn python-multipart einops \
 
 WORKDIR /opt/Pixal3D
 COPY service.py /opt/Pixal3D/image3d_service.py
-COPY profiles.py /opt/Pixal3D/image3d_profiles.py
 COPY view_preprocess.py /opt/Pixal3D/image3d_view_preprocess.py
+COPY quality.py /opt/Pixal3D/image3d_quality.py
 COPY camera_rig.json /opt/Pixal3D/camera_rig.json
+
+ENV PIXAL3D_REVISION=${PIXAL3D_REVISION} TRELLIS2_REVISION=${TRELLIS2_REVISION}
 
 USER image3d
 EXPOSE 8189
