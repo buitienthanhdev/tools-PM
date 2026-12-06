@@ -124,10 +124,6 @@ const webdesignerModule = lazyModule(
   { id: 'webdesigner', name: 'Web Designer', route: '/web-designer', icon: '🎨', category: 'Design AI', status: 'active',
     description: 'Đưa link một trang web, AI quan sát và dựng lại thành HTML có thể sửa: ảnh chụp, font, màu, tài sản thật, so sánh song song; xuất gói Next.js cho Claude Code.' },
   () => import('../modules/webdesigner/webdesignerModule.js').then((m) => m.webdesignerModule));
-const image3dModule = lazyModule(
-  { id: 'image3d', name: 'Image 3D', route: '/image-3D', icon: '🧊', category: 'Design AI', status: 'active',
-    description: 'Tải một bảng ảnh gồm bốn góc của cùng một nhân vật; Pixal3D Multi-View dựng mô hình 3D GLB có texture.' },
-  () => import('../modules/image3d/image3dModule.js').then((m) => m.image3dModule));
 const adminModule = lazyModule(
   { id: 'admin', name: 'Quản trị', route: '/admin', icon: '🛡️', category: 'Platform', status: 'active', hidden: true,
     description: 'Dashboard theo dõi, quản lý tài khoản và quyền truy cập' },
@@ -220,8 +216,6 @@ async function boot() {
   if (authStore.features.trading) moduleRegistry.register(tradingModule);
   if (authStore.features.worldview) moduleRegistry.register(worldviewModule);
   if (authStore.features.webdesigner) moduleRegistry.register(webdesignerModule);
-  // Image 3D chỉ xuất hiện khi máy chủ đã bật module (features.image3d)
-  if (authStore.features.image3d) moduleRegistry.register(image3dModule);
 
   // Non-blocking background workspace load so shell + Home paint immediately (0 delay)
   workspaceStore.loadAll().catch(() => {});

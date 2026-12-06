@@ -8,7 +8,7 @@ import { svgIcon } from './icons.js';
 
 const APP_ORDER = [
   'whisper', 'voxcpm', 'image', 'genreport', 'legal', 'spacet',
-  'reviewingcv', 'accounting', 'video', 'trading', 'worldview', 'webdesigner', 'image3d',
+  'reviewingcv', 'accounting', 'video', 'trading', 'worldview', 'webdesigner',
 ];
 
 /** Số thứ tự 01..13 đúng thứ tự Applications trên thanh bên. */

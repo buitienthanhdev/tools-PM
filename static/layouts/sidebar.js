@@ -29,7 +29,6 @@ const APP_ORDER = [
   'trading',
   'worldview',
   'webdesigner',
-  'image3d',
 ];
 
 export function renderSidebar(containerEl) {
