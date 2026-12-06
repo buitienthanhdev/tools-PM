@@ -1,4 +1,4 @@
-import{a as t}from"./c-UYIBINFJ.js";var p=["whisper","voxcpm","image","genreport","legal","spacet","reviewingcv","accounting","video","trading","worldview","webdesigner"];function d(e){let n=p.indexOf(e.id);if(n>=0)return String(n+1).padStart(2,"0");let i=t.getAllModules().filter(a=>!["catalog","chat","projects","files","apps","system"].includes(a.id)&&!a.hidden);return String(Math.max(1,i.findIndex(a=>a.id===e.id)+1)).padStart(2,"0")}function m(e,{title:n,sub:i="",word:a="",meta:s=[]}){return`
+import{a as t}from"./c-UYIBINFJ.js";var p=["whisper","voxcpm","image","genreport","legal","spacet","reviewingcv","accounting","video","trading","worldview","webdesigner","image3d"];function d(e){let n=p.indexOf(e.id);if(n>=0)return String(n+1).padStart(2,"0");let i=t.getAllModules().filter(a=>!["catalog","chat","projects","files","apps","system"].includes(a.id)&&!a.hidden);return String(Math.max(1,i.findIndex(a=>a.id===e.id)+1)).padStart(2,"0")}function m(e,{title:n,sub:i="",word:a="",meta:s=[]}){return`
     <section class="mp-hero">
       <div class="mp-hero-in">
         <nav class="mp-crumb">
