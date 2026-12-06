@@ -232,6 +232,9 @@ const CSS = `
 .i3-card{background:var(--bg-card);border:1px solid var(--border-color);border-radius:12px;padding:14px;min-width:0}
 .i3-card h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);margin:0 0 10px;font-weight:650;display:flex;gap:8px;align-items:center}
 .i3-card h3 .n{color:var(--text-dim)}
+.i3-sheetdrop{border:1.5px dashed var(--border-accent);border-radius:10px;padding:12px;margin-bottom:10px;text-align:center;font-size:13px;cursor:pointer;background:var(--bg-active);line-height:1.5}
+.i3-sheetdrop span{font-size:11.5px;color:var(--text-muted)}
+.i3-sheetdrop.on,.i3-sheetdrop:hover{border-style:solid}
 .i3-slots{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .i3-slot{position:relative;border:1.5px dashed var(--border-color);border-radius:10px;aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;overflow:hidden;background:repeating-conic-gradient(var(--bg-active) 0 25%,transparent 0 50%) 0 0/14px 14px;transition:border-color .15s}
 .i3-slot:hover,.i3-slot.on{border-color:var(--border-accent)}
@@ -350,14 +353,15 @@ export const image3dModule = {
       <div class="i3-ws">
         <div class="i3-col">
           <section class="i3-card"><h3><span class="n">01</span> Ảnh tham chiếu</h3>
+            <div class="i3-sheetdrop" id="i3-sheetdrop" tabindex="0"><b>Nạp 1 ảnh ghép 4 góc</b> — tự cắt ra 4 tấm vào 4 ô bên dưới<br>
+              <span>Bấm hoặc kéo thả · ảnh 4 cột (hoặc lưới 2×2) · thứ tự theo ô chọn bên dưới</span></div>
             <div class="i3-slots" id="i3-slots"></div>
             <div class="i3-hint">PNG / JPG / WEBP, tối đa <span id="i3-mb">25</span> MB. Nền trong suốt được giữ nguyên; nền thường sẽ được tách tự động.
               Cùng một vật, cùng tư thế, thấy trọn vật trong cả 4 ảnh.</div>
             <div class="i3-row mt">
-              <button class="btn btn-secondary btn-sm" id="i3-sheet-btn" title="Tách một ảnh ghép 4 cột vào 4 ô">Tách từ ảnh ghép 4 góc…</button>
               <select id="i3-sheet-order" class="btn btn-secondary btn-sm" title="Thứ tự cột từ trái sang phải">
-                <option value="front,left,back,right">Cột: Trước·Trái·Sau·Phải</option>
-                <option value="front,right,back,left">Cột: Trước·Phải·Sau·Trái</option>
+                <option value="front,left,back,right">Ảnh ghép: Trước·Trái·Sau·Phải</option>
+                <option value="front,right,back,left">Ảnh ghép: Trước·Phải·Sau·Trái</option>
               </select>
               <input type="file" id="i3-sheet" accept="image/png,image/jpeg,image/webp" hidden>
               <button class="btn btn-secondary btn-sm" id="i3-swap" title="Đổi ảnh Trái ↔ Phải">⇄ Đổi Trái/Phải</button>
@@ -443,9 +447,14 @@ export const image3dModule = {
     };
     for (const v of VIEWS) {
       const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp'; inp.hidden = true;
-      inp.onchange = () => { if (inp.files[0]) setSlot(v, inp.files[0]); inp.value = ''; };
+      inp.onchange = () => { if (inp.files[0]) maybeSheet(v, inp.files[0]); inp.value = ''; };
       el.appendChild(inp); pickers[v] = inp;
     }
+    // Ảnh rất ngang (≥ 2.2:1) thả vào một ô → coi là ảnh ghép 4 góc và tự cắt
+    const maybeSheet = async (v, f) => {
+      try { const b = await createImageBitmap(f); if (b.width / b.height >= 2.2) { splitSheet(f); return; } } catch { /* để setSlot báo lỗi */ }
+      setSlot(v, f);
+    };
     const slotsEl = $('i3-slots');
     slotsEl.onclick = (e) => {
       const slot = e.target.closest('[data-slot]'); if (!slot) return;
@@ -459,24 +468,57 @@ export const image3dModule = {
     slotsEl.ondrop = (e) => {
       const slot = e.target.closest('[data-slot]'); if (!slot) return; e.preventDefault(); slot.classList.remove('on');
       const files = [...e.dataTransfer.files];
-      if (files.length === 4) { VIEWS.forEach((v, i) => setSlot(v, files[i])); toast('Đã xếp 4 ảnh theo thứ tự chọn: Trước, Phải, Sau, Trái — kiểm tra lại từng ô', 'info'); } else if (files[0]) setSlot(slot.dataset.slot, files[0]);
+      if (files.length === 4) { VIEWS.forEach((v, i) => setSlot(v, files[i])); toast('Đã xếp 4 ảnh theo thứ tự chọn: Trước, Phải, Sau, Trái — kiểm tra lại từng ô', 'info'); } else if (files[0]) maybeSheet(slot.dataset.slot, files[0]);
     };
     $('i3-swap').onclick = () => { [s.slots.left, s.slots.right] = [s.slots.right, s.slots.left]; s.dirtyInputs = true; drawSlots(); };
-    $('i3-sheet-btn').onclick = () => $('i3-sheet').click();
-    $('i3-sheet').onchange = async (e) => {
-      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    // Tách ảnh ghép: tìm các khoảng trống (nền trong suốt hoặc cùng màu nền) để cắt đúng giữa các vật;
+    // không tìm được đúng 4 vật thì chia đều. Ảnh gần vuông (< 1.6:1) được coi là lưới 2×2.
+    const splitSheet = async (f) => {
+      if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { toast(`${f.name}: chỉ nhận PNG, JPG, WEBP`, 'warning'); return; }
       try {
         const bmp = await createImageBitmap(f), order = $('i3-sheet-order').value.split(',');
+        const W = bmp.width, H = bmp.height;
+        const c0 = document.createElement('canvas'); c0.width = W; c0.height = H;
+        const g = c0.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0);
+        const px = g.getImageData(0, 0, W, H).data;
+        const alpha = (() => { for (let i = 3; i < px.length; i += 4 * 97) if (px[i] < 250) return true; return false; })();
+        const bg = [0, 1, 2].map((k) => [0, W - 1, (H - 1) * W, H * W - 1].map((i) => px[i * 4 + k]).sort((a, b) => a - b)[1]);
+        const isObj = (i) => (alpha ? px[i * 4 + 3] > 24 : Math.abs(px[i * 4] - bg[0]) + Math.abs(px[i * 4 + 1] - bg[1]) + Math.abs(px[i * 4 + 2] - bg[2]) > 40);
+        const runs = (n, occ) => { // các đoạn liên tục có vật; gộp khe < 1.5% kích thước
+          const out = []; let st = -1;
+          for (let x = 0; x <= n; x++) { const on = x < n && occ(x); if (on && st < 0) st = x; if (!on && st >= 0) { out.push([st, x]); st = -1; } }
+          const merged = []; for (const r of out) { const l = merged[merged.length - 1]; if (l && r[0] - l[1] < n * 0.015) l[1] = r[1]; else merged.push(r); }
+          return merged.filter((r) => r[1] - r[0] > n * 0.02);
+        };
+        const cuts = (n, k, rs) => (rs.length === k ? [0, ...rs.slice(1).map((r, i) => Math.round((rs[i][1] + r[0]) / 2)), n] : Array.from({ length: k + 1 }, (_, i) => Math.round((n * i) / k)));
+        const colOcc = (y0, y1) => (x) => { let c = 0; for (let y = y0; y < y1; y += 2) if (isObj(y * W + x)) { c++; if (c > 1) return true; } return false; };
+        let boxes, smart;
+        if (W / H >= 1.6) {
+          const rs = runs(W, colOcc(0, H)); const xs = cuts(W, 4, rs); smart = rs.length === 4;
+          boxes = [0, 1, 2, 3].map((i) => [xs[i], 0, xs[i + 1], H]);
+        } else {
+          const rowOcc = (y) => { let c = 0; for (let x = 0; x < W; x += 2) if (isObj(y * W + x)) { c++; if (c > 1) return true; } return false; };
+          const ry = runs(H, rowOcc); const ys = cuts(H, 2, ry); smart = ry.length === 2;
+          boxes = [];
+          for (let r = 0; r < 2; r++) { const rx = runs(W, colOcc(ys[r], ys[r + 1])); const xs = cuts(W, 2, rx); smart = smart && rx.length === 2; for (let k = 0; k < 2; k++) boxes.push([xs[k], ys[r], xs[k + 1], ys[r + 1]]); }
+        }
         for (let i = 0; i < 4; i++) {
-          const x0 = Math.round((bmp.width * i) / 4), x1 = Math.round((bmp.width * (i + 1)) / 4);
-          const c = document.createElement('canvas'); c.width = x1 - x0; c.height = bmp.height;
-          c.getContext('2d').drawImage(bmp, x0, 0, c.width, c.height, 0, 0, c.width, c.height);
+          const [x0, y0, x1, y1] = boxes[i];
+          const c = document.createElement('canvas'); c.width = x1 - x0; c.height = y1 - y0;
+          c.getContext('2d').drawImage(bmp, x0, y0, c.width, c.height, 0, 0, c.width, c.height);
           const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
           setSlot(order[i], new File([blob], `${f.name.replace(/\.\w+$/, '')}-${order[i]}.png`, { type: 'image/png' }));
         }
-        toast('Đã tách ảnh ghép thành 4 góc — kiểm tra ô Phải/Trái theo hướng dẫn trong từng ô', 'success');
+        toast(`Đã cắt ảnh ghép thành 4 góc (${smart ? 'theo khoảng trống giữa các vật' : 'chia đều'}) — kiểm tra ô Phải/Trái, sai thì bấm “Đổi Trái/Phải”`, 'success');
       } catch (err) { toast(`Không tách được ảnh: ${err.message}`, 'error'); }
     };
+    const sd = $('i3-sheetdrop');
+    sd.onclick = () => $('i3-sheet').click();
+    sd.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('i3-sheet').click(); } };
+    sd.ondragover = (e) => { e.preventDefault(); sd.classList.add('on'); };
+    sd.ondragleave = () => sd.classList.remove('on');
+    sd.ondrop = (e) => { e.preventDefault(); sd.classList.remove('on'); const f = e.dataTransfer.files[0]; if (f) splitSheet(f); };
+    $('i3-sheet').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) splitSheet(f); };
 
     /* ── Phân tích ── */
     const drawAnalysis = (j) => {
