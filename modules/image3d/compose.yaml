@@ -1,0 +1,26 @@
+services:
+  pixal3d:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: pm-image3d-pixal3d
+    restart: unless-stopped
+    gpus: all
+    ports:
+      - "127.0.0.1:8191:8189"
+    volumes:
+      - pixal3d-model-cache:/models
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8189/health/ready', timeout=5)"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30m
+
+volumes:
+  pixal3d-model-cache:
+    name: pixal3d-model-cache

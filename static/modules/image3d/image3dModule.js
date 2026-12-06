@@ -1,5 +1,4 @@
-/* Image 3D (/image-3D): tải ảnh của cùng một cảnh → VGGT (facebookresearch/vggt) trên GPU máy chủ dựng đám mây điểm 3D,
-   độ sâu, vị trí máy ảnh. Trình xem WebGL tự viết (xoay/kéo/zoom), xuất PLY.
+/* Image 3D (/image-3D): tải một ảnh bảng 4 góc → Pixal3D standalone tạo mô hình GLB.
    Backend: modules/image3d, API /api/image3d/*. */
 
 import { eventBus } from '../../stores/eventBus.js';
@@ -8,7 +7,25 @@ import { pageHero, panelHead } from '../../components/pageHero.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const toast = (message, type = 'info') => eventBus.emit('toast:show', { message, type });
 const API = '/api/image3d';
-const STAGES = ['Chờ GPU', 'Nạp model', 'Dựng 3D', 'Xuất kết quả'];
+const STAGES = ['Chờ GPU', 'Chuẩn bị ảnh', 'Dựng Pixal3D/TRELLIS.2', 'Xuất GLB'];
+let modelViewerPromise;
+
+function loadModelViewer() {
+  if (customElements.get('model-viewer')) return Promise.resolve();
+  if (!modelViewerPromise) {
+    const version = import.meta.url.match(/\/v\/([a-f0-9]{10})\//)?.[1];
+    const src = version
+      ? `/v/${version}/modules/image3d/vendor/model-viewer.min.js`
+      : '/modules/image3d/vendor/model-viewer.min.js';
+    modelViewerPromise = import(src)
+      .then(() => customElements.whenDefined('model-viewer'))
+      .catch((error) => {
+        modelViewerPromise = null;
+        throw error;
+      });
+  }
+  return modelViewerPromise;
+}
 
 async function api(path, opt = {}) {
   const r = await fetch(API + path, { credentials: 'same-origin', ...opt });
@@ -23,9 +40,9 @@ const CSS = `
 .i3-wrap .mp-panel{min-width:0}
 .i3-drop{border:1.5px dashed var(--border-color);border-radius:12px;padding:26px;text-align:center;cursor:pointer;color:var(--text-muted);font-size:14px;transition:border-color .2s,background .2s}
 .i3-drop.on,.i3-drop:hover{border-color:var(--border-accent);background:var(--bg-active)}
-.i3-thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;margin-top:12px}
-.i3-thumbs div{position:relative}
-.i3-thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;border:1px solid var(--border-color);display:block}
+.i3-thumbs{display:block;margin-top:12px}
+.i3-thumbs div{position:relative;max-width:620px}
+.i3-thumbs img{width:100%;height:auto;max-height:300px;object-fit:contain;border-radius:8px;border:1px solid var(--border-color);display:block;background:#0b0d12}
 .i3-thumbs button{all:unset;cursor:pointer;position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;font-size:12px;text-align:center;line-height:20px}
 .i3-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px;font-size:13.5px}
 .i3-row label{display:flex;gap:8px;align-items:center;color:var(--text-muted)}
@@ -36,17 +53,16 @@ const CSS = `
 .i3-step b{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:2px}
 .i3-wait{color:var(--text-muted);font-size:13.5px;margin-top:10px;min-height:1.2em}
 .i3-title{font-size:20px;line-height:1.35;margin:4px 0 0;font-weight:600;overflow-wrap:anywhere}
-.i3-view{position:relative;height:68vh;min-height:360px;border-radius:12px;overflow:hidden;background:#0b0d12;border:1px solid var(--border-color);margin-top:12px;touch-action:none}
-.i3-view canvas{width:100%;height:100%;display:block;cursor:grab}
-.i3-view canvas:active{cursor:grabbing}
-.i3-hud{position:absolute;left:10px;bottom:8px;font-size:11.5px;color:rgba(255,255,255,.55);pointer-events:none}
-.i3-tools{position:absolute;top:10px;right:10px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.i3-tools button{all:unset;cursor:pointer;font-size:12px;padding:5px 10px;border-radius:7px;background:rgba(255,255,255,.1);color:#e8e8e8}
-.i3-tools button.on{background:rgba(255,255,255,.28)}
+.i3-model-viewer{width:100%;height:min(68vh,680px);min-height:360px;display:block;margin-top:12px;border:1px solid var(--border-color);border-radius:10px;background:#0b0d12}
+.i3-model-status{color:var(--text-muted);font-size:13px;margin:8px 0 0;min-height:1.2em}
 .i3-pairs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-top:14px}
-.i3-pairs figure{margin:0;display:grid;grid-template-columns:1fr 1fr;gap:4px}
-.i3-pairs img{width:100%;border-radius:6px;display:block;aspect-ratio:4/3;object-fit:cover}
+.i3-pairs figure{margin:0;display:grid;grid-template-columns:1fr;gap:4px}
+.i3-pairs img{width:100%;border-radius:6px;display:block;height:auto;max-height:420px;object-fit:contain;background:#0b0d12}
 .i3-pairs figcaption{grid-column:1/-1;font-size:11.5px;color:var(--text-dim)}
+.i3-views{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:14px}
+.i3-views figure{margin:0;min-width:0}
+.i3-views img{width:100%;display:block;border-radius:8px;background:#0b0d12}
+.i3-views figcaption{font-size:12px;color:var(--text-dim);margin-top:5px}
 .i3-list{display:flex;flex-direction:column;gap:4px}
 .i3-list .it{display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:8px;cursor:pointer;font-size:13.5px}
 .i3-list .it:hover{background:var(--bg-card-hover)}
@@ -54,7 +70,7 @@ const CSS = `
 .i3-list small,.i3-note{color:var(--text-dim);font-size:12px;line-height:1.6}
 .i3-note a{color:var(--accent, var(--amber))}
 .i3-warn{font-size:13px;color:var(--rose);margin-top:8px}
-@media (max-width:760px){.i3-view{height:56vh}}
+@media(max-width:600px){.i3-model-viewer{height:54vh;min-height:300px}}
 `;
 
 /* ── Trình xem đám mây điểm WebGL ─────────────────────────────── */
@@ -172,13 +188,13 @@ export const image3dModule = {
   route: '/image-3D',
   icon: '🧊',
   category: 'Design AI',
-  description: 'Tải một hoặc nhiều ảnh của cùng một cảnh, VGGT (Meta AI) dựng lại thành đám mây điểm 3D màu, độ sâu và vị trí máy ảnh; xoay xem ngay trên web, xuất PLY.',
+  description: 'Tạo mô hình 3D GLB từ một ảnh bảng 4 góc bằng Pixal3D/TRELLIS.2 standalone service.',
   status: 'active',
   s: null,
 
   unmount() {
     if (!this.s) return;
-    clearTimeout(this.s.poll); this.s.view?.destroy(); this.s.files.forEach((f) => URL.revokeObjectURL(f.url)); this.s = null;
+    clearTimeout(this.s.poll); this.s.files.forEach((f) => URL.revokeObjectURL(f.url)); this.s = null;
   },
 
   async render(el) {
@@ -186,24 +202,29 @@ export const image3dModule = {
     if (!document.querySelector('style[data-image3d-css]')) {
       const st = document.createElement('style'); st.dataset.image3dCss = '1'; st.textContent = CSS; document.head.appendChild(st);
     }
-    const s = (this.s = { el, files: [], job: null, view: null, max: 32 });
+    const s = (this.s = { el, files: [], job: null, min: 1, max: 1 });
     el.innerHTML = `
       ${pageHero(this, {
       title: 'Image <span class="thin">3D</span>',
-      sub: 'Chụp một vật, một căn phòng hay một góc phố từ vài góc khác nhau (hoặc chỉ 1 ảnh), tải lên. VGGT của Meta AI đoán độ sâu và vị trí máy ảnh cho từng ảnh trong vài giây, rồi ghép thành đám mây điểm 3D có màu để xoay xem ngay trên web hoặc tải về dạng PLY.',
+      sub: 'Tải một ảnh ghép bốn góc của cùng nhân vật. Pixal3D Multi-View dựng mô hình 3D có texture bằng service độc lập, không dùng ComfyUI.',
       word: '3D',
-      meta: ['VGGT-1B (CVPR 2025)', 'Chạy trên GPU máy chủ', 'Xuất PLY + camera'],
+      meta: ['Pixal3D Multi-View', 'Trellis2', 'Xuất mô hình GLB'],
     })}
       <div class="mp-body"><div class="i3-wrap">
         <div class="mp-panel">
-          ${panelHead('01', 'Ảnh', 'đầu vào')}
-          <div class="i3-drop" id="i3-drop" tabindex="0">Kéo thả ảnh vào đây hoặc <b>bấm để chọn</b><br><span class="i3-note">JPG, PNG, WEBP · 1 đến 32 ảnh của cùng một cảnh · ảnh chồng lấn nhau càng nhiều càng tốt</span></div>
-          <input type="file" id="i3-file" accept="image/jpeg,image/png,image/webp,image/bmp" multiple hidden>
+          ${panelHead('01', 'Ảnh', '4 góc')}
+          <div class="i3-drop" id="i3-drop" tabindex="0">Kéo thả ảnh bảng 4 góc vào đây hoặc <b>bấm để chọn</b><br>          <span class="i3-note">JPG, PNG, WEBP · 1 ảnh, 4 góc tự căn chỉnh</span></div>
+          <input type="file" id="i3-file" accept="image/jpeg,image/png,image/webp,image/bmp" hidden>
           <div class="i3-thumbs" id="i3-thumbs"></div>
           <div class="i3-row">
-            <label title="Bỏ bớt các điểm AI ít chắc chắn (nhiễu, trời, mép vật)">Lọc nhiễu <input type="range" id="i3-conf" min="0" max="90" step="5" value="50"> <b id="i3-confv">50%</b></label>
-            <label title="Cắt: giữ chiều rộng 518px. Đệm: giữ toàn bộ khung ảnh (ảnh dọc)"><input type="checkbox" id="i3-pad"> Giữ nguyên khung ảnh (đệm thay vì cắt)</label>
+            <span class="i3-note">Từ trái sang phải: <b>Front · Left · Back · Right</b>. Cùng một nhân vật, thấy trọn người trong cả bốn góc.</span>
             <span style="flex:1"></span>
+            <label for="i3-preset">Chất lượng
+              <select id="i3-preset">
+                <option value="quality">Chất lượng cao</option>
+                <option value="fast">Nhanh</option>
+              </select>
+            </label>
             <button class="btn btn-primary" id="i3-go" disabled>Dựng 3D</button>
           </div>
           <div class="i3-steps" id="i3-steps" hidden></div>
@@ -220,12 +241,16 @@ export const image3dModule = {
 
     const thumbs = () => {
       $('i3-thumbs').innerHTML = s.files.map((f, i) => `<div><img src="${f.url}" alt="${esc(f.file.name)}"><button data-rm="${i}" title="Bỏ ảnh">✕</button></div>`).join('');
-      $('i3-go').disabled = !s.files.length || !!s.running;
+      $('i3-go').disabled = s.files.length !== 1 || !!s.running;
     };
     const add = (list) => {
-      const ok = [...list].filter((f) => /^image\/(jpeg|png|webp|bmp)$/.test(f.type));
-      if (ok.length < list.length) toast('Bỏ qua file không phải ảnh JPG/PNG/WEBP/BMP', 'warning');
-      for (const f of ok) { if (s.files.length >= s.max) { toast(`Tối đa ${s.max} ảnh`, 'warning'); break; } s.files.push({ file: f, url: URL.createObjectURL(f) }); }
+      const picked = [...list];
+      if (!picked.length) return;
+      if (picked.length !== 1) { toast('Chỉ tải lên một ảnh bảng gồm đủ 4 góc nhìn', 'warning'); return; }
+      const [f] = picked;
+      if (!/^image\/(jpeg|png|webp|bmp)$/.test(f.type)) { toast('Chỉ nhận ảnh JPG, PNG, WEBP hoặc BMP', 'warning'); return; }
+      s.files.forEach((old) => URL.revokeObjectURL(old.url));
+      s.files = [{ file: f, url: URL.createObjectURL(f) }];
       thumbs();
     };
     const drop = $('i3-drop');
@@ -236,8 +261,6 @@ export const image3dModule = {
     drop.ondragleave = () => drop.classList.remove('on');
     drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('on'); add(e.dataTransfer.files); };
     $('i3-thumbs').onclick = (e) => { const b = e.target.closest('[data-rm]'); if (!b) return; const [f] = s.files.splice(+b.dataset.rm, 1); URL.revokeObjectURL(f.url); thumbs(); };
-    $('i3-conf').oninput = (e) => { $('i3-confv').textContent = e.target.value + '%'; };
-
     const steps = (stage) => {
       $('i3-steps').hidden = false;
       $('i3-steps').innerHTML = STAGES.map((t, i) => `<div class="i3-step ${stage > i ? 'done' : stage === i ? 'on' : ''}"><b>${stage > i ? '✓' : i + 1}</b>${t}</div>`).join('');
@@ -254,41 +277,48 @@ export const image3dModule = {
     };
 
     const showJob = async (j) => {
-      s.job = j; s.view?.destroy(); s.view = null;
+      s.job = j;
       const out = $('i3-out'); out.hidden = false;
       const r = j.result || {}, f = (name) => `${API}/jobs/${j.id}/file/${name}`;
-      out.innerHTML = panelHead('02', 'Cảnh', '3D') + `<h2 class="i3-title">${esc(j.title)}</h2>
+      const legacy = !r.model && Number.isFinite(r.points);
+      out.innerHTML = panelHead('02', 'Mô hình', '3D') + `<h2 class="i3-title">${esc(j.title)}</h2>
         <div class="i3-row" style="margin-top:6px">
-          ${j.status === 'done' ? `<a class="btn btn-primary btn-sm" href="${f('scene.ply')}">Tải PLY</a>
-          <a class="btn btn-secondary btn-sm" href="${API}/jobs/${j.id}/download">Tải trọn gói (.zip)</a>` : ''}
+          ${j.status === 'done' && r.model ? `<a class="btn btn-primary btn-sm" href="${f('model.glb')}">Tải mô hình GLB</a>` : ''}
+          ${j.status === 'done' && legacy ? `<a class="btn btn-primary btn-sm" href="${f('scene.ply')}">Tải PLY cũ</a>
+          ${r.mesh ? `<a class="btn btn-secondary btn-sm" href="${f('mesh.ply')}">Tải lưới Poisson</a>` : ''}` : ''}
+          ${j.status === 'done' ? `<a class="btn btn-secondary btn-sm" href="${API}/jobs/${j.id}/download">Tải trọn gói (.zip)</a>` : ''}
           <button class="btn btn-secondary btn-sm" id="i3-del" ${j.status === 'running' ? 'disabled' : ''}>Xoá</button></div>
         ${j.status === 'error' ? `<div class="i3-warn">${esc(j.error || 'Lỗi')}</div>` : ''}
-        ${j.status === 'done' ? `<div class="i3-note" style="margin-top:8px">${j.images} ảnh · ${(r.points || 0).toLocaleString('vi-VN')} điểm · lọc ${j.conf}% · ${r.totalSec}s (model ${r.inferSec}s) · GPU tối đa ${r.peakGB} GB</div>
-          <div class="i3-view"><canvas id="i3-cv"></canvas>
-            <div class="i3-tools"><button data-k="spin">Tự xoay</button><button data-k="cams" class="on">Máy ảnh</button><button data-k="small">Điểm −</button><button data-k="big">Điểm +</button><button data-k="reset">Về góc đầu</button></div>
-            <div class="i3-hud" id="i3-hud">Đang tải đám mây điểm…</div></div>
-          <h4 style="margin:20px 0 0;font-size:14px">Ảnh và độ sâu (sáng = gần)</h4>
+        ${j.status === 'done' ? `<div class="i3-note" style="margin-top:8px">${r.model ? `Pixal3D Multi-View · ${r.presetLabel ? `${esc(r.presetLabel)} · ` : ''}GLB ${(r.modelBytes / 1048576).toFixed(1)} MB` : legacy ? 'Bản dựng COLMAP cũ · định dạng PLY' : 'Đã hoàn tất'} · ${r.totalSec}s</div>
+          ${r.model ? `<h4 style="margin:20px 0 0;font-size:14px">Xem mô hình 3D</h4>
+            <model-viewer id="i3-model" class="i3-model-viewer" src="${esc(f('model.glb'))}" alt="Mô hình 3D: ${esc(j.title)}" camera-controls auto-rotate touch-action="pan-y" shadow-intensity="1"></model-viewer>
+            <p class="i3-model-status" id="i3-model-status" role="status">Đang tải mô hình 3D…</p>` : ''}
+          ${r.model ? `<h4 style="margin:20px 0 0;font-size:14px">Bốn góc đã dùng</h4><div class="i3-views" id="i3-views"></div>` : ''}
+          <h4 style="margin:20px 0 0;font-size:14px">Ảnh bảng đầu vào</h4>
           <div class="i3-pairs" id="i3-pairs"></div>` : ''}`;
       $('i3-del').onclick = async () => {
-        if (!confirm('Xoá bản dựng này (ảnh, đám mây điểm)?')) return;
-        try { await api('/jobs/' + j.id, { method: 'DELETE' }); s.view?.destroy(); s.view = null; out.hidden = true; s.job = null; renderList(); } catch (e) { toast(e.message, 'error'); }
+        if (!confirm('Xoá bản dựng này (ảnh và mô hình 3D)?')) return;
+        try { await api('/jobs/' + j.id, { method: 'DELETE' }); out.hidden = true; s.job = null; renderList(); } catch (e) { toast(e.message, 'error'); }
       };
       if (j.status !== 'done') return;
       $('i3-pairs').innerHTML = (j.files || []).map((name, i) => {
-        const nn = String(i + 1).padStart(2, '0');
-        return `<figure><img src="${f(`images/${esc(name)}`)}" alt="Ảnh ${i + 1}" loading="lazy"><img src="${f(`depth/${nn}.jpg`)}" alt="Độ sâu ảnh ${i + 1}" loading="lazy"><figcaption>Ảnh ${i + 1}</figcaption></figure>`;
+        return `<figure><img src="${f(`images/${esc(name)}`)}" alt="Ảnh ${i + 1}" loading="lazy"><figcaption>Ảnh ${i + 1}</figcaption></figure>`;
       }).join('');
-      try {
-        const buf = await (await fetch(f('preview.bin'), { credentials: 'same-origin' })).arrayBuffer();
-        if (this.s !== s || s.job !== j) return;
-        s.view = viewer($('i3-cv'), buf, r.camCenters, $('i3-hud'));
-        out.querySelector('.i3-tools').onclick = (e) => {
-          const b = e.target.closest('button'); if (!b || !s.view) return; const k = b.dataset.k;
-          if (k === 'spin' || k === 'cams') { const v = !s.view.get(k); s.view.set(k, v); b.classList.toggle('on', v); }
-          else if (k === 'small' || k === 'big') s.view.set('size', Math.max(0.25, Math.min(4, s.view.get('size') * (k === 'big' ? 1.4 : 1 / 1.4))));
-          else s.view.reset();
-        };
-      } catch (e) { $('i3-hud').textContent = e.message; }
+      if (r.model) {
+        const model = $('i3-model'), status = $('i3-model-status');
+        model.addEventListener('load', () => { status.hidden = true; }, { once: true });
+        model.addEventListener('error', () => {
+          status.textContent = 'Không thể hiển thị mô hình trong trình duyệt. Bạn vẫn có thể tải tệp GLB ở trên.';
+        }, { once: true });
+        loadModelViewer().catch((error) => {
+          status.textContent = `${error.message}. Bạn vẫn có thể tải tệp GLB ở trên.`;
+        });
+        const labels = { front: 'Front', right: 'Right', back: 'Back', left: 'Left' };
+        $('i3-views').innerHTML = (r.views || []).map((name) => {
+          const view = name.replace(/\.png$/i, '');
+          return `<figure><img src="${f(`views/${esc(name)}`)}" alt="${esc(labels[view] || view)}" loading="lazy"><figcaption>${esc(labels[view] || view)}</figcaption></figure>`;
+        }).join('');
+      }
     };
 
     const poll = (id, t0) => {
@@ -311,10 +341,14 @@ export const image3dModule = {
     };
 
     $('i3-go').onclick = async () => {
-      if (!s.files.length) return;
+      if (s.files.length !== 1) {
+        toast('Cần một ảnh bảng theo thứ tự Front, Left, Back, Right', 'warning');
+        return;
+      }
       const fd = new FormData();
-      s.files.forEach((x) => fd.append('images', x.file, x.file.name));
-      fd.append('conf', $('i3-conf').value); fd.append('mode', $('i3-pad').checked ? 'pad' : 'crop');
+      const [image] = s.files;
+      fd.append('images', image.file, image.file.name);
+      fd.append('preset', $('i3-preset').value);
       s.running = true; thumbs(); steps(0); $('i3-wait').textContent = 'Đang tải ảnh lên…';
       try {
         const { job } = await api('/jobs', { method: 'POST', body: fd });
@@ -334,8 +368,8 @@ export const image3dModule = {
     try {
       const st = await api('/status');
       if (this.s !== s) return;
-      s.max = st.maxImages;
-      $('i3-note').innerHTML = `Mô hình: <a href="${esc(st.source)}" target="_blank" rel="noopener">facebookresearch/vggt</a> (commit ${esc(st.commit)}, VGGT License; trọng số VGGT-1B chỉ dùng phi thương mại) · tối đa ${st.maxImages} ảnh, ${st.maxImageMb} MB/ảnh · lưu ${st.retentionDays} ngày${st.busy ? ` · đang có ${st.busy} lượt chạy, bạn sẽ xếp hàng` : ''}${st.ready ? '' : `<br><span style="color:var(--rose)">${esc(st.error)}</span>`}<br>Mẹo: chụp quanh vật/cảnh, mỗi ảnh lệch 15–30°, tránh vật thể bóng loáng hoặc chuyển động. Một ảnh vẫn dựng được (độ sâu đơn ảnh) nhưng chỉ thấy một mặt.`;
+      thumbs();
+      $('i3-note').innerHTML = `Engine: <a href="${esc(st.source)}" target="_blank" rel="noopener">Pixal3D</a> · ${esc(st.version)} · ${st.maxImageMb} MB/ảnh · lưu ${st.retentionDays} ngày${st.busy ? ` · đang có ${st.busy} lượt chạy, bạn sẽ xếp hàng` : ''}${st.ready ? '' : `<br><span style="color:var(--rose)">${esc(st.error)}</span>`}<br>Tự tách và căn chỉnh bốn góc theo thứ tự Front · Left · Back · Right; không cần prompt hay chỉnh thông số khác.`;
     } catch (e) { $('i3-note').textContent = e.message; }
   },
 };

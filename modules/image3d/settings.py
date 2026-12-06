@@ -1,30 +1,27 @@
-"""Cấu hình Image 3D: mặc định → khoá "image3d" trong data/config.json → biến môi trường PM_IMAGE3D."""
+"""Cấu hình Image 3D và Pixal3D standalone service."""
 
 import os
 
 from core import config as hubcfg
 
-_TOOLS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # thư mục chứa venvs/
-
 DEFAULTS = {
-    "enabled": False,  # tắt mặc định; deploy script bật sau khi kiểm tra
-    # venv có torch CUDA (dùng chung với Video Workspace: torch cu130 chạy được RTX 50xx)
-    "python": os.path.join(_TOOLS, "venvs", "video", "Scripts", "python.exe"),
-    # facebook/VGGT-1B (CHỈ phi thương mại). Bản thương mại: facebook/VGGT-1B-Commercial (cần xin quyền trên Hugging Face)
-    "weights": os.path.join(_TOOLS, "venvs", "image3d-models", "VGGT-1B.pt"),
-    "max_images": 32,
+    "enabled": False,
+    "service_url": os.environ.get("PM_IMAGE3D_SERVICE_URL", "http://127.0.0.1:8191"),
+    "min_images": 1,
+    "max_images": 1,
     "max_image_mb": 25,
-    "conf_pct": 50,  # bỏ % điểm có độ tin cậy thấp nhất
-    "timeout": 900,  # giây
+    "timeout": 3600,
     "max_jobs_per_user": 1,
     "retention_days": 14,
-    "data_dir": "",  # trống = <PM_DATA_DIR>/image3d
+    "data_dir": "",
 }
 
 
 def get():
     cfg = dict(DEFAULTS)
-    cfg.update(hubcfg.get().get("image3d") or {})
+    cfg.update({k: v for k, v in (hubcfg.get().get("image3d") or {}).items() if v is not None})
+    cfg["min_images"] = 1
+    cfg["max_images"] = 1
     if os.environ.get("PM_IMAGE3D"):
         cfg["enabled"] = os.environ["PM_IMAGE3D"] == "1"
     if not cfg["data_dir"]:

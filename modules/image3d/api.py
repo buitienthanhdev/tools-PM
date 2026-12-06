@@ -1,43 +1,42 @@
 """Flask blueprint /api/image3d/* (core.auth._guard: đăng nhập + quyền "image3d").
 
-POST   /jobs  (multipart: images[], conf, mode) → job nền chạy VGGT trong venv GPU riêng (runner.py)
+POST   /jobs  (multipart: images[]) → job nền gửi ảnh tới Pixal3D standalone service
 GET    /jobs                                   → job của tôi
 GET    /jobs/<id>                              → trạng thái + kết quả
-GET    /jobs/<id>/file/<preview.bin|scene.ply|cameras.json|depth/NN.jpg|images/NN.ext>
-GET    /jobs/<id>/download                     → zip (scene.ply, cameras.json, depth/, ảnh gốc)
+GET    /jobs/<id>/file/<model.glb|views/NAME.png|images/NN.ext>
+GET    /jobs/<id>/download                     → zip kết quả và ảnh gốc
 DELETE /jobs/<id>
 """
 
 import io
 import json
+import logging
 import os
 import re
 import secrets
 import shutil
-import subprocess
 import threading
 import time
+import traceback
 import zipfile
 
 from flask import Blueprint, jsonify, request, send_file, send_from_directory
 from PIL import Image
 
-from core import auth
+from core import auth, gpu
 
-from . import settings
+from . import pixal3d, settings
+from .profiles import RENDER_PRESETS
 
 bp = Blueprint("image3d", __name__, url_prefix="/api/image3d")
-HERE = os.path.dirname(os.path.abspath(__file__))
-VENDOR = os.path.join(HERE, "vendor", "vggt")
-RUNNER = os.path.join(HERE, "runner.py")
-SOURCE = "https://github.com/facebookresearch/vggt"
-SOURCE_COMMIT = "a288dd0"
+SOURCE = "https://github.com/TencentARC/Pixal3D"
+VERSION = "Pixal3D Multi-View + TRELLIS.2 standalone"
 JOB_ID = re.compile(r"^[a-f0-9]{12}$")
 EXTS = {".jpg": "jpg", ".jpeg": "jpg", ".png": "png", ".webp": "webp", ".bmp": "bmp"}
-STAGES = {"queue": 0, "load": 1, "infer": 2, "export": 3, "done": 4}
+STAGES = {"queue": 0, "prepare": 1, "generate": 2, "export": 3, "done": 4}
 _jobs = {}
 _lock = threading.Lock()
-_gpu = threading.Semaphore(1)  # một lượt VGGT trên GPU một lúc
+_logger = logging.getLogger(__name__)
 
 
 def _root():
@@ -88,57 +87,41 @@ def _cleanup(cfg):
 
 
 def _problems(cfg):
-    out = []
-    if not os.path.isfile(cfg["python"]):
-        out.append(f"Chưa có Python GPU ({cfg['python']})")
-    if not os.path.isfile(cfg["weights"]):
-        out.append("Chưa tải trọng số VGGT-1B (scripts/setup_image3d.py)")
-    if not os.path.isfile(os.path.join(VENDOR, "vggt", "models", "vggt.py")):
-        out.append("Thiếu mã nguồn vendor/vggt")
-    return out
-
-
-def _friendly(log):
-    if "out of memory" in log.lower():
-        return "GPU hết bộ nhớ (máy chủ đang bận việc khác?) — thử ít ảnh hơn hoặc chạy lại sau"
-    if "Không thấy GPU" in log:
-        return "Máy chủ không thấy GPU CUDA"
-    tail = [x for x in log.strip().splitlines() if x.strip() and not x.startswith("@@")][-1:]
-    return "Lỗi khi dựng 3D" + (f": {tail[0][:300]}" if tail else "")
+    error = pixal3d.check_ready(cfg)
+    return [error] if error else []
 
 
 def _run(job):
     cfg = settings.get()
-    d = _dir(job["id"])
-    with _gpu:
-        _update(job, stage=1, msg="Nạp model VGGT-1B lên GPU", started=time.time())
-        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
-        cmd = [cfg["python"], "-I", "-X", "utf8", RUNNER, d, cfg["weights"], VENDOR, str(job["conf"]), job["mode"]]
-        log, killed = [], []
-        try:
-            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True,
-                                 encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            killer = threading.Timer(cfg["timeout"], lambda: (killed.append(1), p.kill()))
-            killer.start()
-            for line in p.stdout:
-                log.append(line)
-                m = re.match(r"^@@ (\w+) (.*)", line.strip())
-                if m and m.group(1) in STAGES:
-                    _update(job, stage=STAGES[m.group(1)], msg=m.group(2))
-            p.wait()
-            killer.cancel()
-        except OSError as e:
-            log.append(str(e))
-            p = None
-        text = "".join(log)[-20000:]
-        with open(os.path.join(d, "run.log"), "w", encoding="utf-8") as f:
-            f.write(text)
-        if p is not None and p.returncode == 0 and os.path.isfile(os.path.join(d, "result.json")):
-            with open(os.path.join(d, "result.json"), encoding="utf-8") as f:
-                _update(job, status="done", stage=4, msg="", result=json.load(f), finished=time.time())
-        else:
-            _update(job, status="error", msg="", finished=time.time(),
-                    error="Quá thời gian cho phép" if killed else _friendly(text))
+    logs = []
+
+    def progress(stage, msg):
+        _update(job, stage=stage, msg=msg)
+
+    def on_wait(position):
+        _update(job, stage=STAGES["queue"], msg=f"Đang chờ GPU ({position} lượt trước)")
+
+    _update(job, stage=STAGES["prepare"], msg="Đang chuẩn bị ảnh 4 góc", started=time.time())
+    try:
+        with gpu.task(f"image3d:{job['id']}", "image3d", on_wait=on_wait):
+            result = pixal3d.reconstruct(
+                _dir(job["id"]),
+                cfg,
+                logs,
+                progress,
+                job.get("preset", "quality"),
+            )
+        with open(os.path.join(_dir(job["id"]), "result.json"), "w", encoding="utf-8") as f:
+            json.dump(result, f, ensure_ascii=False)
+        _update(job, status="done", stage=STAGES["done"], msg="", result=result, finished=time.time())
+    except Exception as exc:
+        _logger.exception("Image 3D job %s failed", job["id"])
+        logs.append(f"{type(exc).__name__}: {exc}\n")
+        logs.append(traceback.format_exc())
+        _update(job, status="error", msg="", finished=time.time(), error=str(exc)[:1000])
+    finally:
+        with open(os.path.join(_dir(job["id"]), "run.log"), "w", encoding="utf-8") as f:
+            f.writelines(logs[-2000:])
 
 
 def _get(jid):
@@ -151,14 +134,17 @@ def _get(jid):
 
 
 def _public(job):
-    return {k: job.get(k) for k in ("id", "title", "status", "stage", "msg", "error", "created", "images", "files", "conf", "mode", "result")}
+    return {k: job.get(k) for k in ("id", "title", "status", "stage", "msg", "error", "created", "images", "files", "preset", "result")}
 
 
 def status():
     cfg = settings.get()
     probs = _problems(cfg)
-    return {"ready": not probs, "error": "; ".join(probs) or None, "source": SOURCE, "commit": SOURCE_COMMIT,
-            "maxImages": cfg["max_images"], "maxImageMb": cfg["max_image_mb"], "retentionDays": cfg["retention_days"],
+    return {"ready": not probs, "error": "; ".join(probs) or None, "source": SOURCE,
+            "version": VERSION, "workflow": "Pixal3D native multi-view inference",
+            "presets": {name: preset["label"] for name, preset in RENDER_PRESETS.items()},
+            "minImages": 1, "maxImages": 1, "maxImageMb": cfg["max_image_mb"],
+            "retentionDays": cfg["retention_days"],
             "busy": sum(1 for j in _jobs.values() if j.get("status") == "running")}
 
 
@@ -181,15 +167,11 @@ def create_job():
     if not st["ready"]:
         return jsonify({"error": st["error"]}), 503
     files = [f for f in request.files.getlist("images") if f and f.filename]
-    if not files:
-        return jsonify({"error": "Chọn ít nhất 1 ảnh"}), 400
-    if len(files) > cfg["max_images"]:
-        return jsonify({"error": f"Tối đa {cfg['max_images']} ảnh mỗi lần"}), 400
-    try:
-        conf = min(max(float(request.form.get("conf", cfg["conf_pct"])), 0.0), 95.0)
-    except ValueError:
-        conf = cfg["conf_pct"]
-    mode = "pad" if request.form.get("mode") == "pad" else "crop"
+    if len(files) != 1:
+        return jsonify({"error": "Workflow Pixal3D cần đúng 1 ảnh bảng gồm 4 góc nhìn"}), 400
+    preset = request.form.get("preset", "quality")
+    if preset not in RENDER_PRESETS:
+        return jsonify({"error": "Chế độ dựng phải là fast hoặc quality"}), 400
     owner = auth.current_user()["email"]
     with _lock:
         _cleanup(cfg)
@@ -221,8 +203,8 @@ def create_job():
     title = (request.form.get("title") or "").strip()[:120] or os.path.splitext(files[0].filename)[0][:80] + (
         f" (+{len(files) - 1} ảnh)" if len(files) > 1 else "")
     with _lock:
-        job = _jobs[jid] = {"id": jid, "owner": owner, "title": title, "created": time.time(), "images": len(files), "files": names,
-                            "conf": conf, "mode": mode, "status": "running", "stage": 0,
+        job = _jobs[jid] = {"id": jid, "owner": owner, "title": title, "created": time.time(), "images": len(files), "files": names, "preset": preset,
+                            "status": "running", "stage": STAGES["queue"],
                             "msg": "Đang chờ GPU" if st["busy"] else "Đang khởi động"}
         _save(job)
     threading.Thread(target=_run, args=(job,), daemon=True).start()
@@ -252,23 +234,37 @@ def job_file(jid, name):
     job, err = _get(jid)
     if err:
         return err
-    if not re.match(r"^(preview\.bin|scene\.ply|cameras\.json|depth/\d{2}\.jpg|images/\d{2}\.(jpg|png|webp|bmp))$", name):
+    if not re.match(
+        r"^(model\.glb|views/(front|right|back|left)\.png|preview\.bin|scene\.ply|mesh\.ply|cameras\.json|depth/\d{2}\.jpg|images/\d{2}\.(jpg|png|webp|bmp))$",
+        name,
+    ):
         return jsonify({"error": "Không có file này"}), 404
-    resp = send_from_directory(_dir(jid), name, max_age=0, as_attachment=name == "scene.ply",
-                               download_name=f"{jid}-scene.ply" if name == "scene.ply" else None)
+    attachment = name in {"model.glb", "scene.ply", "mesh.ply"}
+    resp = send_from_directory(_dir(jid), name, max_age=0, as_attachment=attachment,
+                               download_name=f"{jid}-{name}" if attachment else None)
     resp.headers["Cache-Control"] = "private, no-cache"
     return resp
 
 
 README = """Image 3D — PM Tools ({date})
 
-scene.ply     Đám mây điểm màu ({points} điểm). Mở bằng MeshLab, CloudCompare, Blender (File > Import > PLY).
-cameras.json  Vị trí/góc chụp ước lượng của từng ảnh (OpenCV, extrinsic world-to-camera; ảnh đã resize {w}x{h}).
-depth/        Bản đồ độ sâu từng ảnh (sáng = gần).
-images/       Ảnh gốc.
+model.glb     Mô hình 3D có texture, mở bằng Blender hoặc trình xem GLB/glTF.
+views/        Bốn ảnh góc nhìn đầu vào đã tách từ ảnh bảng.
+images/       Ảnh bảng 4 góc đã tải lên.
 
-Dựng bằng VGGT (Visual Geometry Grounded Transformer), {source} @ {commit} — VGGT License;
-trọng số facebook/VGGT-1B chỉ dùng phi thương mại.
+Dựng bằng Pixal3D Multi-View + TRELLIS.2 độc lập: {workflow}.
+Thứ tự ảnh đầu vào từ trái sang phải: Front, Left, Back, Right.
+"""
+
+LEGACY_README = """Image 3D — PM Tools ({date})
+
+scene.ply     Đám mây điểm màu dày ({points} điểm).
+mesh.ply      Lưới Poisson nếu COLMAP tạo được.
+cameras.json  Vị trí/góc chụp COLMAP đã ước lượng cho {registered} ảnh.
+images/       Ảnh gốc đã tải lên.
+
+Mở PLY bằng MeshLab, CloudCompare hoặc Blender (File > Import > PLY).
+Dựng bằng COLMAP {version}; chất lượng: {quality}.
 """
 
 
@@ -282,14 +278,30 @@ def download(jid):
     d, r = _dir(jid), job.get("result") or {}
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for fn in ("scene.ply", "cameras.json"):
-            z.write(os.path.join(d, fn), fn)
-        for sub in ("depth", "images"):
-            for fn in sorted(os.listdir(os.path.join(d, sub))):
-                z.write(os.path.join(d, sub, fn), f"{sub}/{fn}")
-        z.writestr("DOC-TRUOC.txt", README.format(date=time.strftime("%Y-%m-%d"), points=r.get("points"),
-                                                  w=(r.get("size") or [0, 0])[0], h=(r.get("size") or [0, 0])[1],
-                                                  source=SOURCE, commit=SOURCE_COMMIT))
+        for fn in ("model.glb", "scene.ply", "mesh.ply", "cameras.json"):
+            path = os.path.join(d, fn)
+            if os.path.isfile(path):
+                z.write(path, fn)
+        for sub in ("depth", "images", "views"):
+            folder = os.path.join(d, sub)
+            if os.path.isdir(folder):
+                for fn in sorted(os.listdir(folder)):
+                    z.write(os.path.join(folder, fn), f"{sub}/{fn}")
+        if r.get("model"):
+            readme = README.format(
+                date=time.strftime("%Y-%m-%d"),
+                version=VERSION,
+                workflow=r.get("workflow", "3d_pixal3d_multi_views"),
+            )
+        else:
+            readme = LEGACY_README.format(
+                date=time.strftime("%Y-%m-%d"),
+                points=r.get("points"),
+                registered=r.get("registered"),
+                version=r.get("colmapVersion", "legacy"),
+                quality=r.get("quality"),
+            )
+        z.writestr("DOC-TRUOC.txt", readme)
     buf.seek(0)
     return send_file(buf, mimetype="application/zip", as_attachment=True, download_name=f"image3d-{jid}.zip")
 
