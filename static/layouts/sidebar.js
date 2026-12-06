@@ -1,7 +1,7 @@
 /* ============================================================
    SONXIT — Collapsible macOS Left Sidebar (3 Exact Sections)
    1. WORKSPACE: Home, AI Assistant, Projects, Files & Assets
-   2. APPLICATIONS: All 12 AI tools with live 3-dot working indicator
+   2. APPLICATIONS: All 13 AI tools with live 3-dot working indicator
    3. SYSTEM: Tài khoản, Quản trị, Tình trạng máy
    ============================================================ */
 
@@ -29,6 +29,7 @@ const APP_ORDER = [
   'trading',
   'worldview',
   'webdesigner',
+  'image3d',
 ];
 
 export function renderSidebar(containerEl) {
@@ -58,7 +59,7 @@ export function renderSidebar(containerEl) {
       { id: 'files', name: 'Files & Assets', route: '/files', icon: 'files', badge: workspaceStore.files.length || '' },
     ];
 
-    // Section 2: APPLICATIONS (exact order of all 12 AI tools)
+    // Section 2: APPLICATIONS (exact order of all 13 AI tools)
     const appMods = APP_ORDER
       .map((id) => moduleRegistry.getModuleById(id))
       .filter((m) => m && !m.hidden);

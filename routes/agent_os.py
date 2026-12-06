@@ -33,7 +33,7 @@ def _tenant_dir():
 
 @bp.before_request
 def _require_auth():
-    if auth.AUTH_ENABLED and not auth.current_user():
+    if not auth.current_user():
         return jsonify({"error": "Vui lòng đăng nhập để sử dụng ZEROXAI Agent OS", "code": "auth_required"}), 401
 
 

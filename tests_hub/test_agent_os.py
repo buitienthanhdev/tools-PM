@@ -21,6 +21,7 @@ import pytest
 from core.agent_runtime import AgentRun
 from core.hybrid_workspaces import CodeWorkspaceEngine, FileLeaseConflictError, _is_safe_public_url
 from core.event_bus import RunEventBus
+from tests_hub.test_workspace_api import authed_client, flask_app  # noqa: F401  (shared fixtures)
 
 
 def test_at01_to_at06_and_at13_full_hybrid_build_run(tmp_path, flask_app):

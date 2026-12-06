@@ -126,7 +126,7 @@ const webdesignerModule = lazyModule(
   () => import('../modules/webdesigner/webdesignerModule.js').then((m) => m.webdesignerModule));
 const image3dModule = lazyModule(
   { id: 'image3d', name: 'Image 3D', route: '/image-3D', icon: '🧊', category: 'Design AI', status: 'active',
-    description: 'Tải một hoặc nhiều ảnh của cùng một cảnh, VGGT (Meta AI) dựng lại thành đám mây điểm 3D màu, độ sâu và vị trí máy ảnh; xoay xem ngay trên web, xuất PLY.' },
+    description: 'Tải một bảng ảnh gồm bốn góc của cùng một nhân vật; Pixal3D Multi-View dựng mô hình 3D GLB có texture.' },
   () => import('../modules/image3d/image3dModule.js').then((m) => m.image3dModule));
 const adminModule = lazyModule(
   { id: 'admin', name: 'Quản trị', route: '/admin', icon: '🛡️', category: 'Platform', status: 'active', hidden: true,

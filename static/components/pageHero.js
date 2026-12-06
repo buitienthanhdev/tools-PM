@@ -8,10 +8,10 @@ import { svgIcon } from './icons.js';
 
 const APP_ORDER = [
   'whisper', 'voxcpm', 'image', 'genreport', 'legal', 'spacet',
-  'reviewingcv', 'accounting', 'video', 'trading', 'worldview', 'webdesigner',
+  'reviewingcv', 'accounting', 'video', 'trading', 'worldview', 'webdesigner', 'image3d',
 ];
 
-/** Số thứ tự 01..12 đúng thứ tự Applications trên thanh bên. */
+/** Số thứ tự 01..13 đúng thứ tự Applications trên thanh bên. */
 export function moduleNumber(mod) {
   const idx = APP_ORDER.indexOf(mod.id);
   if (idx >= 0) return String(idx + 1).padStart(2, '0');
