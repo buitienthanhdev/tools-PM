@@ -139,6 +139,9 @@ def _analyze(job):
                           should_abort=lambda: job.get("_cancel")):
                 seg = pixal3d.segment(cfg, need)
             for n, (rgba, matted) in seg.items():
+                if matted:
+                    rgba, fix = analysis.clean_mask(originals[n], rgba)
+                    per_view[n]["maskCleanup"] = fix
                 cutouts[n] = rgba
                 per_view[n]["segmentation"] = "BiRefNet" if matted else "alpha có sẵn"
         for n in cutouts:

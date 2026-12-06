@@ -7,13 +7,16 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const toast = (message, type = 'info') => eventBus.emit('toast:show', { message, type });
 const API = '/api/image3d';
 const VIEWS = ['front', 'right', 'back', 'left'];
-const LABEL = { front: 'Trước', right: 'Phải', back: 'Sau', left: 'Trái', top: 'Trên', bottom: 'Dưới' };
-const DEG = { front: '0°', right: '90°', back: '180°', left: '270°' };
+// Quy ước theo PHÍA CỦA VẬT (như bản vẽ nhân vật: 右側面 = bên phải nhân vật). Khoá nội bộ theo camera rig:
+// "left" = camera bên trái người xem = thấy bên PHẢI của vật (vật quay mặt sang phải ảnh); "right" ngược lại.
+const SHOW = ['front', 'left', 'back', 'right']; // thứ tự hiển thị: Trước · Phải · Sau · Trái
+const LABEL = { front: 'Trước', left: 'Phải', back: 'Sau', right: 'Trái', top: 'Trên', bottom: 'Dưới' };
+const DEG = { front: '0°', left: '90°', back: '180°', right: '270°' };
 const HINT = {
   front: 'Nhìn thẳng mặt trước',
-  right: 'Máy ảnh bên phải bạn — vật quay mặt sang TRÁI ảnh',
+  left: 'Bên PHẢI của vật — vật quay mặt sang PHẢI ảnh',
   back: 'Nhìn thẳng phía sau',
-  left: 'Máy ảnh bên trái bạn — vật quay mặt sang PHẢI ảnh',
+  right: 'Bên TRÁI của vật — vật quay mặt sang TRÁI ảnh',
 };
 const STAGES = [ // thứ tự pipeline thật (Hub + service); mỗi mục chỉ ✓ khi job đã đi qua
   ['validate', 'Kiểm tra ảnh'], ['segment', 'Tách nền (BiRefNet)'], ['normalize', 'Chuẩn hoá tỉ lệ & tâm'], ['crossview', 'Đối chiếu 4 góc'],
@@ -360,8 +363,8 @@ export const image3dModule = {
               Cùng một vật, cùng tư thế, thấy trọn vật trong cả 4 ảnh.</div>
             <div class="i3-row mt">
               <select id="i3-sheet-order" class="btn btn-secondary btn-sm" title="Thứ tự cột từ trái sang phải">
-                <option value="front,left,back,right">Ảnh ghép: Trước·Trái·Sau·Phải</option>
-                <option value="front,right,back,left">Ảnh ghép: Trước·Phải·Sau·Trái</option>
+                <option value="front,left,back,right">Ảnh ghép: Trước·Phải·Sau·Trái (bên phải vật ở cột 2)</option>
+                <option value="front,right,back,left">Ảnh ghép: Trước·Trái·Sau·Phải (bên trái vật ở cột 2)</option>
               </select>
               <input type="file" id="i3-sheet" accept="image/png,image/jpeg,image/webp" hidden>
               <button class="btn btn-secondary btn-sm" id="i3-swap" title="Đổi ảnh Trái ↔ Phải">⇄ Đổi Trái/Phải</button>
@@ -388,7 +391,7 @@ export const image3dModule = {
             <div class="empty" id="i3-vp-empty"><b>Chưa có mô hình</b>Tải 4 ảnh, phân tích rồi bấm “Dựng 3D”. Hoặc chọn một bản dựng trong lịch sử.</div>
             <div class="i3-loading" id="i3-vp-load" hidden></div>
             <div class="i3-tb t" id="i3-tb" hidden>
-              <div class="grp" id="i3-cams">${['front', 'right', 'back', 'left', 'top', 'bottom', 'iso'].map((v) => `<button data-cam="${v}">${{ front: 'TRƯỚC', right: 'PHẢI', back: 'SAU', left: 'TRÁI', top: 'TRÊN', bottom: 'DƯỚI', iso: 'ISO' }[v]}</button>`).join('')}<button data-cam="reset" title="Đặt lại camera">↺</button></div>
+              <div class="grp" id="i3-cams">${['front', 'left', 'back', 'right', 'top', 'bottom', 'iso'].map((v) => `<button data-cam="${v}">${{ front: 'TRƯỚC', left: 'PHẢI', back: 'SAU', right: 'TRÁI', top: 'TRÊN', bottom: 'DƯỚI', iso: 'ISO' }[v]}</button>`).join('')}<button data-cam="reset" title="Đặt lại camera">↺</button></div>
               <div class="grp" id="i3-proj"><button data-proj="persp" class="on">Phối cảnh</button><button data-proj="ortho">Trực giao</button></div>
               <div class="grp" id="i3-modes">${[['pbr', 'Vật liệu PBR'], ['albedo', 'Texture'], ['solid', 'Khối'], ['wire', 'Lưới'], ['normals', 'Pháp tuyến'], ['observed', 'Thấy / suy ra']].map(([k, t]) => `<button data-mode="${k}" ${k === 'pbr' ? 'class="on"' : ''}>${t}</button>`).join('')}</div>
             </div>
@@ -421,7 +424,7 @@ export const image3dModule = {
     const pickers = {};
     const drawSlots = () => {
       const an = s.job?.analysis;
-      $('i3-slots').innerHTML = VIEWS.map((v) => {
+      $('i3-slots').innerHTML = SHOW.map((v) => {
         const x = s.slots[v];
         const iss = (an?.issues || []).filter((i) => i.view === v && i.level !== 'info');
         const lvl = iss.some((i) => i.level === 'error') ? 'err' : iss.length ? 'warn' : '';
@@ -434,7 +437,7 @@ export const image3dModule = {
       }).join('');
       const n = VIEWS.filter((v) => s.slots[v]).length;
       $('i3-analyze').disabled = n !== 4 || ['analyzing', 'running'].includes(s.job?.status) || !s.status?.ready;
-      $('i3-slot-note').textContent = n === 4 ? '' : `Còn thiếu ${4 - n} góc: ${VIEWS.filter((v) => !s.slots[v]).map((v) => LABEL[v]).join(', ')}`;
+      $('i3-slot-note').textContent = n === 4 ? '' : `Còn thiếu ${4 - n} góc: ${SHOW.filter((v) => !s.slots[v]).map((v) => LABEL[v]).join(', ')}`;
     };
     const setSlot = (v, f) => {
       if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { toast(`${f.name}: chỉ nhận PNG, JPG, WEBP`, 'warning'); return; }
@@ -468,7 +471,7 @@ export const image3dModule = {
     slotsEl.ondrop = (e) => {
       const slot = e.target.closest('[data-slot]'); if (!slot) return; e.preventDefault(); slot.classList.remove('on');
       const files = [...e.dataTransfer.files];
-      if (files.length === 4) { VIEWS.forEach((v, i) => setSlot(v, files[i])); toast('Đã xếp 4 ảnh theo thứ tự chọn: Trước, Phải, Sau, Trái — kiểm tra lại từng ô', 'info'); } else if (files[0]) maybeSheet(slot.dataset.slot, files[0]);
+      if (files.length === 4) { SHOW.forEach((v, i) => setSlot(v, files[i])); toast('Đã xếp 4 ảnh theo thứ tự chọn: Trước, Phải, Sau, Trái — kiểm tra lại từng ô', 'info'); } else if (files[0]) maybeSheet(slot.dataset.slot, files[0]);
     };
     $('i3-swap').onclick = () => { [s.slots.left, s.slots.right] = [s.slots.right, s.slots.left]; s.dirtyInputs = true; drawSlots(); };
     // Tách ảnh ghép: tìm các khoảng trống (nền trong suốt hoặc cùng màu nền) để cắt đúng giữa các vật;
@@ -532,7 +535,7 @@ export const image3dModule = {
       $('i3-an-body').innerHTML = `
         <div class="i3-small" style="margin-bottom:6px">${errs ? `<b style="color:var(--rose)">${errs} lỗi chặn</b> · ` : ''}${warns} cảnh báo · ${issues.length - errs - warns} ghi chú</div>
         <table class="i3-tbl"><tr><th>Góc</th><th>Cỡ</th><th>Độ nét</th><th>Tách nền</th><th>Vật (px)</th></tr>
-        ${VIEWS.map((v) => { const x = an.views?.[v] || {}; const m = x.mask || {}; return `<tr><td>${LABEL[v]}</td><td>${x.width}×${x.height}</td><td>${x.blur ?? '—'}</td><td>${esc(x.segmentation || '—')}</td><td>${m.objectWidth ?? '—'}×${m.objectHeight ?? '—'}</td></tr>`; }).join('')}</table>
+        ${SHOW.map((v) => { const x = an.views?.[v] || {}; const m = x.mask || {}; return `<tr><td>${LABEL[v]}</td><td>${x.width}×${x.height}</td><td>${x.blur ?? '—'}</td><td>${esc(x.segmentation || '—')}</td><td>${m.objectWidth ?? '—'}×${m.objectHeight ?? '—'}</td></tr>`; }).join('')}</table>
         ${an.normalization ? `<dl class="i3-kv" style="margin-top:8px">
           <dt>Trước ↔ Sau (lật)</dt><dd>IoU ${fb.mirrorIoU ?? '—'} · lệch rộng ${fb.widthRelDiff != null ? Math.round(fb.widthRelDiff * 100) + '%' : '—'}</dd>
           <dt>Phải ↔ Trái (lật)</dt><dd>IoU ${rl.mirrorIoU ?? '—'} · lệch rộng ${rl.widthRelDiff != null ? Math.round(rl.widthRelDiff * 100) + '%' : '—'}</dd>
@@ -540,7 +543,7 @@ export const image3dModule = {
           <dt>ΔE màu lớn nhất</dt><dd>${cv.meanColorDeltaE ? Math.max(...Object.values(cv.meanColorDeltaE)) : '—'}</dd></dl>` : ''}
         <div class="i3-issues">${issues.map((i) => `<div class="i3-issue ${i.level}">${i.view ? `<b>${LABEL[i.view]}:</b> ` : ''}${esc(i.msg)}</div>`).join('') || '<div class="i3-issue info">Không phát hiện vấn đề với các ngưỡng kiểm tra.</div>'}</div>
         ${an.normalization ? `<div class="i3-hint">Đầu vào thực tế của mô hình (đã tách nền, cùng tỉ lệ, căn tâm):</div>
-          <div class="i3-cmp" style="grid-template-columns:repeat(4,1fr);gap:4px;margin-top:4px">${VIEWS.map((v) => `<img src="${file(j, `views/${v}.png`)}" alt="${LABEL[v]} chuẩn hoá" title="${LABEL[v]}" loading="lazy">`).join('')}</div>` : ''}`;
+          <div class="i3-cmp" style="grid-template-columns:repeat(4,1fr);gap:4px;margin-top:4px">${SHOW.map((v) => `<img src="${file(j, `views/${v}.png`)}" alt="${LABEL[v]} chuẩn hoá" title="${LABEL[v]}" loading="lazy">`).join('')}</div>` : ''}`;
     };
 
     /* ── Cấu hình ── */
@@ -626,7 +629,7 @@ export const image3dModule = {
         : `<a class="btn btn-secondary btn-sm" data-exp="${k}" href="${API}/jobs/${j.id}/export/${k}">${t}</a>`).join('') + `<a class="btn btn-primary btn-sm" style="grid-column:1/-1" href="${API}/jobs/${j.id}/download">Tải trọn dự án (.zip)</a>`;
       $('i3-exp-note').textContent = 'GLB giữ nguyên hình học, UV, texture PBR. OBJ giữ UV + texture màu nền. PLY lưu màu theo đỉnh. STL chỉ có hình học. FBX: chưa hỗ trợ (máy chủ không có Blender/FBX SDK). OBJ/PLY/STL tạo lần đầu mất vài giây.';
       if (r?.viewMetrics) {
-        $('i3-cmp').innerHTML = `<div class="i3-cmp">${VIEWS.map((v) => { const vm = r.viewMetrics[v] || {}; return `<figure><div class="pair">
+        $('i3-cmp').innerHTML = `<div class="i3-cmp">${SHOW.map((v) => { const vm = r.viewMetrics[v] || {}; return `<figure><div class="pair">
           <img src="${file(j, `views/${v}.png`)}" alt="${LABEL[v]} tham chiếu" loading="lazy" title="Ảnh tham chiếu (đã chuẩn hoá)">
           <img src="${file(j, `renders/${v}.png`)}" alt="${LABEL[v]} render" loading="lazy" title="Mô hình render lại từ camera ${LABEL[v]}"></div>
           <figcaption><b>${LABEL[v]}</b><span>IoU ${vm.silhouetteIoU ?? '—'} · ΔE ${vm.colorDeltaE ?? '—'}</span></figcaption></figure>`; }).join('')}</div>

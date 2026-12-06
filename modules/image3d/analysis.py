@@ -1,8 +1,9 @@
 """Phân tích & chuẩn hoá 4 ảnh Front/Right/Back/Left (chạy trên Hub, CPU: numpy + Pillow + scipy).
 
-Quy ước góc nhìn (khớp camera_rig.json của Pixal3D, đã kiểm bằng render lại mô hình):
-  front = nhìn thẳng mặt trước;  right = máy ảnh đặt bên PHẢI người xem (vật quay mặt sang TRÁI ảnh);
-  back  = phía sau;               left  = máy ảnh bên TRÁI người xem (vật quay mặt sang PHẢI ảnh).
+Khoá góc nhìn theo camera rig của Pixal3D (đã kiểm bằng render lại mô hình):
+  front = nhìn thẳng mặt trước;  right = camera bên phải người xem = thấy bên TRÁI của vật (vật quay mặt sang trái ảnh);
+  back  = phía sau;               left  = camera bên trái người xem = thấy bên PHẢI của vật (quay mặt sang phải ảnh).
+Giao diện gọi tên theo phía của VẬT (quy ước bản vẽ nhân vật, 右側面 = bên phải nhân vật): "Phải" = khoá left.
 
 Mọi kiểm tra là phép đo có ngưỡng ghi rõ (THRESHOLDS); kết quả là cảnh báo, không tự sửa nội dung ảnh.
 
@@ -19,7 +20,7 @@ from PIL import Image, ImageOps
 from scipy import ndimage
 
 VIEWS = ("front", "right", "back", "left")
-VIEW_LABELS = {"front": "Trước (0°)", "right": "Phải (90°)", "back": "Sau (180°)", "left": "Trái (270°)"}
+VIEW_LABELS = {"front": "Trước", "left": "Phải (bên phải vật)", "back": "Sau", "right": "Trái (bên trái vật)"}
 FORMATS = {"PNG", "JPEG", "WEBP"}
 OUT_SIZE = 1024
 FILL = 0.9  # cạnh lớn nhất chiếm 90% khung — vật chuẩn hoá trong khối [-0.5,0.5]³, rig nhìn thấy ±0.55 ở tâm
@@ -106,6 +107,32 @@ def inspect_original(name, data):
         if info["borderStd"] > 40:
             issues.append(_issue("warn", "busy_background", "Nền phức tạp — tách nền có thể sót hoặc mất chi tiết", name))
     return im, info, issues
+
+
+def clean_mask(original, rgba, hole_share=0.03, keep_share=0.02):
+    """Làm sạch mặt nạ do BiRefNet tách: bỏ mảnh rời < keep_share mảnh lớn nhất (chữ, nhãn, đường kẻ trên bản vẽ)
+    và lấp lỗ kín < hole_share diện tích vật (vd. tất/kính trắng trên nền trắng bị đục). Lỗ lớn (quai cốc, khe ghế) giữ nguyên.
+    Màu lấy lại từ ảnh gốc. Trả (RGBA mới, thống kê)."""
+    alpha = np.asarray(rgba.getchannel("A"))
+    m = alpha >= 128
+    labels, n = ndimage.label(m)
+    if not n:
+        return rgba, {"removedFragments": 0, "filledHolePx": 0}
+    sizes = np.bincount(labels.ravel())[1:]
+    keep_ids = np.nonzero(sizes >= sizes.max() * keep_share)[0] + 1
+    keep = np.isin(labels, keep_ids)
+    filled = ndimage.binary_fill_holes(keep)
+    holes, nh = ndimage.label(filled & ~keep)
+    add = np.zeros_like(keep)
+    if nh:
+        hs = np.bincount(holes.ravel())[1:]
+        small = np.nonzero(hs < keep.sum() * hole_share)[0] + 1
+        add = np.isin(holes, small)
+    new_a = np.where(keep, alpha, 0)
+    new_a = np.where(add, 255, new_a).astype(np.uint8)
+    out = original.convert("RGB").copy()
+    out.putalpha(Image.fromarray(new_a))
+    return out, {"removedFragments": int(n - len(keep_ids)), "filledHolePx": int(add.sum())}
 
 
 def inspect_cutout(name, rgba):

@@ -12,8 +12,8 @@ vào lưới voxel theo camera của rig cố định (`camera_rig.json`, fov 20
 không ước lượng pose từ ảnh — pose lấy từ nhãn ô (Trước/Phải/Sau/Trái). Mặt trên, mặt dưới và khe khuất **do mô hình suy ra**;
 báo cáo ghi tỉ lệ bề mặt thấy trực tiếp trong 4 ảnh (`observed.areaShare`) và trình xem có chế độ “Thấy / suy ra”.
 
-Quy ước góc (khớp rig, đã kiểm bằng render lại): **Phải** = máy ảnh bên phải người xem → vật quay mặt sang **trái** ảnh;
-**Trái** = máy ảnh bên trái → vật quay mặt sang **phải** ảnh. GLB đầu ra theo chuẩn glTF: Y lên, mặt trước +Z, phải +X.
+Quy ước góc theo PHÍA CỦA VẬT (như bản vẽ nhân vật, 右側面 = bên phải nhân vật): **Phải** = thấy bên phải vật → vật quay mặt sang **phải** ảnh (khoá nội bộ `left`);
+**Trái** = vật quay mặt sang **trái** ảnh (khoá `right`). Mặt nạ BiRefNet được làm sạch: bỏ mảnh vụn (chữ, đường kẻ), lấp lỗ kín < 3% diện tích. GLB đầu ra theo chuẩn glTF: Y lên, mặt trước +Z, phải +X.
 
 ## Pipeline
 
