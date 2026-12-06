@@ -41,6 +41,10 @@ CONFIG_FILE = os.environ.get("PIXAL3D_CONFIG", "pipeline_mv.json")
 REMBG_MODEL = "ZhengPeng7/BiRefNet"
 MAX_IMAGE_BYTES = 64 * 1024 * 1024
 VIEW_NAMES = ("front", "right", "back", "left")
+# Góc chéo tuỳ chọn: ảnh THẬT chụp ở 45°/135°/225°/315°; thêm vào cùng lượt lấy mẫu (rig đa góc nhận V camera bất kỳ)
+DIAG_NAMES = ("front_right", "back_right", "back_left", "front_left")
+AZIMUTH = {"front": 0, "front_right": 45, "right": 90, "back_right": 135, "back": 180, "back_left": 225,
+           "left": 270, "front_left": 315}
 CAMERA_RIG = Path(__file__).with_name("camera_rig.json")
 # Ma trận đưa lưới Pixal3D về hệ glTF: Y lên, mặt trước nhìn +Z (chuẩn glTF 2.0), phải = +X.
 # Kiểm chứng: render lại 4 góc khớp ảnh vào với silhouette IoU ≈ 0.92 (tests_hub/test_image3d.py, GPU).
@@ -178,7 +182,7 @@ def _versions():
 def health():
     with _state_lock:
         state = dict(_state)
-    state.update(engine="Pixal3D Multi-View + TRELLIS.2", versions=_versions(), api=2)
+    state.update(engine="Pixal3D Multi-View + TRELLIS.2", versions=_versions(), api=2, features=["diagonals"])
     return state
 
 
@@ -264,8 +268,11 @@ def _segment(view_bytes):
 
 @app.post("/segment")
 async def segment(front: UploadFile | None = File(None), right: UploadFile | None = File(None),
-                  back: UploadFile | None = File(None), left: UploadFile | None = File(None)):
-    uploads = {"front": front, "right": right, "back": back, "left": left}
+                  back: UploadFile | None = File(None), left: UploadFile | None = File(None),
+                  front_right: UploadFile | None = File(None), back_right: UploadFile | None = File(None),
+                  back_left: UploadFile | None = File(None), front_left: UploadFile | None = File(None)):
+    uploads = {"front": front, "right": right, "back": back, "left": left, "front_right": front_right,
+               "back_right": back_right, "back_left": back_left, "front_left": front_left}
     data = {n: await u.read(MAX_IMAGE_BYTES + 1) for n, u in uploads.items() if u is not None}
     if not data:
         raise HTTPException(status_code=400, detail="No views")
@@ -285,6 +292,33 @@ async def segment(front: UploadFile | None = File(None), right: UploadFile | Non
 
 # ───────────────────────────── /generate ─────────────────────────────
 
+def rig_for(names):
+    """transforms.json cho các góc `names` (góc đầu = front). Hệ của rig Pixal3D: Z lên, camera front ở −Y.
+    Với 4 góc chính kết quả trùng camera_rig.json (kiểm trong test)."""
+    import math
+
+    base = json.loads(CAMERA_RIG.read_text(encoding="utf-8"))
+    dist = abs(base["frames"][0]["transform_matrix"][1][3])
+    frames = []
+    for name in names:
+        a = math.radians(AZIMUTH[name])
+        c, s = round(math.cos(a), 12) + 0.0, round(math.sin(a), 12) + 0.0
+        # cột: trục x camera, trục y (up = +Z), trục z (từ vật về camera), vị trí
+        frames.append({"file_path": f"{name}.png", "name": name, "transform_matrix": [
+            [c, 0.0, s, s * dist], [s, 0.0, -c, -c * dist], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]]})
+    return {"camera_angle_x": base["camera_angle_x"], "mesh_scale": base.get("mesh_scale", 1.0), "frames": frames}
+
+
+def _bundle(root, squares, names, tag):
+    """Ghi ảnh + rig vào thư mục con rồi nạp thành bundle run_mv. squares: {tên camera: PIL RGBA}."""
+    d = Path(root) / tag
+    d.mkdir()
+    for name in names:
+        squares[name].save(d / f"{name}.png", format="PNG")
+    (d / "transforms.json").write_text(json.dumps(rig_for(names)), encoding="utf-8")
+    return _inference_module.load_views(str(d), rembg=None)
+
+
 def _sampler_params(steps):
     return (
         {"steps": steps, "guidance_strength": 7.5, "guidance_rescale": 0.7, "rescale_t": 5.0},
@@ -294,14 +328,14 @@ def _sampler_params(steps):
 
 
 def _quick_iou(mesh, refs):
-    """Silhouette IoU trung bình 4 góc của lưới thô (chưa bake) — dùng để chọn bản dựng tốt nhất."""
+    """Silhouette IoU trung bình các góc có ảnh của lưới thô (chưa bake) — dùng để chọn bản dựng tốt nhất."""
     import numpy as np
     import image3d_quality as quality
 
     m = np.asarray(RAW_TO_GLB, dtype=np.float32)
     verts = mesh.vertices.detach().float().cpu().numpy() @ m.T
     faces = mesh.faces.detach().int().cpu().numpy()
-    renders = quality.render_views(verts, faces, size=256)
+    renders = quality.render_views(verts, faces, views=tuple(refs), size=256)
     scores = quality.compare_views(renders, refs)
     scores["_bounds"] = [verts.min(0).round(3).tolist(), verts.max(0).round(3).tolist(), int(len(faces))]
     return float(np.mean([s["silhouetteIoU"] for k, s in scores.items() if not k.startswith("_")])), scores
@@ -358,7 +392,7 @@ def _generate(view_bytes, cfg, token):
     import image3d_quality as quality
 
     report = {"config": cfg, "warnings": [], "candidates": [], "timings": {}, "versions": _versions(),
-              "method": "Pixal3D multi-view-conditioned generative reconstruction (4 views, fixed camera rig)"}
+              "method": "Pixal3D multi-view-conditioned generative reconstruction (fixed camera rig, " + str(len(view_bytes)) + " views)"}
     t0 = time.monotonic()
     torch.cuda.reset_peak_memory_stats()
     _current["token"] = token
@@ -367,19 +401,21 @@ def _generate(view_bytes, cfg, token):
             views_dir = Path(temp_dir)
             _set_progress(token, stage="load_views")
             rembg = _inference_module.make_rembg(_pipeline)
-            refs = {}
-            for name in VIEW_NAMES:
+            names = [n for n in VIEW_NAMES + DIAG_NAMES if n in view_bytes]
+            report["views"] = names
+            squares, refs = {}, {}
+            for name in names:
                 image = _open_image(view_bytes[name], name)
                 if not _has_alpha(image):
                     rgba = rembg(image.convert("RGB")).convert("RGBA")
                     report["warnings"].append(f"{name}: ảnh không có alpha, đã tách nền lại trong service")
                 else:
                     rgba = image.convert("RGBA")
-                square = square_view(rgba)
-                square.save(views_dir / f"{name}.png", format="PNG")
-                refs[name] = np.asarray(square.resize((256, 256), Image.Resampling.LANCZOS))
-            (views_dir / "transforms.json").write_text(CAMERA_RIG.read_text(encoding="utf-8"), encoding="utf-8")
-            views = _inference_module.load_views(str(views_dir), rembg=rembg)
+                squares[name] = square_view(rgba)
+                refs[name] = np.asarray(squares[name].resize((256, 256), Image.Resampling.LANCZOS))
+            for name in names:
+                squares[name].save(views_dir / f"{name}.png", format="PNG")
+            views = _bundle(views_dir, squares, names, "main")
             _inference_module.check_main_view(views)
             report["timings"]["prepare"] = round(time.monotonic() - t0, 1)
 
@@ -417,18 +453,18 @@ def _generate(view_bytes, cfg, token):
             t3 = time.monotonic()
             _set_progress(token, stage="evaluate")
             v, f, uv, texture = quality.load_glb(str(model_path))
-            render_names = ("front", "right", "back", "left", "top", "bottom")
+            render_names = (*names, "top", "bottom")
             renders = quality.render_views(v, f, uv, texture, views=render_names, size=512)
-            full_refs = {n: np.asarray(Image.open(views_dir / f"{n}.png").convert("RGBA").resize((512, 512), Image.Resampling.LANCZOS)) for n in VIEW_NAMES}
+            full_refs = {n: np.asarray(Image.open(views_dir / f"{n}.png").convert("RGBA").resize((512, 512), Image.Resampling.LANCZOS)) for n in names}
             report["viewMetrics"] = quality.compare_views(renders, full_refs)
             report["mesh"] = quality.mesh_stats(v, f, uv, texture)
-            observed = quality.observed_faces(v, f)
+            observed = quality.observed_faces(v, f, views=tuple(names))
             tri = v[f]
             areas = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1) / 2
             report["observed"] = {
                 "faceShare": round(float(observed.mean()), 4),
                 "areaShare": round(float(areas[observed].sum() / max(areas.sum(), 1e-12)), 4),
-                "definition": "mặt thấy trực tiếp từ ≥1 trong 4 camera (raster 1024 px, có che khuất); phần còn lại do mô hình suy ra",
+                "definition": f"mặt thấy trực tiếp từ ≥1 trong {len(names)} camera (raster 1024 px, có che khuất); phần còn lại do mô hình suy ra",
             }
             report["timings"]["evaluate"] = round(time.monotonic() - t3, 1)
             report["timings"]["total"] = round(time.monotonic() - t0, 1)
@@ -450,7 +486,9 @@ def _generate(view_bytes, cfg, token):
 
 @app.post("/generate")
 async def generate(front: UploadFile = File(...), right: UploadFile = File(...), back: UploadFile = File(...),
-                   left: UploadFile = File(...), config: str = Form(...), token: str = Form(...)):
+                   left: UploadFile = File(...), config: str = Form(...), token: str = Form(...),
+                   front_right: UploadFile | None = File(None), back_right: UploadFile | None = File(None),
+                   back_left: UploadFile | None = File(None), front_left: UploadFile | None = File(None)):
     try:
         cfg = json.loads(config)
         for key in ("pipeline", "steps", "max_num_tokens", "decimation_target", "texture_size", "remesh", "candidates", "seed"):
@@ -459,11 +497,13 @@ async def generate(front: UploadFile = File(...), right: UploadFile = File(...),
         raise HTTPException(status_code=400, detail=f"Invalid config: {exc}") from exc
     if not (1 <= len(token) <= 64 and token.isalnum()):
         raise HTTPException(status_code=400, detail="Invalid token")
-    uploads = {"front": front, "right": right, "back": back, "left": left}
-    view_bytes = {n: await u.read(MAX_IMAGE_BYTES + 1) for n, u in uploads.items()}
+    uploads = {"front": front, "right": right, "back": back, "left": left, "front_right": front_right,
+               "back_right": back_right, "back_left": back_left, "front_left": front_left}
+    view_bytes = {n: await u.read(MAX_IMAGE_BYTES + 1) for n, u in uploads.items() if u is not None}
     _acquire()
     _set_progress(token, stage="queued", cancel=False, stepsDone=0,
-                  stepsTotal=4 * cfg["steps"] * cfg["candidates"], started=time.time())
+                  stepsTotal=4 * cfg["steps"] * cfg["candidates"],
+                  started=time.time())
     try:
         data = await run_in_threadpool(_generate, view_bytes, cfg, token)
         _set_progress(token, stage="done")

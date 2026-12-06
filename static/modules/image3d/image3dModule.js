@@ -10,20 +10,28 @@ const VIEWS = ['front', 'right', 'back', 'left'];
 // Quy ước theo PHÍA CỦA VẬT (như bản vẽ nhân vật: 右側面 = bên phải nhân vật). Khoá nội bộ theo camera rig:
 // "left" = camera bên trái người xem = thấy bên PHẢI của vật (vật quay mặt sang phải ảnh); "right" ngược lại.
 const SHOW = ['front', 'left', 'back', 'right']; // thứ tự hiển thị: Trước · Phải · Sau · Trái
-const LABEL = { front: 'Trước', left: 'Phải', back: 'Sau', right: 'Trái', top: 'Trên', bottom: 'Dưới' };
-const DEG = { front: '0°', left: '90°', back: '180°', right: '270°' };
+// Góc chéo tuỳ chọn (ảnh THẬT chụp chéo 45°), khoá theo camera nội bộ, nhãn theo phía của vật
+const DIAG_SHOW = ['front_left', 'back_left', 'back_right', 'front_right'];
+const ALLV = [...SHOW, ...DIAG_SHOW];
+const LABEL = { front: 'Trước', left: 'Phải', back: 'Sau', right: 'Trái', top: 'Trên', bottom: 'Dưới',
+  front_left: 'Trước-phải', back_left: 'Sau-phải', back_right: 'Sau-trái', front_right: 'Trước-trái' };
+const DEG = { front: '0°', left: '90°', back: '180°', right: '270°', front_left: '45°', back_left: '135°', back_right: '225°', front_right: '315°' };
 const HINT = {
   front: 'Nhìn thẳng mặt trước',
   left: 'Bên PHẢI của vật — vật quay mặt sang PHẢI ảnh',
   back: 'Nhìn thẳng phía sau',
   right: 'Bên TRÁI của vật — vật quay mặt sang TRÁI ảnh',
+  front_left: 'Chéo giữa mặt trước và bên phải vật',
+  back_left: 'Chéo giữa mặt sau và bên phải vật',
+  back_right: 'Chéo giữa mặt sau và bên trái vật',
+  front_right: 'Chéo giữa mặt trước và bên trái vật',
 };
 const STAGES = [ // thứ tự pipeline thật (Hub + service); mỗi mục chỉ ✓ khi job đã đi qua
   ['validate', 'Kiểm tra ảnh'], ['segment', 'Tách nền (BiRefNet)'], ['normalize', 'Chuẩn hoá tỉ lệ & tâm'], ['crossview', 'Đối chiếu 4 góc'],
-  ['queue', 'Chờ GPU'], ['upload', 'Gửi ảnh tới Pixal3D'], ['load_views', 'Nạp camera rig 4 góc'],
+  ['queue', 'Chờ GPU'], ['upload', 'Gửi ảnh tới Pixal3D'], ['load_views', 'Nạp camera rig'],
   ['sparse', 'Cấu trúc thưa 3D'], ['shape_lr', 'Hình học 512'], ['shape_hr', 'Hình học độ phân giải cao'], ['texture', 'Texture PBR'],
   ['select', 'Chấm silhouette bản dựng'], ['cleanup', 'Dọn mảnh rời'], ['bake', 'Giản lược lưới · UV · bake texture'],
-  ['evaluate', 'Render 4 góc & đo chất lượng'], ['save', 'Lưu kết quả'],
+  ['evaluate', 'Render lại các góc & đo chất lượng'], ['save', 'Lưu kết quả'],
 ];
 const STAGE_IDX = Object.fromEntries(STAGES.map(([k], i) => [k, i]));
 const fmtB = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
@@ -239,6 +247,9 @@ const CSS = `
 .i3-sheetdrop span{font-size:11.5px;color:var(--text-muted)}
 .i3-sheetdrop.on,.i3-sheetdrop:hover{border-style:solid}
 .i3-slots{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.i3-slots.diag{grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.i3-slots.diag .ph{font-size:10.5px;padding:18px 3px 0}.i3-slots.diag .ph b{font-size:11.5px}.i3-slots.diag .lb{font-size:10px;padding:0 5px}
+.i3-diag{margin-top:10px;font-size:12.5px}.i3-diag summary{cursor:pointer;color:var(--text-muted)}
 .i3-slot{position:relative;border:1.5px dashed var(--border-color);border-radius:10px;aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;overflow:hidden;background:repeating-conic-gradient(var(--bg-active) 0 25%,transparent 0 50%) 0 0/14px 14px;transition:border-color .15s}
 .i3-slot:hover,.i3-slot.on{border-color:var(--border-accent)}
 .i3-slot.filled{border-style:solid}
@@ -346,7 +357,7 @@ export const image3dModule = {
     if (!document.querySelector('style[data-image3d-css]')) {
       const st = document.createElement('style'); st.dataset.image3dCss = '2'; st.textContent = CSS; document.head.appendChild(st);
     } else document.querySelector('style[data-image3d-css]').textContent = CSS;
-    const s = (this.s = { el, slots: { front: null, right: null, back: null, left: null }, job: null, status: null, preset: 'high', viewer: null, loadedModel: null });
+    const s = (this.s = { el, slots: Object.fromEntries(ALLV.map((v) => [v, null])), job: null, status: null, preset: 'high', viewer: null, loadedModel: null });
     const alive = () => this.s === s;
 
     el.innerHTML = `<div class="i3">
@@ -359,6 +370,9 @@ export const image3dModule = {
             <div class="i3-sheetdrop" id="i3-sheetdrop" tabindex="0"><b>Nạp 1 ảnh ghép 4 góc</b> — tự cắt ra 4 tấm vào 4 ô bên dưới<br>
               <span>Bấm hoặc kéo thả · ảnh 4 cột (hoặc lưới 2×2) · thứ tự theo ô chọn bên dưới</span></div>
             <div class="i3-slots" id="i3-slots"></div>
+            <details class="i3-diag" id="i3-diag" hidden><summary>Thêm góc chéo 45° (tuỳ chọn) <span id="i3-diag-n"></span></summary>
+              <div class="i3-hint">Chỉ dùng ảnh <b>chụp/vẽ thật</b> ở góc chéo — mỗi góc thêm là thông tin thật cho mô hình, giảm phần phải suy ra. Không bắt buộc đủ 4.</div>
+              <div class="i3-slots diag" id="i3-slots-diag"></div></details>
             <div class="i3-hint">PNG / JPG / WEBP, tối đa <span id="i3-mb">25</span> MB. Nền trong suốt được giữ nguyên; nền thường sẽ được tách tự động.
               Cùng một vật, cùng tư thế, thấy trọn vật trong cả 4 ảnh.</div>
             <div class="i3-row mt">
@@ -367,8 +381,9 @@ export const image3dModule = {
                 <option value="front,right,back,left">Ảnh ghép: Trước·Trái·Sau·Phải (bên trái vật ở cột 2)</option>
               </select>
               <input type="file" id="i3-sheet" accept="image/png,image/jpeg,image/webp" hidden>
-              <button class="btn btn-secondary btn-sm" id="i3-swap" title="Đổi ảnh Trái ↔ Phải">⇄ Đổi Trái/Phải</button>
+              <button class="btn btn-secondary btn-sm" id="i3-swap" title="Đổi ảnh Trái ↔ Phải (cả góc chéo)">⇄ Đổi Trái/Phải</button>
             </div>
+            <label class="i3-small" style="display:flex;gap:6px;align-items:center;margin-top:8px" title="So màu mép ảnh cạnh với ảnh Trước/Sau; nghi đặt ngược thì tự đổi và ghi rõ trong phần Phân tích"><input type="checkbox" id="i3-lrauto" checked> Tự kiểm tra hướng Trái/Phải</label>
             <div class="i3-row mt"><button class="btn btn-primary" id="i3-analyze" disabled>Phân tích 4 ảnh</button>
               <span class="i3-small" id="i3-slot-note"></span></div>
           </section>
@@ -424,7 +439,7 @@ export const image3dModule = {
     const pickers = {};
     const drawSlots = () => {
       const an = s.job?.analysis;
-      $('i3-slots').innerHTML = SHOW.map((v) => {
+      const slotHtml = (v) => {
         const x = s.slots[v];
         const iss = (an?.issues || []).filter((i) => i.view === v && i.level !== 'info');
         const lvl = iss.some((i) => i.level === 'error') ? 'err' : iss.length ? 'warn' : '';
@@ -434,7 +449,12 @@ export const image3dModule = {
             <div class="st ${lvl}">${lvl ? esc(iss[0].msg) : `${esc(x.name)}${x.remote ? ' · đã lưu trên máy chủ' : ` · ${fmtB(x.size)}`}`}</div>`
             : `<div class="ph"><b>${LABEL[v]}</b>${esc(HINT[v])}<br>Bấm hoặc kéo thả ảnh</div>`}
         </div>`;
-      }).join('');
+      };
+      $('i3-slots').innerHTML = SHOW.map(slotHtml).join('');
+      $('i3-slots-diag').innerHTML = DIAG_SHOW.map(slotHtml).join('');
+      const nd = DIAG_SHOW.filter((v) => s.slots[v]).length;
+      $('i3-diag-n').textContent = nd ? `· ${nd} ảnh` : '';
+      if (nd) $('i3-diag').open = true;
       const n = VIEWS.filter((v) => s.slots[v]).length;
       $('i3-analyze').disabled = n !== 4 || ['analyzing', 'running'].includes(s.job?.status) || !s.status?.ready;
       $('i3-slot-note').textContent = n === 4 ? '' : `Còn thiếu ${4 - n} góc: ${SHOW.filter((v) => !s.slots[v]).map((v) => LABEL[v]).join(', ')}`;
@@ -448,7 +468,7 @@ export const image3dModule = {
       s.dirtyInputs = true;
       drawSlots();
     };
-    for (const v of VIEWS) {
+    for (const v of ALLV) {
       const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp'; inp.hidden = true;
       inp.onchange = () => { if (inp.files[0]) maybeSheet(v, inp.files[0]); inp.value = ''; };
       el.appendChild(inp); pickers[v] = inp;
@@ -458,22 +478,28 @@ export const image3dModule = {
       try { const b = await createImageBitmap(f); if (b.width / b.height >= 2.2) { splitSheet(f); return; } } catch { /* để setSlot báo lỗi */ }
       setSlot(v, f);
     };
-    const slotsEl = $('i3-slots');
-    slotsEl.onclick = (e) => {
-      const slot = e.target.closest('[data-slot]'); if (!slot) return;
-      const v = slot.dataset.slot, act = e.target.closest('[data-act]')?.dataset.act;
-      if (act === 'remove') { URL.revokeObjectURL(s.slots[v].url); s.slots[v] = null; s.dirtyInputs = true; drawSlots(); return; }
-      pickers[v].click();
+    const bindSlots = (slotsEl, multi) => {
+      slotsEl.onclick = (e) => {
+        const slot = e.target.closest('[data-slot]'); if (!slot) return;
+        const v = slot.dataset.slot, act = e.target.closest('[data-act]')?.dataset.act;
+        if (act === 'remove') { URL.revokeObjectURL(s.slots[v].url); s.slots[v] = null; s.dirtyInputs = true; drawSlots(); return; }
+        pickers[v].click();
+      };
+      slotsEl.onkeydown = (e) => { const slot = e.target.closest('[data-slot]'); if (slot && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pickers[slot.dataset.slot].click(); } };
+      slotsEl.ondragover = (e) => { const slot = e.target.closest('[data-slot]'); if (!slot) return; e.preventDefault(); slotsEl.querySelectorAll('.on').forEach((x) => x.classList.remove('on')); slot.classList.add('on'); };
+      slotsEl.ondragleave = (e) => e.target.closest('[data-slot]')?.classList.remove('on');
+      slotsEl.ondrop = (e) => {
+        const slot = e.target.closest('[data-slot]'); if (!slot) return; e.preventDefault(); slot.classList.remove('on');
+        const files = [...e.dataTransfer.files];
+        if (multi && files.length === 4) { SHOW.forEach((v, i) => setSlot(v, files[i])); toast('Đã xếp 4 ảnh theo thứ tự chọn: Trước, Phải, Sau, Trái — kiểm tra lại từng ô', 'info'); } else if (files[0]) maybeSheet(slot.dataset.slot, files[0]);
+      };
     };
-    slotsEl.onkeydown = (e) => { const slot = e.target.closest('[data-slot]'); if (slot && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pickers[slot.dataset.slot].click(); } };
-    slotsEl.ondragover = (e) => { const slot = e.target.closest('[data-slot]'); if (!slot) return; e.preventDefault(); slotsEl.querySelectorAll('.on').forEach((x) => x.classList.remove('on')); slot.classList.add('on'); };
-    slotsEl.ondragleave = (e) => e.target.closest('[data-slot]')?.classList.remove('on');
-    slotsEl.ondrop = (e) => {
-      const slot = e.target.closest('[data-slot]'); if (!slot) return; e.preventDefault(); slot.classList.remove('on');
-      const files = [...e.dataTransfer.files];
-      if (files.length === 4) { SHOW.forEach((v, i) => setSlot(v, files[i])); toast('Đã xếp 4 ảnh theo thứ tự chọn: Trước, Phải, Sau, Trái — kiểm tra lại từng ô', 'info'); } else if (files[0]) maybeSheet(slot.dataset.slot, files[0]);
+    bindSlots($('i3-slots'), true);
+    bindSlots($('i3-slots-diag'), false);
+    $('i3-swap').onclick = () => {
+      for (const [a, b] of [['left', 'right'], ['front_left', 'front_right'], ['back_left', 'back_right']]) [s.slots[a], s.slots[b]] = [s.slots[b], s.slots[a]];
+      s.dirtyInputs = true; drawSlots();
     };
-    $('i3-swap').onclick = () => { [s.slots.left, s.slots.right] = [s.slots.right, s.slots.left]; s.dirtyInputs = true; drawSlots(); };
     // Tách ảnh ghép: tìm các khoảng trống (nền trong suốt hoặc cùng màu nền) để cắt đúng giữa các vật;
     // không tìm được đúng 4 vật thì chia đều. Ảnh gần vuông (< 1.6:1) được coi là lưới 2×2.
     const splitSheet = async (f) => {
@@ -535,15 +561,16 @@ export const image3dModule = {
       $('i3-an-body').innerHTML = `
         <div class="i3-small" style="margin-bottom:6px">${errs ? `<b style="color:var(--rose)">${errs} lỗi chặn</b> · ` : ''}${warns} cảnh báo · ${issues.length - errs - warns} ghi chú</div>
         <table class="i3-tbl"><tr><th>Góc</th><th>Cỡ</th><th>Độ nét</th><th>Tách nền</th><th>Vật (px)</th></tr>
-        ${SHOW.map((v) => { const x = an.views?.[v] || {}; const m = x.mask || {}; return `<tr><td>${LABEL[v]}</td><td>${x.width}×${x.height}</td><td>${x.blur ?? '—'}</td><td>${esc(x.segmentation || '—')}</td><td>${m.objectWidth ?? '—'}×${m.objectHeight ?? '—'}</td></tr>`; }).join('')}</table>
+        ${ALLV.filter((v) => an.views?.[v]).map((v) => { const x = an.views?.[v] || {}; const m = x.mask || {}; return `<tr><td>${LABEL[v]}</td><td>${x.width}×${x.height}</td><td>${x.blur ?? '—'}</td><td>${esc(x.segmentation || '—')}</td><td>${m.objectWidth ?? '—'}×${m.objectHeight ?? '—'}</td></tr>`; }).join('')}</table>
         ${an.normalization ? `<dl class="i3-kv" style="margin-top:8px">
           <dt>Trước ↔ Sau (lật)</dt><dd>IoU ${fb.mirrorIoU ?? '—'} · lệch rộng ${fb.widthRelDiff != null ? Math.round(fb.widthRelDiff * 100) + '%' : '—'}</dd>
           <dt>Phải ↔ Trái (lật)</dt><dd>IoU ${rl.mirrorIoU ?? '—'} · lệch rộng ${rl.widthRelDiff != null ? Math.round(rl.widthRelDiff * 100) + '%' : '—'}</dd>
+          ${an.lrOrientation?.score != null ? `<dt>Hướng Trái/Phải</dt><dd>${an.lrOrientation.swapped ? '<b>đã tự đổi</b>' : Math.abs(an.lrOrientation.score) < 0.05 ? 'không kết luận được (trước/sau giống màu)' : 'khớp cách đặt'} · điểm màu ${an.lrOrientation.score > 0 ? '+' : ''}${an.lrOrientation.score}</dd>` : ''}
           <dt>Chênh độ phóng</dt><dd>${cv.zoomSpread ?? '—'}× → đã đưa về cùng chiều cao</dd>
           <dt>ΔE màu lớn nhất</dt><dd>${cv.meanColorDeltaE ? Math.max(...Object.values(cv.meanColorDeltaE)) : '—'}</dd></dl>` : ''}
         <div class="i3-issues">${issues.map((i) => `<div class="i3-issue ${i.level}">${i.view ? `<b>${LABEL[i.view]}:</b> ` : ''}${esc(i.msg)}</div>`).join('') || '<div class="i3-issue info">Không phát hiện vấn đề với các ngưỡng kiểm tra.</div>'}</div>
         ${an.normalization ? `<div class="i3-hint">Đầu vào thực tế của mô hình (đã tách nền, cùng tỉ lệ, căn tâm):</div>
-          <div class="i3-cmp" style="grid-template-columns:repeat(4,1fr);gap:4px;margin-top:4px">${SHOW.map((v) => `<img src="${file(j, `views/${v}.png`)}" alt="${LABEL[v]} chuẩn hoá" title="${LABEL[v]}" loading="lazy">`).join('')}</div>` : ''}`;
+          <div class="i3-cmp" style="grid-template-columns:repeat(4,1fr);gap:4px;margin-top:4px">${ALLV.filter((v) => an.views?.[v]).map((v) => `<img src="${file(j, `views/${v}.png`)}" alt="${LABEL[v]} chuẩn hoá" title="${LABEL[v]}" loading="lazy">`).join('')}</div>` : ''}`;
     };
 
     /* ── Cấu hình ── */
@@ -629,7 +656,7 @@ export const image3dModule = {
         : `<a class="btn btn-secondary btn-sm" data-exp="${k}" href="${API}/jobs/${j.id}/export/${k}">${t}</a>`).join('') + `<a class="btn btn-primary btn-sm" style="grid-column:1/-1" href="${API}/jobs/${j.id}/download">Tải trọn dự án (.zip)</a>`;
       $('i3-exp-note').textContent = 'GLB giữ nguyên hình học, UV, texture PBR. OBJ giữ UV + texture màu nền. PLY lưu màu theo đỉnh. STL chỉ có hình học. FBX: chưa hỗ trợ (máy chủ không có Blender/FBX SDK). OBJ/PLY/STL tạo lần đầu mất vài giây.';
       if (r?.viewMetrics) {
-        $('i3-cmp').innerHTML = `<div class="i3-cmp">${SHOW.map((v) => { const vm = r.viewMetrics[v] || {}; return `<figure><div class="pair">
+        $('i3-cmp').innerHTML = `<div class="i3-cmp">${ALLV.filter((v) => r.viewMetrics[v]).map((v) => { const vm = r.viewMetrics[v] || {}; return `<figure><div class="pair">
           <img src="${file(j, `views/${v}.png`)}" alt="${LABEL[v]} tham chiếu" loading="lazy" title="Ảnh tham chiếu (đã chuẩn hoá)">
           <img src="${file(j, `renders/${v}.png`)}" alt="${LABEL[v]} render" loading="lazy" title="Mô hình render lại từ camera ${LABEL[v]}"></div>
           <figcaption><b>${LABEL[v]}</b><span>IoU ${vm.silhouetteIoU ?? '—'} · ΔE ${vm.colorDeltaE ?? '—'}</span></figcaption></figure>`; }).join('')}</div>
@@ -705,7 +732,7 @@ export const image3dModule = {
       if (changed) {
         if (s.loadedModel && s.loadedModel !== j.id) clearModel();
         if (j.version === 2 && j.originals) { // nạp lại 4 ảnh gốc vào ô (xem/so sánh, phân tích lại)
-          VIEWS.forEach((v) => { if (s.slots[v]) URL.revokeObjectURL(s.slots[v].url); s.slots[v] = { url: file(j, `originals/${j.originals[v]}`), name: j.originals[v], size: 0, remote: true }; });
+          ALLV.forEach((v) => { if (s.slots[v]) URL.revokeObjectURL(s.slots[v].url); s.slots[v] = j.originals[v] ? { url: file(j, `originals/${j.originals[v]}`), name: j.originals[v], size: 0, remote: true } : null; });
           s.dirtyInputs = false;
         }
         el.querySelectorAll('.i3-h').forEach((x) => x.classList.toggle('on', x.dataset.id === j.id));
@@ -737,7 +764,8 @@ export const image3dModule = {
     $('i3-analyze').onclick = async () => {
       const fd = new FormData();
       try {
-        for (const v of VIEWS) fd.append(v, await remoteToFile(s.slots[v], v));
+        for (const v of ALLV) if (s.slots[v]) fd.append(v, await remoteToFile(s.slots[v], v));
+        fd.append('lrAuto', $('i3-lrauto').checked ? '1' : '0');
         fd.append('title', (s.slots.front.name || '').replace(/\.\w+$/, '').replace(/-front$/, ''));
         $('i3-analyze').disabled = true;
         const { job } = await api('/jobs', { method: 'POST', body: fd });

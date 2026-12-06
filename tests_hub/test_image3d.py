@@ -103,10 +103,11 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(api.pixal3d, "check_ready", lambda _cfg: None)
     monkeypatch.setattr(api.pixal3d, "health", lambda _cfg: {"ready": True, "busy": False})
     monkeypatch.setattr(api.gpu, "task", _fake_gpu_task)
-    calls = {"generate": [], "convert": []}
+    calls = {"generate": [], "convert": [], "paths": []}
 
     def fake_generate(_cfg, paths, run_cfg, token, on_progress, should_cancel):
         calls["generate"].append(run_cfg)
+        calls["paths"].append(sorted(paths))
         assert all(os.path.isfile(paths[v]) for v in VIEWS)  # cả 4 ảnh chuẩn hoá đều được gửi
         on_progress({"stage": "sparse", "stepsDone": 1, "stepsTotal": 4})
         if run_cfg.get("seed") == 7:  # seed 7 = kịch bản huỷ: chờ người dùng bấm huỷ
@@ -361,6 +362,88 @@ def test_client_maps_service_errors(monkeypatch, tmp_path):
         pixal3d.generate(cfg, paths, {"steps": 1}, "tok", lambda p: None, lambda: False)
     monkeypatch.setattr(pixal3d, "health", lambda _c: {"ready": True, "api": 1})
     assert "bản cũ" in pixal3d.check_ready(cfg)
+
+
+def _two_tone(view, size=(300, 500)):
+    """Vật có mặt trước đỏ, mặt sau xanh. Ảnh cạnh: nửa gần mặt trước đỏ, nửa kia xanh (theo quy ước camera)."""
+    red, blue = (200, 40, 40), (40, 60, 200)
+    im = Image.new("RGBA", size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    if view in ("front", "back"):
+        d.rectangle((60, 50, 240, 450), fill=red if view == "front" else blue)
+        return im
+    # camera "right" (bên trái vật): mặt trước ở mép TRÁI ảnh; "left": mép PHẢI
+    first, second = (red, blue) if view == "right" else (blue, red)
+    d.rectangle((100, 50, 150, 450), fill=first)
+    d.rectangle((150, 50, 200, 450), fill=second)
+    return im
+
+
+def test_lr_orientation_score_detects_swapped_sides():
+    from modules.image3d import analysis
+
+    views = {v: _two_tone(v) for v in VIEWS}
+    assert analysis.lr_orientation_score(views) > 0.5
+    swapped = dict(views, right=views["left"], left=views["right"])
+    assert analysis.lr_orientation_score(swapped) < -0.5
+    sym = {v: _figure("front" if v in ("front", "back") else "right") for v in VIEWS}  # trước = sau → không kết luận
+    sym["left"] = sym["right"].transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    assert abs(analysis.lr_orientation_score(sym)) < analysis.THRESHOLDS["lr_swap_score"]
+
+
+def test_rig_for_matches_fixed_camera_rig():
+    import ast
+    import math
+
+    src = open(os.path.join(ROOT, "modules", "image3d", "service.py"), encoding="utf-8").read()
+    tree = ast.parse(src)
+    ns = {"json": json}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "AZIMUTH" for t in node.targets):
+            exec(compile(ast.Module([node], []), "service", "exec"), ns)
+        if isinstance(node, ast.FunctionDef) and node.name == "rig_for":
+            exec(compile(ast.Module([node], []), "service", "exec"), ns)
+    from pathlib import Path
+
+    rig_path = Path(ROOT) / "modules" / "image3d" / "camera_rig.json"
+    ns["CAMERA_RIG"] = rig_path
+    fixed = json.loads(rig_path.read_text(encoding="utf-8"))
+    built = ns["rig_for"](["front", "right", "back", "left"])
+    for a, b in zip(fixed["frames"], built["frames"]):
+        assert a["name"] == b["name"]
+        for ra, rb in zip(a["transform_matrix"], b["transform_matrix"]):
+            assert all(abs(x - y) < 1e-6 for x, y in zip(ra, rb)), (a["name"], ra, rb)
+    diag = ns["rig_for"](["front", "front_right"])["frames"][1]["transform_matrix"]
+    pos = [diag[0][3], diag[1][3], diag[2][3]]  # giữa camera front (−Y) và right (+X), cùng khoảng cách
+    d = abs(fixed["frames"][0]["transform_matrix"][1][3])
+    assert abs(math.hypot(*pos) - d) < 1e-6 and pos[0] > 0 and pos[1] < 0 and abs(pos[0] + pos[1]) < 1e-6
+
+
+def test_swapped_sides_are_corrected_and_diagonals_are_sent(env):
+    c = _user(env["app"], "lr@x.vn")
+    views = {v: _png(_two_tone(v)) for v in VIEWS}
+    views["right"], views["left"] = views["left"], views["right"]
+    views["front_right"] = _png(_two_tone("right", size=(320, 500)))  # góc chéo: Hub bỏ qua (đang tắt)
+    r = _post(c, views)
+    assert r.status_code == 200, r.json
+    jid = r.json["job"]
+    j = _wait(c, jid)
+    lr = j["analysis"]["lrOrientation"]
+    assert lr["swapped"] and lr["score"] < 0, lr
+    assert any(i["code"] == "lr_swapped" for i in j["analysis"]["issues"])
+    # góc chéo "front_right" được đổi sang "front_left" cùng 2 ảnh cạnh; file gốc đổi tên theo
+    assert set(j["originals"]) == {"front", "right", "back", "left"}
+    for v in j["originals"]:
+        assert c.get(f"/api/image3d/jobs/{jid}/file/originals/{j['originals'][v]}").status_code == 200
+        assert c.get(f"/api/image3d/jobs/{jid}/file/views/{v}.png").status_code == 200
+    assert c.post(f"/api/image3d/jobs/{jid}/start", json={"preset": "preview", "acceptWarnings": True}).status_code == 200
+    assert _wait(c, jid, ("done", "error", "cancelled"))["status"] == "done"
+    assert env["calls"]["paths"][-1] == sorted(["front", "right", "back", "left"])
+    # tắt tự kiểm tra → giữ nguyên cách đặt của người dùng
+    data = {v: (io.BytesIO(b), f"{v}.png") for v, b in views.items()}
+    data["lrAuto"] = "0"
+    j2 = _wait(c, c.post("/api/image3d/jobs", data=data, content_type="multipart/form-data").json["job"])
+    assert not j2["analysis"]["lrOrientation"]["swapped"] and j2["originals"]["right"] == "right.png"
 
 
 # ───────────────────────── GPU thật (tuỳ chọn) ─────────────────────────

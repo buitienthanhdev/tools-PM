@@ -26,6 +26,11 @@ VIEW_DIRS = {  # vị trí camera (đơn vị) trong hệ GLB; camera nhìn về
     "right": (1.0, 0.0, 0.0),
     "back": (0.0, 0.0, -1.0),
     "left": (-1.0, 0.0, 0.0),
+    # góc chéo tuỳ chọn (camera giữa 2 góc chính), tên theo khoá nội bộ của camera
+    "front_right": (0.7071068, 0.0, 0.7071068),
+    "back_right": (0.7071068, 0.0, -0.7071068),
+    "back_left": (-0.7071068, 0.0, -0.7071068),
+    "front_left": (-0.7071068, 0.0, 0.7071068),
     "top": (0.0, 1.0, 1e-4),
     "bottom": (0.0, -1.0, 1e-4),
 }

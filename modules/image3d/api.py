@@ -43,8 +43,8 @@ EXT = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}
 EXPORTS = {"obj": "model_obj.zip", "ply": "model.ply", "stl": "model.stl"}
 FILE_RE = re.compile(
     r"^(model\.glb|observed\.bin|report\.json|analysis\.json|run\.log|"
-    r"(views|cutouts|masks|renders)/(front|right|back|left|top|bottom)\.png|"
-    r"originals/(front|right|back|left)\.(png|jpg|webp)|"
+    r"(views|cutouts|masks|renders)/(front|right|back|left|front_right|back_right|back_left|front_left|top|bottom)\.png|"
+    r"originals/(front|right|back|left|front_right|back_right|back_left|front_left)\.(png|jpg|webp)|"
     # job cũ (trước bản nâng cấp)
     r"preview\.bin|scene\.ply|mesh\.ply|cameras\.json|depth/\d{2}\.jpg|images/\d{2}\.(jpg|png|webp|bmp))$")
 ACTIVE = ("analyzing", "running")
@@ -121,7 +121,7 @@ def _analyze(job):
     try:
         _update(job, stage="validate", msg="Đang kiểm tra ảnh")
         originals = {}
-        for name in VIEWS:
+        for name in [n for n in analysis.ALL_VIEWS if n in job["originals"]]:
             path = os.path.join(d, "originals", job["originals"][name])
             with open(path, "rb") as f:
                 data = f.read()
@@ -146,6 +146,19 @@ def _analyze(job):
                 per_view[n]["segmentation"] = "BiRefNet" if matted else "alpha có sẵn"
         for n in cutouts:
             per_view[n].setdefault("segmentation", "alpha có sẵn")
+
+        lr = {"score": None, "swapped": False}
+        if all(n in cutouts for n in VIEWS):
+            lr["score"] = analysis.lr_orientation_score(cutouts)
+            if job.get("lrAuto", True) and lr["score"] < -analysis.THRESHOLDS["lr_swap_score"]:
+                swap = analysis.LR_SWAP
+                cutouts = {swap.get(n, n): c for n, c in cutouts.items()}
+                per_view = {swap.get(n, n): v for n, v in per_view.items()}
+                _swap_originals(job, d)
+                lr["swapped"] = True
+                issues.append(analysis._issue("info", "lr_swapped",
+                    f"Ảnh Trái và Phải có vẻ bị đặt ngược (điểm màu {lr['score']:+.2f}: mép gần mặt trước của ảnh cạnh giống màu ảnh Sau hơn ảnh Trước) — đã tự đổi lại. Nếu sai, bấm ⇄ rồi phân tích lại"))
+            _log(job, f"lr orientation: {lr}")
         os.makedirs(os.path.join(d, "cutouts"), exist_ok=True)
         os.makedirs(os.path.join(d, "masks"), exist_ok=True)
         for n, rgba in cutouts.items():
@@ -158,17 +171,17 @@ def _analyze(job):
         _update(job, stage="normalize", msg="Đang chuẩn hoá tỉ lệ & căn tâm")
         usable = {n: c for n, c in cutouts.items() if not per_view[n]["mask"].get("empty")}
         metrics, norm_meta = {}, None
-        if len(usable) == 4:
+        if all(n in usable for n in VIEWS):
             normalized, norm_meta = analysis.normalize_views(usable)
             os.makedirs(os.path.join(d, "views"), exist_ok=True)
             for n, im in normalized.items():
                 im.save(os.path.join(d, "views", f"{n}.png"))
-            _update(job, stage="crossview", msg="Đang kiểm tra nhất quán giữa 4 góc")
+            _update(job, stage="crossview", msg=f"Đang kiểm tra nhất quán giữa {len(usable)} góc")
             metrics, iss = analysis.cross_view_checks(normalized, per_view, norm_meta)
             issues += iss
-        result = {"views": per_view, "issues": issues, "crossView": metrics, "normalization": norm_meta,
+        result = {"views": per_view, "issues": issues, "crossView": metrics, "normalization": norm_meta, "lrOrientation": lr,
                   "thresholds": analysis.THRESHOLDS,
-                  "blocking": any(i["level"] == "error" for i in issues) or len(usable) < 4}
+                  "blocking": any(i["level"] == "error" for i in issues) or len(usable) < len(per_view)}
         with open(os.path.join(d, "analysis.json"), "w", encoding="utf-8") as f:
             json.dump(result, f, ensure_ascii=False, indent=1)
         _log(job, f"analysis: {len(issues)} issue(s), blocking={result['blocking']}")
@@ -182,6 +195,22 @@ def _analyze(job):
 
 
 # ───────────────────────────── Dựng 3D ─────────────────────────────
+
+def _swap_originals(job, d):
+    """Đổi tên file ảnh gốc Trái↔Phải (kể cả góc chéo) cho khớp nhãn sau khi tự đổi hướng."""
+    orig, od, moved = dict(job["originals"]), os.path.join(d, "originals"), {}
+    for n, fname in orig.items():
+        if n in analysis.LR_SWAP:
+            os.replace(os.path.join(od, fname), os.path.join(od, fname + ".swap"))
+    for n, fname in orig.items():
+        if n in analysis.LR_SWAP:
+            m = analysis.LR_SWAP[n]
+            moved[m] = f"{m}.{fname.rsplit('.', 1)[1]}"
+            os.replace(os.path.join(od, fname + ".swap"), os.path.join(od, moved[m]))
+    orig = {n: f for n, f in orig.items() if n not in analysis.LR_SWAP}
+    orig.update(moved)
+    _update(job, originals=orig)
+
 
 def _run(job, run_cfg):
     cfg = settings.get()
@@ -200,8 +229,9 @@ def _run(job, run_cfg):
         with gpu.task(f"image3d:{job['id']}", "image3d",
                       on_wait=lambda pos: _update(job, msg=f"Đang chờ GPU ({pos} lượt trước)"),
                       should_abort=lambda: job.get("_cancel")):
-            _update(job, stage="upload", msg="Đang gửi 4 ảnh tới Pixal3D")
-            paths = {n: os.path.join(d, "views", f"{n}.png") for n in VIEWS}
+            paths = {n: os.path.join(d, "views", f"{n}.png") for n in analysis.ALL_VIEWS
+                     if os.path.exists(os.path.join(d, "views", f"{n}.png"))}
+            _update(job, stage="upload", msg=f"Đang gửi {len(paths)} ảnh tới Pixal3D")
             z = pixal3d.generate(cfg, paths, run_cfg, token, on_progress, lambda: job.get("_cancel"))
         _update(job, stage="save", msg="Đang lưu kết quả")
         for old in ("renders", "exports"):
@@ -266,7 +296,7 @@ def status():
             "options": {"textureSizes": TEXTURE_SIZES, "faceTargets": FACE_TARGETS, "maxCandidates": MAX_CANDIDATES,
                         "geometry": ["1024_cascade", "1536_cascade"]},
             "exports": {"glb": True, "obj": True, "ply": True, "stl": True, "fbx": False},
-            "views": analysis.VIEW_LABELS, "maxImageMb": cfg["max_image_mb"], "retentionDays": cfg["retention_days"],
+            "views": analysis.VIEW_LABELS, "diagonals": analysis.DIAGS, "maxImageMb": cfg["max_image_mb"], "retentionDays": cfg["retention_days"],
             "busy": sum(1 for j in _jobs.values() if j.get("status") in ACTIVE)}
 
 
@@ -314,7 +344,9 @@ def create_job():
     names = {}
     limit = cfg["max_image_mb"] * 2**20
     try:
-        for n in VIEWS:
+        # Góc chéo: service hỗ trợ nhưng ĐO trên vật có ground truth thì 8 góc làm kết quả TỆ hơn hẳn 4 góc
+        # (ghế: Chamfer 0.0045 → 0.041) — Pixal3D chỉ được huấn luyện với rig 4 góc → Hub không nhận góc chéo.
+        for n in [v for v in VIEWS if request.files.get(v) and request.files[v].filename]:
             f = request.files[n]
             data = f.read(limit + 1)
             if len(data) > limit:
@@ -331,8 +363,9 @@ def create_job():
         return jsonify({"error": str(e)}), 400
     title = (request.form.get("title") or "").strip()[:120] or os.path.splitext(request.files["front"].filename)[0][:80]
     with _lock:
-        job = _jobs[jid] = {"id": jid, "owner": owner, "title": title, "created": time.time(), "images": 4,
-                            "originals": names, "version": 2, "status": "analyzing", "stage": "validate",
+        job = _jobs[jid] = {"id": jid, "owner": owner, "title": title, "created": time.time(), "images": len(names),
+                            "originals": names, "version": 2,
+                            "lrAuto": request.form.get("lrAuto", "1") != "0", "status": "analyzing", "stage": "validate",
                             "msg": "Đang phân tích ảnh"}
         _save(job)
     threading.Thread(target=_analyze, args=(job,), daemon=True).start()

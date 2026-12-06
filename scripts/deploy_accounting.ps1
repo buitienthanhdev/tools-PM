@@ -122,9 +122,10 @@ if ($videoOk) { Set-ModuleEnabled "video" $true }
 Set-ModuleEnabled "trading" $true  # Trading AI (/trading): chỉ cần Ollama, không cài thêm gì
 Set-ModuleEnabled "worldview" $true  # 5 phút chuyện thế giới: Ollama + engine last30days (Python stdlib, đã vendor)
 Set-ModuleEnabled "webdesigner" $true  # Web Designer: Playwright (Chrome) + Ollama vision, template ai-website-cloner (đã vendor)
-# Image 3D: VGGT (đã vendor) chạy bằng venv video (torch CUDA); chỉ bật khi đã có trọng số
-$image3dOk = (Test-Path "D:\tools PM\venvs\image3d-models\VGGT-1B.pt") -and (Test-Path "D:\tools PM\venvs\video\Scripts\python.exe")
-if ($image3dOk) { Set-ModuleEnabled "image3d" $true } else { Write-Warning "Image 3D: chưa có trọng số/venv — chạy scripts\setup_image3d.py rồi deploy lại" }
+# Image 3D: service Pixal3D (container pm-image3d-pixal3d, 127.0.0.1:8191) — bật khi /health trả api 2
+$image3dOk = $false
+try { $h = Invoke-RestMethod -Uri "http://127.0.0.1:8191/health" -TimeoutSec 5; $image3dOk = ($h.api -eq 2) } catch { }
+if ($image3dOk) { Set-ModuleEnabled "image3d" $true } else { Write-Warning "Image 3D: Pixal3D service chưa chạy — python scripts\setup_image3d.py --build rồi deploy lại" }
 Restart-HubServer
 
 # 5. Xác minh

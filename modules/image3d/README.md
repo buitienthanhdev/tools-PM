@@ -13,7 +13,18 @@ không ước lượng pose từ ảnh — pose lấy từ nhãn ô (Trước/Ph
 báo cáo ghi tỉ lệ bề mặt thấy trực tiếp trong 4 ảnh (`observed.areaShare`) và trình xem có chế độ “Thấy / suy ra”.
 
 Quy ước góc theo PHÍA CỦA VẬT (như bản vẽ nhân vật, 右側面 = bên phải nhân vật): **Phải** = thấy bên phải vật → vật quay mặt sang **phải** ảnh (khoá nội bộ `left`);
-**Trái** = vật quay mặt sang **trái** ảnh (khoá `right`). Mặt nạ BiRefNet được làm sạch: bỏ mảnh vụn (chữ, đường kẻ), lấp lỗ kín < 3% diện tích. GLB đầu ra theo chuẩn glTF: Y lên, mặt trước +Z, phải +X.
+**Trái** = vật quay mặt sang **trái** ảnh (khoá `right`). Mặt nạ BiRefNet được làm sạch: bỏ mảnh vụn (chữ, đường kẻ), lấp lỗ kín < 3% diện tích.
+
+**Tự kiểm tra hướng Trái/Phải** (`analysis.lr_orientation_score`, CPU, bật mặc định, tắt bằng ô "Tự kiểm tra hướng"): ở ảnh cạnh,
+phần vật gần mặt trước phải giống màu ảnh Trước hơn ảnh Sau (histogram Lab, khoảng cách Hellinger). Điểm < −0.05 → tự đổi
+Trái↔Phải (kể cả góc chéo) và ghi rõ trong Phân tích; |điểm| < 0.05 → không kết luận (vật trước/sau cùng màu — khi đó đặt
+ngược cũng ít ảnh hưởng màu). Đã thử cách "dựng thử 2 lần, so IoU silhouette": **không phân biệt được** (ảnh nhân vật:
+0.95 vs 0.94, vì đường viền hai bên gần như đối xứng gương) nên không dùng.
+
+**Góc chéo (đã thử, đang tắt)**: service nhận được ảnh 45° (`service.rig_for`, có test khớp rig 4 góc), nhưng đo trên ghế có
+ground truth: 4 góc Chamfer 0.0045 / F@2% 0.99 / IoU ~0.89; thêm 4 góc chéo thật → 0.041 / 0.55 / IoU ~0.6 (đổi chiều góc chéo
+còn tệ hơn: IoU ~0.44, nên không phải lỗi đặt camera). Pixal3D được huấn luyện với rig 4 góc; Hub vì vậy không nhận góc chéo.
+Không sinh góc chéo bằng AI: ảnh sinh không thêm thông tin thật. GLB đầu ra theo chuẩn glTF: Y lên, mặt trước +Z, phải +X.
 
 ## Pipeline
 
@@ -23,7 +34,8 @@ Quy ước góc theo PHÍA CỦA VẬT (như bản vẽ nhân vật, 右側面 =
 | Tách nền | service `/segment` (BiRefNet) | chỉ ảnh không có alpha; lưu `cutouts/`, `masks/` |
 | Kiểm tra mặt nạ | Hub | không có vật, vật quá nhỏ, chạm mép, mặt nạ rời rạc, cháy sáng trên vùng vật |
 | Chuẩn hoá | Hub | cùng chiều cao vật ở 4 góc (khử chênh zoom), căn tâm, cạnh lớn nhất = 90% khung 1024, giữ tỉ lệ |
-| Đối chiếu 4 góc | Hub | Trước↔Sau và Phải↔Trái (lật ngang): IoU mặt nạ + lệch bề rộng; ΔE màu giữa các góc; 2 góc trùng nhau |
+| Hướng Trái/Phải | Hub | so màu mép ảnh cạnh với ảnh Trước/Sau → tự đổi nếu nghi đặt ngược |
+| Đối chiếu các góc | Hub | Trước↔Sau, Phải↔Trái, chéo đối diện (lật ngang): IoU mặt nạ + lệch bề rộng; ΔE màu; 2 góc trùng nhau |
 | Dựng | service `/generate` | Pixal3D `run_mv` (cấu trúc thưa → hình học 512 → hình học 1024/1536 → texture), tiến độ thật theo bước lấy mẫu, huỷ được giữa chừng |
 | Chọn bản | service | preset nhiều bản thử: giữ seed có silhouette IoU trung bình 4 góc cao nhất |
 | Hậu xử lý | service | bỏ mảnh rời nhỏ (CuMesh), remesh topology (mặc định bật), giản lược, UV, bake texture PBR (o_voxel), GLB kèm pháp tuyến |

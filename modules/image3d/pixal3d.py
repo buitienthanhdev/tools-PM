@@ -96,7 +96,7 @@ def _validate_glb(content):
 
 
 def generate(cfg, view_paths, run_cfg, token, on_progress, should_cancel):
-    """Gửi 4 ảnh chuẩn hoá → ZIP kết quả. on_progress(dict) được gọi khi service báo tiến độ mới.
+    """Gửi các ảnh chuẩn hoá → ZIP kết quả. on_progress(dict) được gọi khi service báo tiến độ mới.
     should_cancel() → True thì gửi /cancel; service dừng ở bước lấy mẫu kế tiếp."""
     stop = threading.Event()
     sent_cancel = [False]
@@ -119,7 +119,7 @@ def generate(cfg, view_paths, run_cfg, token, on_progress, should_cancel):
                 on_progress(p)
 
     files = {}
-    for n in VIEW_NAMES:
+    for n in view_paths:  # 4 góc chính + góc chéo nếu có
         with open(view_paths[n], "rb") as f:
             files[n] = (f"{n}.png", f.read(), "image/png")
     poller = threading.Thread(target=poll, daemon=True)

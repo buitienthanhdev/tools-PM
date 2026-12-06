@@ -20,7 +20,16 @@ from PIL import Image, ImageOps
 from scipy import ndimage
 
 VIEWS = ("front", "right", "back", "left")
-VIEW_LABELS = {"front": "Trước", "left": "Phải (bên phải vật)", "back": "Sau", "right": "Trái (bên trái vật)"}
+# Góc chéo tuỳ chọn (ảnh thật 45°). Khoá = camera nội bộ; nhãn theo PHÍA CỦA VẬT như 4 góc chính
+# (camera nội bộ "right" thấy bên TRÁI vật → "front_right" thấy trước + trái vật).
+DIAGS = ("front_right", "back_right", "back_left", "front_left")
+VIEW_LABELS = {"front": "Trước", "left": "Phải (bên phải vật)", "back": "Sau", "right": "Trái (bên trái vật)",
+               "front_right": "Chéo trước-trái", "back_right": "Chéo sau-trái",
+               "back_left": "Chéo sau-phải", "front_left": "Chéo trước-phải"}
+ALL_VIEWS = VIEWS + DIAGS
+# Trái↔Phải (cho kiểm tra hướng tự động ở service)
+LR_SWAP = {"right": "left", "left": "right", "front_right": "front_left", "front_left": "front_right",
+           "back_right": "back_left", "back_left": "back_right"}
 FORMATS = {"PNG", "JPEG", "WEBP"}
 OUT_SIZE = 1024
 FILL = 0.9  # cạnh lớn nhất chiếm 90% khung — vật chuẩn hoá trong khối [-0.5,0.5]³, rig nhìn thấy ±0.55 ở tâm
@@ -32,7 +41,8 @@ THRESHOLDS = {
     "dup_color_mad": 6.0,       # … và chênh màu trung bình tuyệt đối < 6/255 trên vùng vật (128 px) → nghi trùng
     "width_rel_diff": 0.18,     # |w_front − w_back| / max (sau chuẩn hoá chiều cao)
     "mirror_iou": 0.55,         # IoU(front, lật ngang back) và IoU(right, lật ngang left)
-    "color_delta_e": 22.0,      # ΔE giữa màu trung bình vùng vật của hai ảnh
+    "color_delta_e": 22.0,
+    "lr_swap_score": 0.05,      # điểm hướng Trái/Phải < −0.05 → tự đổi; |điểm| < 0.05 → không kết luận (vật gần đối xứng)      # ΔE giữa màu trung bình vùng vật của hai ảnh
     "clipped_share": 0.35,      # > 35% điểm ảnh CỦA VẬT cháy sáng/tối hoàn toàn
     "edge_touch": 0.02,         # vật chạm mép ảnh gốc (tỉ lệ cạnh có alpha)
     "fragments_share": 0.05,    # mảnh rời > 5% diện tích ngoài mảnh lớn nhất
@@ -198,12 +208,12 @@ def _iou(a, b):
 
 
 def cross_view_checks(normalized, originals_info, norm_meta):
-    """Kiểm tra 4 ảnh đã chuẩn hoá có cùng một vật, cùng tư thế. Trả (metrics, issues)."""
+    """Kiểm tra các ảnh (4 góc chính + góc chéo nếu có) đã chuẩn hoá có cùng một vật, cùng tư thế. Trả (metrics, issues)."""
     metrics, issues = {}, []
     masks = {n: _mask(im) for n, im in normalized.items()}
     widths = {n: int(m.any(0).sum()) for n, m in masks.items()}
     metrics["widthPx"] = widths
-    for a, b in (("front", "back"), ("right", "left")):
+    for a, b in (("front", "back"), ("right", "left"), ("front_right", "back_left"), ("back_right", "front_left")):
         if a in masks and b in masks:
             rel = abs(widths[a] - widths[b]) / max(widths[a], widths[b], 1)
             iou = _iou(masks[a], masks[b][:, ::-1])
@@ -238,8 +248,8 @@ def cross_view_checks(normalized, originals_info, norm_meta):
         if info.get("sha256") in shas:
             issues.append(_issue("error", "duplicate_file", f"{VIEW_LABELS[n]} là cùng một file với {VIEW_LABELS[shas[info['sha256']]]}"))
         shas.setdefault(info.get("sha256"), n)
-    for i, a in enumerate(VIEWS):
-        for b in VIEWS[i + 1:]:
+    for i, a in enumerate(ALL_VIEWS):
+        for b in ALL_VIEWS[i + 1:]:
             if a in small and b in small:
                 (ma, ca), (mb, cb) = small[a], small[b]
                 iou, both = _iou(ma, mb), ma & mb
@@ -248,3 +258,45 @@ def cross_view_checks(normalized, originals_info, norm_meta):
                         and not any(x["code"] == "duplicate_file" for x in issues)):
                     issues.append(_issue("warn", "duplicate_view", f"{VIEW_LABELS[a]} và {VIEW_LABELS[b]} gần như giống hệt (mặt nạ trùng {iou:.0%}, chênh màu {mad:.1f}/255) — có thể tải nhầm cùng một góc"))
     return metrics, issues
+
+
+def _lab_hist(rgb, mask):
+    x = rgb[mask]
+    if not len(x):
+        return np.zeros(6 * 8 * 8)
+    lab = _rgb_to_lab(x[:: max(1, len(x) // 20000)])
+    h, _ = np.histogramdd(lab, bins=(6, 8, 8), range=((0, 100), (-80, 80), (-80, 80)))
+    return h.ravel() / max(h.sum(), 1)
+
+
+def _hellinger(h1, h2):
+    return float(np.sqrt(0.5 * ((np.sqrt(h1) - np.sqrt(h2)) ** 2).sum()))
+
+
+def lr_orientation_score(cutouts, frac=0.35):
+    """Ảnh cạnh có được gán đúng Trái/Phải không, dựa trên màu (không cần GPU).
+
+    Ở ảnh cạnh, phần vật gần mặt trước phải giống màu ảnh Trước hơn ảnh Sau, và ngược lại. Camera nội bộ
+    "right" (thấy bên trái vật) có mặt trước vật ở mép TRÁI ảnh; "left" có mặt trước ở mép PHẢI. Điểm > 0: khớp
+    với cách gán hiện tại; < 0: nghi gán ngược; ≈ 0: không phân biệt được (vật có trước/sau giống nhau).
+    Đo trên 1 ảnh nhân vật thật + 5 vật tổng hợp có ground truth: gán đúng luôn ≥ 0 (0.00 … +0.41), gán ngược ≤ 0."""
+    arrays = {}
+    for n in ("front", "back", "right", "left"):
+        a = np.asarray(cutouts[n].convert("RGBA"))
+        arrays[n] = (a[..., :3], a[..., 3] >= 128)
+    F, B = _lab_hist(*arrays["front"]), _lab_hist(*arrays["back"])
+    score = 0.0
+    for name, front_edge_left in (("right", True), ("left", False)):
+        rgb, m = arrays[name]
+        cols = np.where(m.any(0))[0]
+        if not len(cols):
+            return 0.0
+        x0, x1 = cols.min(), cols.max() + 1
+        k = max(1, int((x1 - x0) * frac))
+        left, right = m.copy(), m.copy()
+        left[:, x0 + k:] = False
+        right[:, :x1 - k] = False
+        fe, be = (left, right) if front_edge_left else (right, left)
+        hf, hb = _lab_hist(rgb, fe), _lab_hist(rgb, be)
+        score += (_hellinger(hf, B) - _hellinger(hf, F)) + (_hellinger(hb, F) - _hellinger(hb, B))
+    return round(score, 3)
