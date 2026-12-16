@@ -1,14 +1,13 @@
-import{a as v}from"./c-MSZIOSMT.js";import{a as g}from"./c-4YVHA6KW.js";import{a as x}from"./c-M523RBZI.js";import{a as h}from"./c-UYIBINFJ.js";import{a as p}from"./c-2WLMTMHD.js";import{a as M}from"./c-3VUM7IAM.js";var l=e=>String(e!=null?e:"").replace(/[&<>"']/g,s=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[s]);function d(e){return e==null?"\u2014":e>=1024?`${(e/1024).toFixed(2)} GB`:`${Math.round(e)} MB`}function T(e){let s=Math.max(0,Math.floor(e||0)),a=Math.floor(s/3600),r=Math.floor(s%3600/60);return a>0?`${a}g ${r}p`:`${r}p ${s%60}s`}function c(e){return e>=88?"crit":e>=70?"warn":""}var k={id:"system",name:"T\xECnh tr\u1EA1ng m\xE1y",route:"/system-status",icon:"\u{1F4CA}",category:"System",description:"Theo d\xF5i CPU, RAM, GPU, th\u1EE9 t\u1EF1 module AI \u0111ang ch\u1EA1y (1, 2, 3, 4) v\xE0 model \u0111ang chi\u1EBFm t\xE0i nguy\xEAn",status:"active",_timer:null,_data:null,async render(e){this.unmount(e),this._data=g.getState().systemMonitor,this._draw(e);let s=async()=>{try{let a=await fetch("/api/system/monitor");if(a.status===401||a.status===403){this._denied=a.status===401?"login":"admin",this._stop(),this._draw(e);return}a.ok&&(this._data=await a.json(),g.setSystemMonitor(this._data),this._data.restricted&&(this._denied="admin",this._stop()),this._draw(e))}catch{}};this._denied=null,await s(),this._denied||(this._timer=setInterval(()=>{document.hidden||s()},2500))},_stop(){this._timer&&clearInterval(this._timer),this._timer=null},_draw(e){var y,$,b,f,_;if(this._denied){let t=this._denied==="login";e.innerHTML=`
+import{a as x}from"./c-SU63WR5G.js";import{a as v,b as _}from"./c-IJWARXYM.js";import{a as p}from"./c-2WLMTMHD.js";import{a as h}from"./c-UYIBINFJ.js";import{a as M}from"./c-7YCKE3SP.js";var l=s=>String(s!=null?s:"").replace(/[&<>"']/g,e=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[e]);function d(s){return s==null?"\u2014":s>=1024?`${(s/1024).toFixed(2)} GB`:`${Math.round(s)} MB`}function T(s){let e=Math.max(0,Math.floor(s||0)),i=Math.floor(e/3600),r=Math.floor(e%3600/60);return i>0?`${i}g ${r}p`:`${r}p ${e%60}s`}function c(s){return s>=88?"crit":s>=70?"warn":""}var P={id:"system",name:"T\xECnh tr\u1EA1ng m\xE1y",route:"/system-status",icon:"\u{1F4CA}",category:"System",description:"Theo d\xF5i CPU, RAM, GPU, th\u1EE9 t\u1EF1 module AI \u0111ang ch\u1EA1y (1, 2, 3, 4) v\xE0 model \u0111ang chi\u1EBFm t\xE0i nguy\xEAn",status:"active",_timer:null,_data:null,async render(s){this.unmount(s),this._data=v.getState().systemMonitor,this._draw(s);let e=async()=>{try{let i=await fetch("/api/system/monitor");if(i.status===401||i.status===403){this._denied=i.status===401?"login":"admin",this._stop(),this._draw(s);return}i.ok&&(this._data=await i.json(),v.setSystemMonitor(this._data),this._data.restricted&&(this._denied="admin",this._stop()),this._draw(s))}catch{}};this._denied=null,await e(),this._denied||(this._timer=setInterval(()=>{document.hidden||e()},2500))},_stop(){this._timer&&clearInterval(this._timer),this._timer=null},_draw(s){var u,y,$,f,b;if(this._denied){s.innerHTML=`
         <div class="sx-page-header"><div><h1>T\xECnh tr\u1EA1ng m\xE1y</h1>
-          <p>Th\xF4ng s\u1ED1 m\xE1y ch\u1EE7, model \u0111ang ch\u1EA1y v\xE0 h\xE0ng \u0111\u1EE3i AI ch\u1EC9 d\xE0nh cho qu\u1EA3n tr\u1ECB vi\xEAn.</p></div></div>
+          <p>Th\xF4ng s\u1ED1 m\xE1y ch\u1EE7, model \u0111ang ch\u1EA1y v\xE0 h\xE0ng \u0111\u1EE3i AI th\u1EDDi gian th\u1EF1c.</p></div></div>
         <div class="sx-card" style="padding:32px;text-align:center;color:var(--text-secondary);">
-          ${t?"\u0110\u0103ng nh\u1EADp b\u1EB1ng t\xE0i kho\u1EA3n qu\u1EA3n tr\u1ECB \u0111\u1EC3 xem trang n\xE0y.":"T\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n kh\xF4ng c\xF3 quy\u1EC1n xem trang n\xE0y."}
-          ${t?'<div style="margin-top:16px;"><button type="button" class="btn btn-primary" data-tm-go="/login">\u0110\u0103ng nh\u1EADp</button></div>':""}
-        </div>`,e.querySelectorAll("[data-tm-go]").forEach(n=>{n.onclick=()=>v.navigate(n.dataset.tmGo)});return}let s=this._data;if(!s){e.innerHTML='<div class="sx-card" style="padding:40px;text-align:center;color:var(--text-muted);">\u0110ang \u0111\u1ECDc th\xF4ng s\u1ED1 h\u1EC7 th\u1ED1ng\u2026</div>';return}let a=s.cpu||{},r=s.ram||{},i=s.gpu||{},o=s.active_modules||[],m=s.models||[],u=s.recent_calls||[],w=t=>{var n;return((n=h.getModuleById(t))==null?void 0:n.name)||t||"H\u1EC7 th\u1ED1ng"},A=t=>{var n;return((n=h.getModuleById(t))==null?void 0:n.route)||null};e.innerHTML=`
+          \u0110ang k\u1EBFt n\u1ED1i l\u1EA1i t\u1EDBi b\u1ED9 gi\xE1m s\xE1t t\xE0i nguy\xEAn m\xE1y ch\u1EE7\u2026
+        </div>`;return}let e=this._data;if(!e){s.innerHTML='<div class="sx-card" style="padding:40px;text-align:center;color:var(--text-muted);">\u0110ang \u0111\u1ECDc th\xF4ng s\u1ED1 h\u1EC7 th\u1ED1ng\u2026</div>';return}let i=e.cpu||{},r=e.ram||{},a=e.gpu||{},o=e.active_modules||[],m=e.models||[],g=e.recent_calls||[],w=t=>{var n;return((n=h.getModuleById(t))==null?void 0:n.name)||t||"H\u1EC7 th\u1ED1ng"},A=t=>{var n;return((n=h.getModuleById(t))==null?void 0:n.route)||null};s.innerHTML=`
       <div class="sx-page-header">
         <div>
           <h1>T\xECnh tr\u1EA1ng m\xE1y</h1>
-          <p>Gi\xE1m s\xE1t t\xE0i nguy\xEAn th\u1EDDi gian th\u1EF1c \xB7 Uptime ${T(s.uptime_seconds)} \xB7 T\u1EF1 l\xE0m m\u1EDBi m\u1ED7i 2.5 gi\xE2y</p>
+          <p>Gi\xE1m s\xE1t t\xE0i nguy\xEAn th\u1EDDi gian th\u1EF1c \xB7 Uptime ${T(e.uptime_seconds)} \xB7 T\u1EF1 l\xE0m m\u1EDBi m\u1ED7i 2.5 gi\xE2y</p>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
           ${x.isAdmin()?`
@@ -22,16 +21,16 @@ import{a as v}from"./c-MSZIOSMT.js";import{a as g}from"./c-4YVHA6KW.js";import{a
         <div class="tm-metric-card">
           <div class="tm-metric-top">
             <span class="tm-metric-label">CPU</span>
-            <span class="tm-metric-val">${(y=a.percent)!=null?y:0}%</span>
+            <span class="tm-metric-val">${(u=i.percent)!=null?u:0}%</span>
           </div>
-          <div class="tm-bar"><div class="tm-bar-fill ${c(a.percent)}" style="width:${Math.min(100,a.percent||0)}%"></div></div>
-          <div class="tm-metric-sub">${a.cores_physical||"?"} nh\xE2n v\u1EADt l\xFD \xB7 ${a.cores_logical||"?"} lu\u1ED3ng${a.freq_mhz?` \xB7 ${a.freq_mhz} MHz`:""}</div>
+          <div class="tm-bar"><div class="tm-bar-fill ${c(i.percent)}" style="width:${Math.min(100,i.percent||0)}%"></div></div>
+          <div class="tm-metric-sub">${i.cores_physical||"?"} nh\xE2n v\u1EADt l\xFD \xB7 ${i.cores_logical||"?"} lu\u1ED3ng${i.freq_mhz?` \xB7 ${i.freq_mhz} MHz`:""}</div>
         </div>
 
         <div class="tm-metric-card">
           <div class="tm-metric-top">
             <span class="tm-metric-label">RAM</span>
-            <span class="tm-metric-val">${($=r.percent)!=null?$:0}%</span>
+            <span class="tm-metric-val">${(y=r.percent)!=null?y:0}%</span>
           </div>
           <div class="tm-bar"><div class="tm-bar-fill ${c(r.percent)}" style="width:${Math.min(100,r.percent||0)}%"></div></div>
           <div class="tm-metric-sub">${d(r.used_mb)} / ${d(r.total_mb)} (tr\u1ED1ng ${d(r.available_mb)})</div>
@@ -40,19 +39,19 @@ import{a as v}from"./c-MSZIOSMT.js";import{a as g}from"./c-4YVHA6KW.js";import{a
         <div class="tm-metric-card">
           <div class="tm-metric-top">
             <span class="tm-metric-label">GPU Compute</span>
-            <span class="tm-metric-val">${i.available?`${(b=i.utilization_percent)!=null?b:0}%`:"N/A"}</span>
+            <span class="tm-metric-val">${a.available?`${($=a.utilization_percent)!=null?$:0}%`:"N/A"}</span>
           </div>
-          <div class="tm-bar"><div class="tm-bar-fill ${c(i.utilization_percent)}" style="width:${Math.min(100,i.utilization_percent||0)}%"></div></div>
-          <div class="tm-metric-sub">${l(i.name||"Kh\xF4ng c\xF3 GPU")}${i.temperature_c!=null?` \xB7 ${i.temperature_c}\xB0C`:""}${i.power_w!=null?` \xB7 ${i.power_w}W`:""}</div>
+          <div class="tm-bar"><div class="tm-bar-fill ${c(a.utilization_percent)}" style="width:${Math.min(100,a.utilization_percent||0)}%"></div></div>
+          <div class="tm-metric-sub">${l(a.name||"Kh\xF4ng c\xF3 GPU")}${a.temperature_c!=null?` \xB7 ${a.temperature_c}\xB0C`:""}${a.power_w!=null?` \xB7 ${a.power_w}W`:""}</div>
         </div>
 
         <div class="tm-metric-card">
           <div class="tm-metric-top">
             <span class="tm-metric-label">GPU VRAM</span>
-            <span class="tm-metric-val">${i.available?`${(f=i.vram_percent)!=null?f:0}%`:"N/A"}</span>
+            <span class="tm-metric-val">${a.available?`${(f=a.vram_percent)!=null?f:0}%`:"N/A"}</span>
           </div>
-          <div class="tm-bar"><div class="tm-bar-fill ${c(i.vram_percent)}" style="width:${Math.min(100,i.vram_percent||0)}%"></div></div>
-          <div class="tm-metric-sub">${i.available?`${d(i.vram_used_mb)} / ${d(i.vram_total_mb)}`:"Ch\u1EA1y CPU"}</div>
+          <div class="tm-bar"><div class="tm-bar-fill ${c(a.vram_percent)}" style="width:${Math.min(100,a.vram_percent||0)}%"></div></div>
+          <div class="tm-metric-sub">${a.available?`${d(a.vram_used_mb)} / ${d(a.vram_total_mb)}`:"Ch\u1EA1y CPU"}</div>
         </div>
       </section>
 
@@ -132,17 +131,17 @@ import{a as v}from"./c-MSZIOSMT.js";import{a as g}from"./c-4YVHA6KW.js";import{a
           </div>`}
       </section>
 
-      ${u.length?`
+      ${g.length?`
         <section class="sx-card">
           <div class="sx-section-head">
             <h2>L\u1ECBch s\u1EED g\u1ECDi g\u1EA7n \u0111\xE2y</h2>
           </div>
           <div style="display:flex;flex-direction:column;gap:4px;">
-            ${u.map((t,n)=>`
+            ${g.map((t,n)=>`
               <div class="sx-list-row" style="cursor:default;">
                 <span><span class="tm-order-pill" style="margin-right:8px;">${n+1}</span><b>${l(t.owner)}</b> <span class="mac-nav-badge" style="margin-left:6px;">${l(t.family)}</span></span>
                 <small>${t.duration_s}s</small>
               </div>`).join("")}
           </div>
         </section>`:""}
-    `,e.querySelectorAll("[data-tm-go]").forEach(t=>{t.onclick=()=>v.navigate(t.dataset.tmGo)}),(_=e.querySelector("#btnReleaseVram"))==null||_.addEventListener("click",async()=>{try{let t=await fetch("/api/gpu/release",{method:"POST"}),n=await t.json().catch(()=>({}));if(!t.ok)throw new Error(n.error||"Kh\xF4ng th\u1EC3 gi\u1EA3i ph\xF3ng VRAM");p.emit("toast:show",{message:"\u0110\xE3 gi\u1EA3i ph\xF3ng VRAM th\xE0nh c\xF4ng",type:"success"})}catch(t){p.emit("toast:show",{message:t.message,type:"error"})}})},unmount(e){this._timer&&clearInterval(this._timer),this._timer=null,e&&(e.innerHTML="")}};export{k as systemStatusModule};
+    `,s.querySelectorAll("[data-tm-go]").forEach(t=>{t.onclick=()=>_.navigate(t.dataset.tmGo)}),(b=s.querySelector("#btnReleaseVram"))==null||b.addEventListener("click",async()=>{try{let t=await fetch("/api/gpu/release",{method:"POST"}),n=await t.json().catch(()=>({}));if(!t.ok)throw new Error(n.error||"Kh\xF4ng th\u1EC3 gi\u1EA3i ph\xF3ng VRAM");p.emit("toast:show",{message:"\u0110\xE3 gi\u1EA3i ph\xF3ng VRAM th\xE0nh c\xF4ng",type:"success"})}catch(t){p.emit("toast:show",{message:t.message,type:"error"})}})},unmount(s){this._timer&&clearInterval(this._timer),this._timer=null,s&&(s.innerHTML="")}};export{P as systemStatusModule};

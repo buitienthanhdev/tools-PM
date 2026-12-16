@@ -19,9 +19,21 @@ JOB_TTL = 3600
 def _run(job, cv_text, job_text, notes, lang, cover):
     try:
         job["msg"] = "Đang chấm"
+        res = engine.review(cv_text, job_text, notes, lang, cover)
         job.update(
-            result=engine.review(cv_text, job_text, notes, lang, cover),
+            result=res,
             status="done",
+        )
+        from core import context_bus
+
+        score_txt = f"Điểm phù hợp: {res.get('score', '?')}/100. {res.get('summary', '')}" if isinstance(res, dict) else str(res)
+        context_bus.publish_standalone(
+            tool="cv.review",
+            module="reviewingcv",
+            summary=f"Reviewing CV hoàn tất ({res.get('score', '?') if isinstance(res, dict) else ''}/100)",
+            output_text=score_txt,
+            owner_email=job.get("owner"),
+            source_label="Reviewing CV AI",
         )
     except Exception as e:
         traceback.print_exc()
@@ -34,6 +46,7 @@ def status():
 
 
 @bp.route("/review", methods=["POST"])
+@bp.route("/evaluate", methods=["POST"])
 def review():
     st = engine.status()
     if not st["llm"]:

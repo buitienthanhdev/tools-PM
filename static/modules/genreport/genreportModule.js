@@ -5,7 +5,10 @@
 
 import { jobTracker } from '../../services/jobTracker.js';
 import { eventBus } from '../../stores/eventBus.js';
+import { workspaceStore } from '../../stores/workspaceStore.js';
 import { pageHero, panelHead, svgIcon } from '../../components/pageHero.js';
+
+const DRAFT_KEY = 'pm_genreport_draft_v1';
 
 export const genreportModule = {
   id: 'genreport',
@@ -46,6 +49,28 @@ export const genreportModule = {
       { day_idx: 6, day_name: 'Thứ 7', date_str: endStr, subtasks: [{ content: '', progress: '100%' }] }
     ];
 
+    const draft = this._loadDraft();
+    if (draft && Array.isArray(draft.dailyData)) {
+      this._state.dailyData.forEach(d => {
+        const saved = draft.dailyData.find(sd => Number(sd.day_idx) === d.day_idx);
+        if (saved && Array.isArray(saved.subtasks) && saved.subtasks.length > 0) {
+          d.subtasks = saved.subtasks.map(st => ({
+            content: String(st?.content || ''),
+            progress: String(st?.progress || '100%'),
+          }));
+        }
+      });
+    }
+
+    let handoffNotes = '';
+    try {
+      handoffNotes = sessionStorage.getItem('pm_genreport_notes') || '';
+      if (handoffNotes) sessionStorage.removeItem('pm_genreport_notes');
+    } catch { /* ignore */ }
+    if (!handoffNotes && draft?.rawNotes) {
+      handoffNotes = draft.rawNotes;
+    }
+
     const dateField = (id, pickerId, value, iso, label) => `
       <div class="form-group">
         <label class="form-label">${label}</label>
@@ -71,19 +96,19 @@ export const genreportModule = {
         <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));column-gap:18px;">
           <div class="form-group">
             <label class="form-label">Tên công ty</label>
-            <input type="text" class="form-input" id="rep-company" value="CÔNG TY CỔ PHẦN PAINT & MORE" />
+            <input type="text" class="form-input" id="rep-company" value="${this._escAttr(draft?.company || 'CÔNG TY CỔ PHẦN PAINT & MORE')}" />
           </div>
           <div class="form-group">
             <label class="form-label">Phòng ban</label>
-            <input type="text" class="form-input" id="rep-dept" value="Phòng IT-AI" />
+            <input type="text" class="form-input" id="rep-dept" value="${this._escAttr(draft?.department || 'Phòng IT-AI')}" />
           </div>
           <div class="form-group">
             <label class="form-label">Họ và tên</label>
-            <input type="text" class="form-input" id="rep-name" value="BÙI TIẾN THÀNH" />
+            <input type="text" class="form-input" id="rep-name" value="${this._escAttr(draft?.full_name || 'BÙI TIẾN THÀNH')}" />
           </div>
           <div class="form-group">
             <label class="form-label">Chức vụ</label>
-            <input type="text" class="form-input" id="rep-pos" value="Nhân viên AI-IT" />
+            <input type="text" class="form-input" id="rep-pos" value="${this._escAttr(draft?.position || 'Nhân viên AI-IT')}" />
           </div>
           ${dateField('rep-start-date', 'picker-start-date', startStr, isoStartStr, 'Từ ngày (thứ 2)')}
           ${dateField('rep-end-date', 'picker-end-date', endStr, isoEndStr, 'Đến ngày (thứ 7)')}
@@ -96,7 +121,20 @@ export const genreportModule = {
           <button class="btn btn-secondary btn-sm" id="btnEmptySheet">${svgIcon('trash', 14, 2)} Xoá trống</button>
           <button class="btn btn-secondary btn-sm" id="btnFillSampleSheet">${svgIcon('bulb', 14, 2)} Nạp mẫu</button>`)}
 
-        <div class="mp-hint" style="margin:-8px 0 22px;">${svgIcon('bulb', 15, 2)}<span>Ngày tháng đã khoá theo tuần đang chọn. Bấm “Thêm việc” để ghi nhiều đầu việc trong một ngày.</span></div>
+        <div class="mp-hint" style="margin:-8px 0 18px;">${svgIcon('bulb', 15, 2)}<span>Ngày tháng đã khoá theo tuần đang chọn. Dữ liệu được tự động lưu nháp trên trình duyệt.</span></div>
+
+        <div style="background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:22px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <div style="font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px;">
+              ${svgIcon('spark', 15, 2)} AI Tự điền bảng tuần từ Ghi chú thô / Transcript / Dự án
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnImportProjectTasks">${svgIcon('folder', 14, 2)} Lấy từ Dự án đang mở</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btnAiParseNotes">${svgIcon('spark', 14, 2)} AI Phân bổ vào Thứ 2 → Thứ 7</button>
+            </div>
+          </div>
+          <textarea class="form-textarea" id="gen-raw-notes" rows="3" placeholder="Dán ghi chú họp, transcript từ Whisper hoặc danh sách đầu việc tự do... AI sẽ tự chia đều vào Thứ 2 → Thứ 7.">${this._escText(handoffNotes)}</textarea>
+        </div>
 
         <div id="sheetGridContainer" class="gr-days">
           ${this._renderSheetGridHTML()}
@@ -191,6 +229,11 @@ export const genreportModule = {
   },
 
   _bindSheetGridEvents(el) {
+    // Auto-save on text/progress input
+    el.querySelectorAll('.st-content, .st-progress').forEach(inp => {
+      inp.addEventListener('input', () => this._saveDraft(el));
+    });
+
     // Add subtask (+)
     el.querySelectorAll('.btn-add-sheet-subtask').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -201,6 +244,7 @@ export const genreportModule = {
         if (dayItem) {
           dayItem.subtasks.push({ content: '', progress: '100%' });
           this._updateSheetGridDOM(el);
+          this._saveDraft(el);
           eventBus.emit('toast:show', { message: `Đã thêm dòng công việc mới cho ${dayItem.day_name}!` });
         }
       });
@@ -217,6 +261,7 @@ export const genreportModule = {
         if (dayItem && dayItem.subtasks.length > 1) {
           dayItem.subtasks.splice(subIdx, 1);
           this._updateSheetGridDOM(el);
+          this._saveDraft(el);
         }
       });
     });
@@ -326,7 +371,83 @@ export const genreportModule = {
         d.subtasks = [{ content: '', progress: '100%' }];
       });
       this._updateSheetGridDOM(el);
+      this._saveDraft(el);
       eventBus.emit('toast:show', { message: 'Đã xóa tất cả ô nhập về khung trống!' });
+    });
+
+    // Auto-save admin fields & raw notes
+    ['#rep-company', '#rep-dept', '#rep-name', '#rep-pos', '#gen-raw-notes'].forEach(sel => {
+      el.querySelector(sel)?.addEventListener('input', () => this._saveDraft(el));
+    });
+
+    // Import tasks from workspace projects
+    el.querySelector('#btnImportProjectTasks')?.addEventListener('click', async () => {
+      const notesEl = el.querySelector('#gen-raw-notes');
+      if (!notesEl) return;
+      if (!workspaceStore.loaded) {
+        await workspaceStore.loadAll().catch(() => {});
+      }
+      const lines = [];
+      (workspaceStore.projects || []).forEach(p => {
+        const tasks = Array.isArray(p.tasks) ? p.tasks : [];
+        tasks.forEach(t => {
+          const pct = t.done ? '100%' : '60%';
+          lines.push(`[${p.name}] ${t.title || ''} (${pct})`);
+        });
+      });
+      if (!lines.length) {
+        eventBus.emit('toast:show', { message: 'Chưa có đầu việc nào trong Dự án đang mở.', type: 'error' });
+        return;
+      }
+      notesEl.value = lines.join('\n');
+      this._saveDraft(el);
+      eventBus.emit('toast:show', { message: `Đã nạp ${lines.length} đầu việc từ Dự án!` });
+    });
+
+    // AI parse notes into Mon..Sat
+    el.querySelector('#btnAiParseNotes')?.addEventListener('click', async () => {
+      const notesEl = el.querySelector('#gen-raw-notes');
+      const parseBtn = el.querySelector('#btnAiParseNotes');
+      const notes = (notesEl?.value || '').trim();
+      if (notes.length < 5) {
+        eventBus.emit('toast:show', { message: 'Vui lòng dán ghi chú hoặc nạp đầu việc trước.', type: 'error' });
+        return;
+      }
+      if (parseBtn) {
+        parseBtn.disabled = true;
+        parseBtn.textContent = 'Đang phân bổ AI...';
+      }
+      try {
+        const res = await fetch('/api/genreport/parse-notes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ notes }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        const days = Array.isArray(data.days) ? data.days : [];
+        this._state.dailyData.forEach(d => {
+          const match = days.find(x => Number(x.day_idx) === d.day_idx);
+          if (match && Array.isArray(match.subtasks) && match.subtasks.length > 0) {
+            d.subtasks = match.subtasks.map(st => ({
+              content: String(st?.content || ''),
+              progress: String(st?.progress || '100%'),
+            }));
+          } else {
+            d.subtasks = [{ content: '', progress: '100%' }];
+          }
+        });
+        this._updateSheetGridDOM(el);
+        this._saveDraft(el);
+        eventBus.emit('toast:show', { message: 'Đã tự động phân bổ công việc vào Thứ 2 → Thứ 7!' });
+      } catch (err) {
+        eventBus.emit('toast:show', { message: `Lỗi phân bổ AI: ${err.message}`, type: 'error' });
+      } finally {
+        if (parseBtn) {
+          parseBtn.disabled = false;
+          parseBtn.innerHTML = `${svgIcon('spark', 14, 2)} AI Phân bổ vào Thứ 2 → Thứ 7`;
+        }
+      }
     });
 
     // Sample Sheet data button
@@ -378,6 +499,7 @@ export const genreportModule = {
       ];
 
       this._updateSheetGridDOM(el);
+      this._saveDraft(el);
       eventBus.emit('toast:show', { message: 'Đã nạp mẫu công việc mặc định vào bảng Sheet!' });
     });
 
@@ -386,6 +508,38 @@ export const genreportModule = {
 
     // Generate Report Button
     el.querySelector('#btnGenerateReport')?.addEventListener('click', () => this._generate(el));
+  },
+
+  _escAttr(s) {
+    return String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  },
+
+  _escText(s) {
+    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  },
+
+  _loadDraft() {
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  _saveDraft(el) {
+    try {
+      if (el) this._syncStateFromDOM(el);
+      const payload = {
+        company: el?.querySelector('#rep-company')?.value || '',
+        department: el?.querySelector('#rep-dept')?.value || '',
+        full_name: el?.querySelector('#rep-name')?.value || '',
+        position: el?.querySelector('#rep-pos')?.value || '',
+        rawNotes: el?.querySelector('#gen-raw-notes')?.value || '',
+        dailyData: this._state.dailyData.map(d => ({ day_idx: d.day_idx, subtasks: d.subtasks })),
+      };
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(payload));
+    } catch { /* quota */ }
   },
 
   _formatDate(dateObj) {

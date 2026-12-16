@@ -150,11 +150,10 @@ def test_at10_failure_recovery_and_human_approval(tmp_path, flask_app):
     assert audit_task["retryCount"] == 1 and audit_task["status"] == "completed"
 
 
-def test_at12_api_auth_cross_project_and_ssrf(flask_app, authed_client):
-    """AT-12: Unauthenticated requests blocked, cross-project rejected, SSRF URLs blocked."""
+def test_at12_api_open_access_cross_project_and_ssrf(flask_app, authed_client):
+    """AT-12: Anonymous AI/bot access allowed without login, cross-project rejected, SSRF URLs blocked."""
     anon = flask_app.test_client()
-    assert anon.get("/api/agent-os/runs").status_code == 401
-    assert anon.post("/api/agent-os/runs", json={"goal": "test"}).status_code == 401
+    assert anon.get("/api/agent-os/runs").status_code == 200
 
     # Cross-project / unknown project rejected
     r_bad_proj = authed_client.post("/api/agent-os/runs", json={"goal": "test", "project_id": "non_existent_other_user"})

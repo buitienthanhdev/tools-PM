@@ -21,6 +21,23 @@ function fmtSize(bytes) {
 }
 
 export function renderInspector(containerEl) {
+  let contextEntries = [];
+  let lastCtxFetch = 0;
+
+  const refreshContextBus = async () => {
+    const now = Date.now();
+    if (now - lastCtxFetch < 3000) return;
+    lastCtxFetch = now;
+    try {
+      const r = await fetch('/api/ai/context');
+      if (r.ok) {
+        const d = await r.json();
+        contextEntries = (d.context_entries || []).slice(0, 5);
+        build();
+      }
+    } catch { /* ignore */ }
+  };
+
   const build = () => {
     const st = globalStore.getState();
     // Skip expensive DOM rebuild when Inspector is closed
@@ -101,6 +118,21 @@ export function renderInspector(containerEl) {
       </div>
 
       <div class="mac-insp-section">
+        <div class="mac-insp-title">Ngữ cảnh AI liên kết (Context Bus)</div>
+        ${contextEntries.length ? contextEntries.map((ce, idx) => `
+          <div class="mac-insp-card" style="margin-bottom:6px;">
+            <div style="display:flex;justify-content:space-between;gap:6px;font-weight:600;font-size:12px;">
+              <span>${esc(ce.tool)}</span>
+              <span class="mac-nav-badge">${esc(ce.module || 'ai')}</span>
+            </div>
+            <div style="font-size:11.5px;color:var(--text-secondary);margin-top:3px;">${esc(ce.summary || '')}</div>
+            <button type="button" class="btn btn-secondary btn-sm" data-handoff-idx="${idx}" style="margin-top:6px;width:100%;justify-content:center;font-size:11.5px;">
+              Tiếp tục với ZEROXAI →
+            </button>
+          </div>`).join('') : '<div class="mac-insp-card" style="color:var(--text-muted);font-size:12px;">Kết quả từ Whisper, Legal, Image, GenReport… sẽ tự động liên kết tại đây.</div>'}
+      </div>
+
+      <div class="mac-insp-section">
         <div class="mac-insp-title">Tác vụ gần đây</div>
         ${jobs.length ? jobs.map((j) => `
           <div class="mac-insp-card" style="cursor:pointer;" data-insp-nav="${esc(j.route || '/')}">
@@ -134,9 +166,25 @@ export function renderInspector(containerEl) {
     containerEl.querySelectorAll('[data-insp-nav]').forEach((el) => {
       el.addEventListener('click', () => router.navigate(el.dataset.inspNav));
     });
+    containerEl.querySelectorAll('[data-handoff-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ce = contextEntries[Number(btn.dataset.handoffIdx)];
+        if (!ce) return;
+        const arts = (ce.artifacts || []).filter((a) => a && a.url);
+        workspaceStore.pendingPrompt = {
+          content: `Dựa vào kết quả vừa thực hiện từ công cụ \`${ce.tool}\` (${ce.summary || ''}), hãy phân tích tiếp và đề xuất bước tiếp theo.`,
+          attachments: arts,
+          project_id: globalStore.getState().activeProjectId || null,
+        };
+        router.navigate('/chat');
+      });
+    });
   };
 
-  eventBus.on('inspector:toggle', build);
+  eventBus.on('inspector:toggle', (open) => {
+    build();
+    if (open) refreshContextBus();
+  });
   eventBus.on('inspector:context', build);
   eventBus.on('route:changed', () => {
     globalStore.state.inspectorContext = null;

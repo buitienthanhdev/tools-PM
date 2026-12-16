@@ -320,6 +320,7 @@ def test_image_ai_queue_rejects_when_capacity_is_full(monkeypatch):
         image_route, "_uploaded_image", lambda _upload_id: {"path": Path("image.png")}
     )
     monkeypatch.setattr(image_route.ai_model_store, "available", lambda _key: True)
+    monkeypatch.setattr(image_route, "MAX_PENDING_IMAGE_AI_JOBS", 3)
     monkeypatch.setattr(
         image_route,
         "jobs",

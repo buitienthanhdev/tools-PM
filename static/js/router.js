@@ -4,8 +4,6 @@
 
 import { moduleRegistry } from './moduleRegistry.js';
 import { globalStore } from '../stores/globalStore.js';
-import { authStore } from '../stores/authStore.js';
-import { eventBus } from '../stores/eventBus.js';
 import { tracker } from '../services/tracker.js';
 
 const DEFAULT_TITLE = 'ZEROXAI — AI Workspace by buitienthanhdev';
@@ -80,14 +78,13 @@ class Router {
       return;
     }
 
-    // Chặn công cụ khi chưa đăng nhập / chưa được cấp quyền
-    const OPEN = ['catalog', 'login', 'chat', 'projects', 'files', 'apps', 'system', 'notfound'];
-    if (!OPEN.includes(moduleObj.id) && authStore.loaded) {
-      if (moduleObj.id === 'admin' ? !authStore.isAdmin() : !authStore.can(moduleObj.id)) {
-        if (!authStore.user) sessionStorage.setItem('pm_next', path);
-        else eventBus.emit('toast:show', { message: authStore.isActive() ? 'Bạn chưa được cấp quyền dùng công cụ này' : 'Tài khoản đang chờ admin duyệt', type: 'error' });
-        if (window.location.pathname !== '/login') history.replaceState({ route: '/login' }, '', '/login');
-        moduleObj = moduleRegistry.getModuleById('login');
+    // 100% Open Access: mọi trang và công cụ đều mở thẳng không cần đăng nhập.
+    // Đường dẫn /login cũ chuyển thẳng sang trang hướng dẫn kết nối AI & Bot (/ai-hub).
+    if (String(path || '').toLowerCase() === '/login') {
+      const aiHub = moduleRegistry.getModuleById('ai_hub');
+      if (aiHub) {
+        history.replaceState({ route: '/ai-hub' }, '', '/ai-hub');
+        moduleObj = aiHub;
       }
     }
 

@@ -30,17 +30,18 @@ def installed():
 
 
 def pick_vision_model(preferred=None):
-    """Pick a local Ollama model with native vision capability (prioritizing gemma4:31b)."""
+    """Pick a local Ollama model with native vision capability (prioritizing qwen4:35b-a3b)."""
     ms = installed_models()
     if not ms:
-        return preferred or "gemma4:31b"
+        return preferred or "qwen4:35b-a3b"
     vision_names = [
         m["name"] for m in ms
         if "vision" in (m.get("capabilities") or [])
-        or any(k in m["name"].lower() for k in ("vl", "vision", "llava", "gemma4", "qwen3.8", "qwen2.5vl"))
+        or any(k in m["name"].lower() for k in ("vl", "vision", "llava", "gemma4", "qwen4", "qwen3.8", "qwen2.5vl"))
     ]
-    if "gemma4:31b" in vision_names:
-        return "gemma4:31b"
+    for best in ("qwen4:35b-a3b", "gemma4:31b"):
+        if best in vision_names:
+            return best
     if preferred and preferred in vision_names:
         return preferred
     return vision_names[0] if vision_names else preferred
@@ -59,6 +60,29 @@ def encode_image_b64(path, max_side=1600):
         buf = io.BytesIO()
         im.save(buf, format="JPEG", quality=88)
         return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def resolve_model(preferred):
+    """Pick `preferred` if installed in Ollama, otherwise fall back to the best installed chat model."""
+    names = installed()
+    if not names:
+        return preferred
+    if preferred and (preferred in names or f"{preferred}:latest" in names):
+        return preferred
+    chat_models = [n for n in names if "embed" not in n.lower()]
+    for candidate in ("qwen4:35b-a3b", "gemma4:31b", "qwen3.8:27b", "qwen2.5:14b", "llama3.1:8b"):
+        if candidate in chat_models:
+            return candidate
+    return chat_models[0] if chat_models else preferred
+
+
+def _auto_num_ctx(messages, requested_ctx: int) -> int:
+    total_chars = sum(len(str(m.get("content") or "")) for m in (messages or []) if isinstance(m, dict))
+    if total_chars > 28000 and requested_ctx < 32768:
+        return 32768
+    if total_chars > 14000 and requested_ctx < 24576:
+        return 24576
+    return requested_ctx
 
 
 def status(model):
@@ -132,7 +156,7 @@ def chat(
         "messages": messages,
         "options": {
             "temperature": temperature,
-            "num_ctx": num_ctx,
+            "num_ctx": _auto_num_ctx(messages, num_ctx),
             "num_predict": num_predict,
         },
     }
@@ -187,7 +211,7 @@ def chat_stream(
         "messages": messages,
         "options": {
             "temperature": temperature,
-            "num_ctx": num_ctx,
+            "num_ctx": _auto_num_ctx(messages, num_ctx),
             "num_predict": num_predict,
         },
     }
@@ -246,19 +270,45 @@ def chat_stream(
     return text
 
 
-def chat_json(model, messages, *, retries=1, **kw):
-    """Gọi và ép ra JSON; tự thử lại khi model trả sai định dạng."""
-    last = None
-    for _ in range(retries + 1):
-        text = chat(model, messages, **kw)
+def parse_json_loose(text: str):
+    """Robustly parse JSON returned by an LLM (strips markdown fences, trailing commas, or surrounding prose)."""
+    if not text:
+        raise ValueError("Empty JSON response")
+    cleaned = strip_think(text).strip()
+    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned, flags=re.I)
+    if fence:
+        cleaned = fence.group(1).strip()
+    for candidate in (cleaned, re.sub(r",\s*([}\]])", r"\1", cleaned)):
         try:
-            return json.loads(text)
+            return json.loads(candidate)
         except json.JSONDecodeError:
-            m = re.search(r"\{.*\}", text, re.S)
-            if m:
-                try:
-                    return json.loads(m.group(0))
-                except json.JSONDecodeError:
-                    pass
+            pass
+    for pattern in (r"\{[\s\S]*\}", r"\[[\s\S]*\]"):
+        m = re.search(pattern, cleaned)
+        if m:
+            frag = re.sub(r",\s*([}\]])", r"\1", m.group(0))
+            try:
+                return json.loads(frag)
+            except json.JSONDecodeError:
+                pass
+    raise ValueError(f"Invalid JSON: {cleaned[:200]}")
+
+
+def chat_json(model, messages, *, retries=1, **kw):
+    """Gọi và ép ra JSON (dùng native format='json' + sửa lỗi tự động khi model trả kèm markdown)."""
+    last = None
+    msgs = list(messages)
+    kw_call = dict(kw)
+    kw_call.setdefault("fmt", "json")
+    for attempt in range(retries + 1):
+        text = chat(model, msgs, **kw_call)
+        try:
+            return parse_json_loose(text)
+        except ValueError:
             last = text[:200]
+            if attempt < retries:
+                msgs = list(messages) + [
+                    {"role": "assistant", "content": text[:600]},
+                    {"role": "user", "content": "Phản hồi trên chưa phải JSON hợp lệ. Hãy chỉ trả về đúng 1 JSON object hợp lệ, không thêm chữ nào khác."},
+                ]
     raise LLMError(f"Model trả về không phải JSON hợp lệ: {last}")

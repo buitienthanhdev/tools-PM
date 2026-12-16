@@ -165,6 +165,16 @@ def _run(job, notes):
         _do_compare(job, ex, cfg)
         job["gaps"] = failed + job["gaps"]
         _update(job, status="done", stage=5, msg="", progress=None, finished=time.time())
+        from core import context_bus
+
+        context_bus.publish_standalone(
+            tool="webdesigner.clone",
+            module="webdesigner",
+            summary=f"WebDesigner AI đã phân tích & dựng lại: {job.get('title') or slug}",
+            output_text=brief or f"URL: {url}\nSections: {len(ex.get('sections') or [])}",
+            owner_email=job.get("owner"),
+            source_label="WebDesigner AI",
+        )
     except netguard.Blocked as e:
         _update(job, status="error", error=str(e))
     except Exception as e:
@@ -246,9 +256,8 @@ def status_route():
 
 @bp.route("/jobs", methods=["GET"])
 def list_jobs():
-    me = auth.current_user()["email"]
-    mine = sorted((j for j in _jobs.values() if j.get("owner") == me), key=lambda j: -j.get("created", 0))
-    return jsonify([{k: j.get(k) for k in ("id", "url", "title", "status", "created", "stage")} for j in mine[:30]])
+    all_jobs = sorted(_jobs.values(), key=lambda j: -j.get("created", 0))
+    return jsonify([{k: j.get(k) for k in ("id", "url", "title", "status", "created", "stage")} for j in all_jobs[:30]])
 
 
 @bp.route("/jobs", methods=["POST"])
@@ -268,7 +277,8 @@ def create_job():
     owner = auth.current_user()["email"]
     with _lock:
         _cleanup(cfg)
-        if sum(1 for j in _jobs.values() if j.get("owner") == owner and j.get("status") == "running") >= cfg["max_jobs_per_user"]:
+        max_jobs = cfg.get("max_jobs_per_user") or 0
+        if max_jobs > 0 and sum(1 for j in _jobs.values() if j.get("owner") == owner and j.get("status") == "running") >= max_jobs:
             return jsonify({"error": "Bạn đang có một bản dựng đang chạy, đợi xong rồi làm tiếp"}), 429
         jid = secrets.token_hex(6)
         job = _jobs[jid] = {"id": jid, "owner": owner, "url": url, "notes": notes, "created": time.time(),

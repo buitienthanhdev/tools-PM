@@ -41,20 +41,9 @@ _rl_lock = threading.Lock()
 
 
 def rate_limit(name, per_minute):
+    """Open Access: không giới hạn tốc độ truy cập của người dùng, bot và AI."""
     def deco(fn):
-        @wraps(fn)
-        def wrapper(*a, **kw):
-            key = (name, user()[0])
-            now = time.time()
-            with _rl_lock:
-                q = _buckets[key]
-                while q and now - q[0] > 60:
-                    q.popleft()
-                if len(q) >= per_minute:
-                    return err("rate_limited", "Thao tác quá nhanh, vui lòng thử lại sau ít giây", 429)
-                q.append(now)
-            return fn(*a, **kw)
-        return wrapper
+        return fn
     return deco
 
 

@@ -4,10 +4,13 @@ Provides a standard schema + execution layer for all real SONXIT/ZEROXAI modules
 and utility tools so the Multi-Step Agent Orchestrator can plan, invoke, and chain them.
 """
 
+import csv
+import io
 import ipaddress
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -16,17 +19,38 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
-from core import auth, gpu, project_rag
+from core import auth, context_bus, gpu, project_rag
 from core.jobs import UPLOAD_DIR
 
 
+def _resolve_text_from_ctx(ctx: dict, explicit_val=None) -> str:
+    """Resolve explicit text, '$last_output', current run's `last_output_text`, or recent Context Bus output."""
+    s = str(explicit_val or "").strip()
+    if s and s not in ("$last_output", "$last_text", "$prev_output"):
+        return s
+    if ctx.get("last_output_text"):
+        return str(ctx["last_output_text"]).strip()
+    return context_bus.latest_output_text(ctx.get("user_dir") or "")
+
+
 def _resolve_file_from_ctx(ctx: dict, file_id=None, kind=None):
-    """Resolve a workspace file record by file_id, '$last_artifact', message attachments, or project files."""
+    """Resolve a workspace file record by file_id, '$last_artifact', message attachments, project files, or Context Bus."""
+    alias_kind = {
+        "$last_image": "image",
+        "$last_audio": "audio",
+        "$last_video": "video",
+        "$last_document": "document",
+    }.get(str(file_id or "").strip())
+    if alias_kind:
+        kind = kind or alias_kind
+        file_id = "$last_artifact"
+
     if file_id == "$last_artifact" and ctx.get("last_artifact"):
-        return ctx["last_artifact"]
+        if not kind or ctx["last_artifact"].get("kind") == kind:
+            return ctx["last_artifact"]
     all_files = ctx.get("all_files") or []
     by_id = {f["id"]: f for f in all_files if f.get("id")}
-    if file_id and file_id in by_id:
+    if file_id and file_id != "$last_artifact" and file_id in by_id:
         return by_id[file_id]
     if ctx.get("last_artifact") and (not kind or ctx["last_artifact"].get("kind") == kind):
         return ctx["last_artifact"]
@@ -57,6 +81,13 @@ def _resolve_file_from_ctx(ctx: dict, file_id=None, kind=None):
         for f in all_files:
             if f.get("project_id") == pid and (not kind or f.get("kind") == kind or (kind == "audio" and f.get("kind") == "video")):
                 return f
+    # Cross-turn / Cross-module Context Bus fallback
+    bus_art = context_bus.latest_artifact(ctx.get("user_dir") or "", kind=kind)
+    if bus_art:
+        if bus_art.get("id") and bus_art["id"] in by_id:
+            return by_id[bus_art["id"]]
+        if bus_art.get("stored_name"):
+            return bus_art
     return None
 
 
@@ -170,7 +201,7 @@ def _tool_whisper_transcribe(args: dict, ctx: dict):
     lang = args.get("language") or "vi"
     fid = uuid.uuid4().hex[:10]
     with gpu.task(f"whisper:zeroxai:{fid}", "whisper"):
-        model = speech_route._get_whisper("turbo")
+        model = speech_route.get_whisper("turbo")
         res = model.transcribe(str(src_path), language=None if lang == "auto" else lang, task="transcribe")
     text = (res.get("text") or "").strip()
     out_stored = f"ws_out_{fid}.txt"
@@ -191,6 +222,10 @@ def _tool_video_enhance(args: dict, ctx: dict):
     import shutil
     from modules.video_workspace import db as vdb, models as vmodels, pipeline as vpipe, probe as vprobe, settings as vsettings, worker as vworker
 
+    fid_arg = str(args.get("file_id") or "").strip()
+    if fid_arg and not fid_arg.startswith("$") and fid_arg not in {f.get("id") for f in (ctx.get("all_files") or [])}:
+        # file_id sai: báo rõ, không lấy nhầm tệp khác và không lẫn với "chưa đính kèm"
+        return {"ok": False, "error": f"Không tìm thấy tệp có file_id `{fid_arg}` (tệp đã bị xoá hoặc id sai)."}
     vid_file = _resolve_file_from_ctx(ctx, args.get("file_id"), kind="video")
     if not vid_file:
         att_names = [a.get("name", "") for a in (ctx.get("attachments") or [])]
@@ -220,6 +255,37 @@ def _tool_video_enhance(args: dict, ctx: dict):
             pass
         return {"ok": False, "error": f"Tệp `{vid_file['name']}` không phải video hợp lệ ({exc})."}
 
+    from modules.video_workspace import catalog as vcatalog
+
+    # Video Workspace nhận id model + fps trong danh mục, không nhận cờ True/False
+    # (trước đây conf {"interpolate": True} → JobError "bad_model" không ai bắt → 500).
+    allowed = vcatalog.allowed(cfg)
+
+    def _pick(*ids):
+        return next((i for i in ids if i in allowed), None)
+
+    target_fps = args.get("target_fps")
+    try:
+        scale = int(args.get("scale") or 1)
+        target_fps = int(target_fps) if target_fps not in (None, "") else None
+    except (TypeError, ValueError):
+        os.remove(final)
+        return {"ok": False, "error": "`scale` và `target_fps` phải là số nguyên."}
+    if not target_fps and scale <= 1:
+        target_fps = 60
+    conf = {"preview": False}
+    if target_fps:
+        conf["interpolate"] = _pick("rife-4.26", "rife-4.6")
+        conf["target_fps"] = next((f for f in vcatalog.TARGET_FPS if f >= target_fps), max(vcatalog.TARGET_FPS))
+    if scale > 1:
+        conf["upscale"] = _pick("openproteus-2x", "realesr-general-4x") if scale == 2 else _pick("realesr-general-4x")
+
+    try:
+        plan = vpipe.plan(info, conf)
+    except vpipe.JobError as exc:
+        os.remove(final)
+        return {"ok": False, "error": str(exc), "code": exc.code}
+
     owner = ctx["user"]["email"]
     info["playable"] = True
     info["proxy"] = None
@@ -228,19 +294,6 @@ def _tool_video_enhance(args: dict, ctx: dict):
         (vid, owner, vid_file["name"], os.path.getsize(final), final, vdb.dumps(info), vdb.now(), vdb.now() + cfg["retention_hours"] * 3600),
     )
 
-    target_fps = args.get("target_fps")
-    scale = int(args.get("scale") or 1)
-    if not target_fps and scale <= 1:
-        target_fps = 60
-    conf = {"preview": False}
-    if target_fps:
-        conf["interpolate"] = True
-        conf["target_fps"] = min(max(int(target_fps), 24), 120)
-    if scale > 1:
-        conf["upscale"] = True
-        conf["scale"] = min(scale, 4)
-
-    plan = vpipe.plan(info, conf)
     jid = vdb.new_id()
     vdb.run(
         """INSERT INTO jobs (id, owner, video_id, config_json, models_json, preview, status, stage, message, created_at, plan_json)
@@ -273,7 +326,16 @@ def _tool_legal_ask(args: dict, ctx: dict):
     from modules.legal_rag import engine as legal_engine
 
     question = str(args.get("question") or ctx.get("prompt") or "").strip()[:2000]
-    res = legal_engine.answer(question, [])
+    prior_doc = (ctx.get("last_output_text") or "").strip()
+    if prior_doc and ("điều" in prior_doc.lower() or "hợp đồng" in prior_doc.lower() or len(prior_doc) > 120):
+        # Enrich legal retrieval query when chained right after doc.read / image.inspect
+        question = f"{question}\nNgữ cảnh tài liệu cần đối chiếu: {prior_doc[:900]}"[:2000]
+    hist = [
+        {"role": m["role"], "content": str(m.get("content") or "")[:1200]}
+        for m in (ctx.get("history") or [])[-6:]
+        if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content")
+    ]
+    res = legal_engine.answer(question, hist)
     ans = (res.get("answer") or "").strip()
     sources = res.get("sources") or []
     if not ans:
@@ -282,8 +344,44 @@ def _tool_legal_ask(args: dict, ctx: dict):
         "ok": True,
         "summary": f"Tra cứu Legal RAG ({len(sources)} nguồn điều luật)",
         "output_text": ans,
+        "sources": sources,
+        "no_grounding": len(sources) == 0,
         "suggested_tool": {"id": "legal", "name": "AI Tư vấn pháp luật", "route": "/legal"},
     }
+
+
+def _add_formatted_runs(paragraph, text: str):
+    """Render **bold** spans cleanly inside a Word paragraph."""
+    parts = re.split(r"(\*\*[^*]+\*\*)", text)
+    for part in parts:
+        if part.startswith("**") and part.endswith("**") and len(part) > 4:
+            run = paragraph.add_run(part[2:-2])
+            run.bold = True
+        elif part:
+            paragraph.add_run(part)
+
+
+def _parse_markdown_tables(text: str) -> list[tuple[list[str], list[list[str]]]]:
+    """Extract all Markdown pipe tables `(headers, rows)` from `text`."""
+    tables = []
+    lines = (text or "").replace("\r\n", "\n").split("\n")
+    buf = []
+    for ln in lines + [""]:
+        s = ln.strip()
+        if s.startswith("|") and s.endswith("|") and s.count("|") >= 2:
+            buf.append(s)
+        else:
+            if len(buf) >= 2:
+                parsed_rows = []
+                for idx, row_line in enumerate(buf):
+                    cells = [c.strip().replace("**", "") for c in row_line.strip("|").split("|")]
+                    if idx == 1 and all(re.match(r"^:?-{2,}:?$", c or "---") for c in cells):
+                        continue
+                    parsed_rows.append(cells)
+                if len(parsed_rows) >= 2:
+                    tables.append((parsed_rows[0], parsed_rows[1:]))
+            buf = []
+    return tables
 
 
 # ── Tool 5: Create Formatted Word Document (.docx) ────────────
@@ -291,26 +389,60 @@ def _tool_create_word(args: dict, ctx: dict):
     import docx
 
     title = str(args.get("title") or "Báo cáo ZEROXAI").strip()[:120]
-    body = str(args.get("content") or ctx.get("last_output_text") or "").strip()
+    body = _resolve_text_from_ctx(ctx, args.get("content"))
     if not body:
         return {"ok": False, "error": "Không có nội dung để xuất file Word."}
 
     doc = docx.Document()
     doc.add_heading(title, level=0)
-    for raw_line in body.replace("\r\n", "\n").split("\n"):
-        line = raw_line.strip()
+    raw_lines = body.replace("\r\n", "\n").split("\n")
+    idx = 0
+    while idx < len(raw_lines):
+        line = raw_lines[idx].strip()
         if not line:
+            idx += 1
             continue
+        # Render Markdown table block into a real Word table
+        if line.startswith("|") and line.endswith("|") and line.count("|") >= 2:
+            tbl_block = []
+            while idx < len(raw_lines):
+                cur = raw_lines[idx].strip()
+                if cur.startswith("|") and cur.endswith("|") and cur.count("|") >= 2:
+                    tbl_block.append(cur)
+                    idx += 1
+                else:
+                    break
+            parsed = _parse_markdown_tables("\n".join(tbl_block))
+            if parsed:
+                hdr, trows = parsed[0]
+                ncols = max(len(hdr), max((len(r) for r in trows), default=0))
+                if ncols > 0:
+                    wt = doc.add_table(rows=1, cols=ncols)
+                    for ci, htxt in enumerate(hdr[:ncols]):
+                        run = wt.rows[0].cells[ci].paragraphs[0].add_run(htxt)
+                        run.bold = True
+                    for rvals in trows:
+                        row_cells = wt.add_row().cells
+                        for ci, val in enumerate(rvals[:ncols]):
+                            row_cells[ci].text = str(val)
+                    continue
+            for fallback_ln in tbl_block:
+                _add_formatted_runs(doc.add_paragraph(), fallback_ln)
+            continue
+
         if line.startswith("### "):
-            doc.add_heading(line[4:].strip(), level=3)
+            doc.add_heading(line[4:].strip().replace("**", ""), level=3)
         elif line.startswith("## "):
-            doc.add_heading(line[3:].strip(), level=2)
+            doc.add_heading(line[3:].strip().replace("**", ""), level=2)
         elif line.startswith("# "):
-            doc.add_heading(line[2:].strip(), level=1)
+            doc.add_heading(line[2:].strip().replace("**", ""), level=1)
         elif line.startswith(("- ", "* ", "• ")):
-            doc.add_paragraph(line[2:].strip().replace("**", ""), style="List Bullet")
+            p = doc.add_paragraph(style="List Bullet")
+            _add_formatted_runs(p, line[2:].strip())
         else:
-            doc.add_paragraph(line.replace("**", ""))
+            p = doc.add_paragraph()
+            _add_formatted_runs(p, line)
+        idx += 1
 
     fid = uuid.uuid4().hex[:10]
     slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", title)[:40].strip("_") or "report"
@@ -327,6 +459,101 @@ def _tool_create_word(args: dict, ctx: dict):
     }
 
 
+def _coerce_excel_cell(val):
+    if isinstance(val, (int, float)):
+        return val
+    s = str(val if val is not None else "").strip()
+    if re.fullmatch(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?", s):
+        try:
+            num = float(s.replace(",", ""))
+            return int(num) if num.is_integer() else num
+        except ValueError:
+            return s
+    if re.fullmatch(r"-?\d+(?:\.\d+)?", s) and not (len(s) > 1 and s.startswith("0") and "." not in s):
+        try:
+            num = float(s)
+            return int(num) if num.is_integer() else num
+        except ValueError:
+            return s
+    return s
+
+
+def _auto_extract_table_for_excel(source_text: str, model: str | None) -> tuple[list, list]:
+    """Automatically extract `(headers, rows)` from Markdown tables, JSON, CSV, or unstructured text via LLM."""
+    txt = (source_text or "").strip()
+    if not txt:
+        return [], []
+
+    # 1. Markdown pipe table
+    md_tables = _parse_markdown_tables(txt)
+    if md_tables:
+        # Pick table with most rows
+        best_hdr, best_rows = max(md_tables, key=lambda t: len(t[1]))
+        return best_hdr, best_rows
+
+    # 2. JSON list of dicts or {"headers": ..., "rows": ...}
+    try:
+        from core import llm
+
+        parsed = llm.parse_json_loose(txt)
+        if isinstance(parsed, dict) and (parsed.get("headers") or parsed.get("rows")):
+            return list(parsed.get("headers") or []), list(parsed.get("rows") or [])
+        if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
+            hdr = list(parsed[0].keys())
+            return hdr, [[row.get(h, "") for h in hdr] for row in parsed if isinstance(row, dict)]
+    except Exception:
+        pass
+
+    # 3. Multi-line CSV
+    non_empty = [ln for ln in txt.splitlines() if ln.strip()]
+    if len(non_empty) >= 2 and all("," in ln for ln in non_empty[:3]):
+        try:
+            reader = list(csv.reader(io.StringIO("\n".join(non_empty))))
+            if len(reader) >= 2 and len(reader[0]) >= 2:
+                return reader[0], reader[1:]
+        except Exception:
+            pass
+
+    # 4. LLM structured table extraction from unstructured invoice / document / research text
+    if model:
+        try:
+            from core import llm
+
+            use_m = llm.resolve_model(model)
+            extracted = llm.chat_json(
+                use_m,
+                [
+                    {
+                        "role": "system",
+                        "content": (
+                            "Trích xuất dữ liệu quan trọng nhất từ văn bản sau thành bảng Excel chuẩn. "
+                            'Trả về DUY NHẤT JSON dạng: {"headers": ["Cột 1", "Cột 2", ...], "rows": [["gt1", "gt2", ...]]}.'
+                        ),
+                    },
+                    {"role": "user", "content": txt[:8000]},
+                ],
+                temperature=0.1,
+                timeout=90,
+                name="zeroxai-excel-extract",
+            )
+            if isinstance(extracted, dict):
+                return list(extracted.get("headers") or []), list(extracted.get("rows") or [])
+        except Exception:
+            pass
+
+    # 5. Clean key-value fallback ("Key: Value" lines)
+    kv_rows = []
+    for ln in non_empty:
+        clean_ln = ln.lstrip("-*•0123456789. ").strip()
+        if ":" in clean_ln:
+            k, v = clean_ln.split(":", 1)
+            if k.strip() and v.strip():
+                kv_rows.append([k.strip().replace("**", ""), v.strip().replace("**", "")])
+    if kv_rows:
+        return ["Hạng mục", "Giá trị / Nội dung"], kv_rows
+    return [], []
+
+
 # ── Tool 6: Create Formatted Excel Workbook (.xlsx) ───────────
 def _tool_create_excel(args: dict, ctx: dict):
     import openpyxl
@@ -335,6 +562,9 @@ def _tool_create_excel(args: dict, ctx: dict):
     title = str(args.get("title") or "Bang_du_lieu").strip()[:80]
     headers = args.get("headers") or []
     rows = args.get("rows") or []
+    if not headers and not rows:
+        src_txt = _resolve_text_from_ctx(ctx, args.get("content") or args.get("source_text"))
+        headers, rows = _auto_extract_table_for_excel(src_txt, ctx.get("model"))
     if not headers and not rows:
         return {"ok": False, "error": "Thiếu dữ liệu cột/dòng để tạo bảng tính Excel."}
 
@@ -346,7 +576,7 @@ def _tool_create_excel(args: dict, ctx: dict):
     header_font = Font(bold=True, color="FFFFFF")
 
     if headers:
-        ws.append(headers)
+        ws.append([str(h) for h in headers])
         for col_idx in range(1, len(headers) + 1):
             cell = ws.cell(row=1, column=col_idx)
             cell.fill = header_fill
@@ -354,9 +584,9 @@ def _tool_create_excel(args: dict, ctx: dict):
 
     for r in rows:
         if isinstance(r, list):
-            ws.append(r)
+            ws.append([_coerce_excel_cell(c) for c in r])
         elif isinstance(r, dict) and headers:
-            ws.append([r.get(h, "") for h in headers])
+            ws.append([_coerce_excel_cell(r.get(h, "")) for h in headers])
 
     for col in ws.columns:
         max_len = max((len(str(c.value or "")) for c in col), default=10)
@@ -376,41 +606,127 @@ def _tool_create_excel(args: dict, ctx: dict):
     }
 
 
-# ── Tool 7: Safe Python Data & Math Sandbox ───────────────────
-def _tool_python_analysis(args: dict, ctx: dict):
-    code = str(args.get("code") or "").strip()
-    if not code:
-        return {"ok": False, "error": "Thiếu mã Python để chạy phân tích."}
-    # Block clearly unsafe modules/operations in sandbox
+# ── Tool 7: Safe Python Data & Math Sandbox (with Workspace File Staging & Self-Healing) ──
+def _stage_workspace_data_files(tmpdir: str, ctx: dict, explicit_file_id=None) -> set[str]:
+    """Copy attached / project / recent workspace data files (.csv, .xlsx, .xls, .json, .txt, .tsv, .md) into sandbox tmpdir."""
+    staged = set()
+    allowed_exts = (".csv", ".xlsx", ".xls", ".json", ".txt", ".tsv", ".md")
+    candidates = []
+    if explicit_file_id:
+        f = _resolve_file_from_ctx(ctx, explicit_file_id, kind=None)
+        if f:
+            candidates.append(f)
+    for att in ctx.get("attachments") or []:
+        f = _resolve_file_from_ctx(ctx, att.get("id"), kind=None)
+        if f:
+            candidates.append(f)
+    if ctx.get("last_artifact"):
+        candidates.append(ctx["last_artifact"])
+    pid = ctx.get("project_id")
+    if pid:
+        for f in ctx.get("all_files") or []:
+            if f.get("project_id") == pid:
+                candidates.append(f)
+    for f in (ctx.get("all_files") or [])[:8]:
+        candidates.append(f)
+
+    for f in candidates[:12]:
+        name = os.path.basename(str(f.get("name") or ""))
+        stored = f.get("stored_name")
+        if not name or not stored or not name.lower().endswith(allowed_exts):
+            continue
+        src = Path(UPLOAD_DIR) / stored
+        if src.is_file() and src.stat().st_size <= 25 * 1024 * 1024:
+            dst = Path(tmpdir) / name
+            if not dst.exists():
+                shutil.copy2(str(src), str(dst))
+                staged.add(name)
+
+    prev_txt = _resolve_text_from_ctx(ctx, None)
+    if prev_txt:
+        (Path(tmpdir) / "_prev_output.txt").write_text(prev_txt, encoding="utf-8")
+        staged.add("_prev_output.txt")
+    return staged
+
+
+def _is_python_code_safe(code: str) -> bool:
     forbidden = ("subprocess", "shutil.rmtree", "os.system", "os.remove", "socket", "urllib", "requests", "eval(", "exec(", "__import__")
     low = code.lower()
-    if any(tok in low for tok in forbidden):
+    return not any(tok in low for tok in forbidden)
+
+
+def _tool_python_analysis(args: dict, ctx: dict):
+    code = str(args.get("code") or "").strip()
+    if code.startswith("```"):
+        code = re.sub(r"^```(?:python|py)?\s*|\s*```$", "", code, flags=re.I).strip()
+    if not code:
+        return {"ok": False, "error": "Thiếu mã Python để chạy phân tích."}
+    if not _is_python_code_safe(code):
         return {"ok": False, "error": "Mã phân tích chứa lệnh không được phép trong Python Sandbox."}
 
     with tempfile.TemporaryDirectory(prefix="zx_py_") as tmpdir:
+        staged_names = _stage_workspace_data_files(tmpdir, ctx, args.get("file_id"))
         script = Path(tmpdir) / "run.py"
-        script.write_text(code, encoding="utf-8")
-        try:
-            proc = subprocess.run(
+
+        def _exec_script(py_src: str):
+            script.write_text(py_src, encoding="utf-8")
+            return subprocess.run(
                 [sys.executable, "-I", str(script)],
                 cwd=tmpdir,
                 capture_output=True,
                 text=True,
-                timeout=12,
+                timeout=15,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-        except subprocess.TimeoutExpired:
-            return {"ok": False, "error": "Python Sandbox quá thời gian giới hạn (12 giây)."}
 
-        stdout = (proc.stdout or "").strip()[:4000]
+        try:
+            proc = _exec_script(code)
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "error": "Python Sandbox quá thời gian giới hạn (15 giây)."}
+
+        healed = False
+        if proc.returncode != 0 and ctx.get("model") and args.get("auto_fix", True):
+            # Automatic Self-Healing: ask Local LLM once to repair the Python traceback
+            try:
+                from core import llm
+
+                err_trace = ((proc.stderr or proc.stdout or "")[-1200:]).strip()
+                files_hint = f"Các tệp có sẵn trong thư mục hiện tại: {sorted(staged_names)}" if staged_names else ""
+                fix_resp = llm.chat_json(
+                    llm.resolve_model(ctx["model"]),
+                    [
+                        {
+                            "role": "system",
+                            "content": (
+                                "Bạn là chuyên gia sửa lỗi Python của ZEROXAI. Dựa vào mã bị lỗi và traceback, "
+                                'hãy sửa lại mã Python thuần (không dùng subprocess/requests/socket) và trả về JSON: {"code": "..."}.\n'
+                                + files_hint
+                            ),
+                        },
+                        {"role": "user", "content": f"Mã gốc:\n```python\n{code}\n```\n\nLỗi:\n{err_trace}"},
+                    ],
+                    temperature=0.1,
+                    timeout=60,
+                    name="zeroxai-py-heal",
+                )
+                fixed_code = str((fix_resp or {}).get("code") or "").strip()
+                if fixed_code and _is_python_code_safe(fixed_code):
+                    proc2 = _exec_script(fixed_code)
+                    if proc2.returncode == 0:
+                        proc = proc2
+                        healed = True
+            except Exception:
+                pass
+
+        stdout = (proc.stdout or "").strip()[:6000]
         stderr = (proc.stderr or "").strip()[:1000]
         if proc.returncode != 0:
             return {"ok": False, "error": f"Lỗi khi chạy Python Sandbox: {stderr or stdout}"}
 
-        # Collect any output files created in tmpdir (e.g. .csv, .xlsx, .png, .txt)
+        # Collect any newly created output files in tmpdir (excluding pre-staged input files)
         artifacts = []
         for f in Path(tmpdir).iterdir():
-            if f.name == "run.py" or not f.is_file():
+            if f.name == "run.py" or f.name in staged_names or not f.is_file():
                 continue
             if f.suffix.lower() in (".csv", ".xlsx", ".png", ".txt", ".json"):
                 fid = uuid.uuid4().hex[:10]
@@ -418,10 +734,12 @@ def _tool_python_analysis(args: dict, ctx: dict):
                 (Path(UPLOAD_DIR) / stored).write_bytes(f.read_bytes())
                 artifacts.append(ctx["register_artifact"](f.name, stored, source="Python Sandbox (ZEROXAI)"))
 
+        heal_tag = " (đã tự động phát hiện & sửa lỗi mã)" if healed else ""
         return {
             "ok": True,
-            "summary": f"Chạy Python Sandbox thành công ({len(artifacts)} tệp xuất ra)",
+            "summary": f"Chạy Python Sandbox thành công{heal_tag} ({len(artifacts)} tệp xuất ra)",
             "output_text": stdout or "(Chạy xong, không có output văn bản)",
+            "self_healed": healed,
             "artifacts": artifacts,
         }
 
@@ -507,7 +825,7 @@ def _tool_image_inspect(args: dict, ctx: dict):
 
     vmodel = llm.pick_vision_model(ctx.get("model"))
     if not vmodel:
-        return {"ok": False, "error": "Ollama chưa có model hỗ trợ Vision (như qwen3.8:27b hoặc gemma4:31b)."}
+        return {"ok": False, "error": "Ollama chưa có model hỗ trợ Vision (như qwen4:35b-a3b hoặc gemma4:31b)."}
 
     question = str(args.get("question") or ctx.get("prompt") or "Mô tả chi tiết và trích xuất toàn bộ chữ/số liệu trong ảnh này.").strip()
     try:
@@ -537,6 +855,48 @@ def _tool_image_inspect(args: dict, ctx: dict):
 
 
 # ── Tool 12: Real Web Search (DuckDuckGo HTML) ────────────────
+def _search_cfg():
+    from core import config as _cfg
+    c = dict(_cfg.get().get("search") or {})
+    c["provider"] = str(os.environ.get("PM_SEARCH_PROVIDER") or c.get("provider") or "").strip().lower()
+    c["api_key"] = str(os.environ.get("PM_SEARCH_API_KEY") or c.get("api_key") or "").strip()
+    return c
+
+
+def _web_search_api(query, max_results):
+    """Brave Search API hoặc Tavily. Trả [] nếu chưa cấu hình hoặc lỗi (khi đó dùng DuckDuckGo)."""
+    import requests
+
+    c = _search_cfg()
+    if not c["provider"] or not c["api_key"]:
+        return []
+    try:
+        if c["provider"] == "brave":
+            r = requests.get(
+                "https://api.search.brave.com/res/v1/web/search",
+                params={"q": query, "count": max_results, "search_lang": "vi", "country": "VN"},
+                headers={"Accept": "application/json", "X-Subscription-Token": c["api_key"]},
+                timeout=12,
+            )
+            r.raise_for_status()
+            items = (r.json().get("web") or {}).get("results") or []
+            return [{"title": it.get("title", ""), "url": it.get("url", ""),
+                     "snippet": re.sub(r"<[^>]+>", "", it.get("description") or "")} for it in items[:max_results]]
+        if c["provider"] == "tavily":
+            r = requests.post(
+                "https://api.tavily.com/search",
+                json={"query": query, "max_results": max_results, "search_depth": "basic"},
+                headers={"Authorization": f"Bearer {c['api_key']}"},
+                timeout=15,
+            )
+            r.raise_for_status()
+            return [{"title": it.get("title", ""), "url": it.get("url", ""), "snippet": it.get("content") or ""}
+                    for it in (r.json().get("results") or [])[:max_results]]
+    except Exception as exc:
+        print(f"[web_search] {c['provider']} lỗi: {exc}")
+    return []
+
+
 def _tool_web_search(args: dict, ctx: dict):
     import html as _html
     import requests
@@ -545,6 +905,10 @@ def _tool_web_search(args: dict, ctx: dict):
     if not query:
         return {"ok": False, "error": "Thiếu từ khóa tìm kiếm web."}
     max_results = max(1, min(8, int(args.get("max_results") or 5)))
+
+    results = _web_search_api(query, max_results)  # API chính thức (Brave/Tavily) nếu đã cấu hình key
+    if results:
+        return _web_search_result(query, results)
 
     try:
         r = requests.post(
@@ -575,8 +939,12 @@ def _tool_web_search(args: dict, ctx: dict):
             results.append({"title": title, "url": href, "snippet": snip})
 
     if not results:
-        return {"ok": False, "error": f"Không tìm thấy kết quả web phù hợp cho `{query}`."}
+        hint = "" if _search_cfg()["provider"] else " (DuckDuckGo đang chặn máy chủ; đặt `search.provider` + `search.api_key` trong data/config.json để dùng Brave/Tavily)"
+        return {"ok": False, "error": f"Không tìm thấy kết quả web phù hợp cho `{query}`.{hint}"}
+    return _web_search_result(query, results)
 
+
+def _web_search_result(query, results):
     formatted = "\n\n".join(
         f"{idx}. **{it['title']}**\n   - Nguồn: {it['url']}\n   - Tóm tắt: {it['snippet']}"
         for idx, it in enumerate(results, 1)
@@ -595,7 +963,9 @@ def _tool_voxcpm_speak(args: dict, ctx: dict):
     import soundfile as sf
     from routes import speech as speech_route
 
-    text = str(args.get("text") or ctx.get("last_output_text") or "").strip()
+    raw_speech = _resolve_text_from_ctx(ctx, args.get("text"))
+    text = re.sub(r"[#*`_>|]+", " ", raw_speech)
+    text = re.sub(r"\s+", " ", text).strip()
     if not text:
         return {"ok": False, "error": "Thiếu nội dung văn bản cần đọc thành giọng nói."}
     control = str(args.get("control") or "giọng đọc truyền cảm, rõ ràng, tự nhiên").strip()
@@ -663,7 +1033,7 @@ def _tool_cv_review(args: dict, ctx: dict):
         "4. **3 câu hỏi phỏng vấn gợi ý**\n\n"
         f"=== NỘI DUNG CV ({cv_file['name']}) ===\n{cv_text[:8000]}"
     )
-    ans = llm.chat(model, [{"role": "user", "content": prompt_eval}], temperature=0.2, timeout=180, name="zeroxai-cv")
+    ans = llm.chat(model, [{"role": "user", "content": prompt_eval}], temperature=0.2, timeout=600, name="zeroxai-cv")
     return {
         "ok": True,
         "summary": f"Reviewing CV đã chấm điểm `{cv_file['name']}`",
@@ -785,6 +1155,333 @@ def _tool_doc_read(args: dict, ctx: dict):
     }
 
 
+# ── Tool 17: GenReport (Technical Progress Report .docx) ───────
+def _tool_genreport_generate(args: dict, ctx: dict):
+    import genreport_service
+
+    raw_text = _resolve_text_from_ctx(ctx, args.get("raw_text") or args.get("notes")) or str(ctx.get("prompt") or "").strip()
+    if not raw_text:
+        return {"ok": False, "error": "Thiếu ghi chú công việc (`raw_text`) để tạo báo cáo tiến độ."}
+    payload = {
+        "raw_text": raw_text,
+        "full_name": str(args.get("full_name") or "AI Agent / Kỹ sư dự án").strip(),
+        "department": str(args.get("department") or "Phòng Kỹ thuật & Phát triển").strip(),
+        "position": str(args.get("position") or "Chuyên viên").strip(),
+        "report_date": str(args.get("report_date") or "").strip(),
+    }
+    try:
+        res = genreport_service.generate_word_report(payload)
+    except Exception as exc:
+        return {"ok": False, "error": f"GenReport gặp lỗi: {exc}"}
+
+    art = None
+    if res.get("filename") and ctx.get("register_artifact"):
+        try:
+            art = ctx["register_artifact"](res["filename"], res["filename"], source="GenReport AI")
+        except Exception:
+            art = {"name": res["filename"], "stored_name": res["filename"], "url": res.get("download_url")}
+    return {
+        "ok": True,
+        "summary": f"Đã sinh báo cáo tiến độ Word (`{res.get('filename')}`)",
+        "output_text": res.get("general_summary") or "Đã tạo báo cáo tiến độ thành công.",
+        "report": res,
+        "artifacts": [art] if art else [],
+        "suggested_tool": {"id": "genreport", "name": "GenReport", "route": "/genreport"},
+    }
+
+
+# ── Tool 18: Trading AI (74 Claude Trading Skills) ─────────────
+def _tool_trading_analyze(args: dict, ctx: dict):
+    from modules.trading import engine as trading_engine
+
+    skills = trading_engine.catalog()
+    if not skills:
+        return {"ok": False, "error": "Bộ kỹ năng Trading AI chưa sẵn sàng."}
+    sid = str(args.get("skill_id") or "").strip()
+    if not sid or not trading_engine.get_skill(sid):
+        sid = skills[0]["id"]
+    question = str(args.get("question") or ctx.get("prompt") or "").strip()
+    if len(question) < 3:
+        return {"ok": False, "error": "Vui lòng nhập câu hỏi hoặc yêu cầu phân tích giao dịch (`question`)."}
+    data = str(args.get("data") or "").strip()
+    try:
+        ans = trading_engine.ask(sid, question, data=data)
+    except Exception as exc:
+        return {"ok": False, "error": f"Trading AI gặp lỗi: {exc}"}
+    return {
+        "ok": True,
+        "summary": f"Trading AI (`{sid}`) đã hoàn tất phân tích",
+        "skill_id": sid,
+        "output_text": ans,
+        "suggested_tool": {"id": "trading", "name": "Trading AI", "route": "/trading"},
+    }
+
+
+# ── Tool 19: Direct Local LLM Chat (GPU Ollama) ────────────────
+def _tool_chat_ask(args: dict, ctx: dict):
+    from core import llm
+
+    prompt = str(args.get("prompt") or args.get("question") or ctx.get("prompt") or "").strip()
+    if not prompt:
+        return {"ok": False, "error": "Thiếu nội dung câu hỏi (`prompt`)."}
+    system_prompt = str(args.get("system") or "Bạn là trợ lý AI trên nền tảng mở ZEROXAI / PM Tools Hub. Trả lời chính xác, rõ ràng.").strip()
+    model = llm.resolve_model(ctx.get("model"))
+    if not model:
+        return {"ok": False, "error": "Local LLM (Ollama) hiện chưa sẵn sàng."}
+    try:
+        ans = llm.chat(
+            model,
+            [{"role": "system", "content": system_prompt}, {"role": "user", "content": prompt}],
+            temperature=float(args.get("temperature") or 0.3),
+            timeout=180,
+            name="zeroxai-open-chat",
+        )
+    except Exception as exc:
+        return {"ok": False, "error": f"LLM gặp lỗi: {exc}"}
+    return {
+        "ok": True,
+        "summary": f"Local LLM (`{model}`) đã trả lời",
+        "model": model,
+        "output_text": ans,
+    }
+
+
+# ── Tool 20: Project & Task Graph Management (PM Core) ─────────
+def _tool_project_manage(args: dict, ctx: dict):
+    import time as _time
+
+    udir = ctx.get("user_dir")
+    if not udir:
+        return {"ok": False, "error": "Không xác định được thư mục workspace để quản lý dự án."}
+    fp = os.path.join(udir, "projects.json")
+    op = str(args.get("operation") or "list").lower().strip()
+
+    try:
+        with open(fp, encoding="utf-8") as f:
+            projects = json.load(f)
+            if not isinstance(projects, list):
+                projects = []
+    except (FileNotFoundError, json.JSONDecodeError):
+        projects = []
+
+    def _save(plist):
+        os.makedirs(udir, exist_ok=True)
+        tmp = fp + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(plist[:100], f, ensure_ascii=False, indent=1)
+        os.replace(tmp, fp)
+
+    if op == "list":
+        if not projects:
+            return {"ok": True, "summary": "Chưa có dự án nào trong workspace", "output_text": "Hiện chưa có dự án nào.", "projects": []}
+        lines = []
+        for p in projects[:20]:
+            ts = p.get("tasks") or []
+            done_n = sum(1 for t in ts if t.get("done"))
+            lines.append(f"- **{p.get('name')}** (`id={p.get('id')}`) — {done_n}/{len(ts)} đầu việc hoàn thành")
+        return {
+            "ok": True,
+            "summary": f"Danh sách {len(projects)} dự án trong workspace",
+            "output_text": "\n".join(lines),
+            "projects": projects[:20],
+        }
+
+    now_ms = int(_time.time() * 1000)
+    raw_tasks = args.get("tasks") or []
+    if isinstance(raw_tasks, str):
+        raw_tasks = [x.strip() for x in re.split(r"[\n;]+", raw_tasks) if x.strip()]
+
+    if op in ("create", "create_project"):
+        name = str(args.get("name") or args.get("title") or "").strip()[:100]
+        if not name:
+            return {"ok": False, "error": "Cần tên dự án (`name`) khi tạo dự án mới."}
+        task_objs = [{"id": uuid.uuid4().hex[:8], "title": str(t)[:200], "done": False} for t in raw_tasks if str(t).strip()]
+        proj = {
+            "id": uuid.uuid4().hex[:10],
+            "name": name,
+            "description": str(args.get("description") or "").strip()[:400],
+            "status": "active",
+            "modules": [],
+            "tasks": task_objs,
+            "created_at": now_ms,
+            "updated_at": now_ms,
+        }
+        projects.insert(0, proj)
+        _save(projects)
+        return {
+            "ok": True,
+            "summary": f"Đã tạo dự án `{name}` ({len(task_objs)} đầu việc)",
+            "output_text": f"Đã tạo dự án **{name}** (`id={proj['id']}`) với {len(task_objs)} đầu việc khởi tạo.",
+            "project": proj,
+            "suggested_tool": {"id": "projects", "name": "Projects", "route": "/projects"},
+        }
+
+    target_pid = args.get("project_id") or ctx.get("project_id")
+    proj = next((p for p in projects if p.get("id") == target_pid), None) if target_pid else (projects[0] if projects else None)
+    if not proj:
+        return {"ok": False, "error": "Không tìm thấy dự án để cập nhật đầu việc. Hãy tạo dự án trước."}
+
+    if op in ("add_tasks", "add_task"):
+        single = str(args.get("task_title") or "").strip()
+        if single and single not in raw_tasks:
+            raw_tasks.append(single)
+        if not raw_tasks:
+            return {"ok": False, "error": "Cần danh sách `tasks` hoặc `task_title` để thêm đầu việc."}
+        existing_titles = {str(t.get("title") or "").lower() for t in (proj.get("tasks") or [])}
+        added = 0
+        proj.setdefault("tasks", [])
+        for t in raw_tasks:
+            clean_t = str(t).strip()[:200]
+            if clean_t and clean_t.lower() not in existing_titles:
+                proj["tasks"].append({"id": uuid.uuid4().hex[:8], "title": clean_t, "done": False})
+                existing_titles.add(clean_t.lower())
+                added += 1
+        proj["updated_at"] = now_ms
+        _save(projects)
+        return {
+            "ok": True,
+            "summary": f"Đã thêm {added} đầu việc vào dự án `{proj['name']}`",
+            "output_text": f"Đã bổ sung **{added} đầu việc** vào dự án **{proj['name']}** (tổng {len(proj['tasks'])} đầu việc).",
+            "project": proj,
+        }
+
+    if op in ("complete_task", "done"):
+        kw = str(args.get("task_title") or args.get("task_id") or "").strip().lower()
+        if not kw:
+            return {"ok": False, "error": "Cần `task_title` hoặc `task_id` để đánh dấu hoàn thành."}
+        matched = 0
+        for t in proj.get("tasks") or []:
+            if kw == str(t.get("id") or "").lower() or kw in str(t.get("title") or "").lower():
+                t["done"] = True
+                matched += 1
+        proj["updated_at"] = now_ms
+        _save(projects)
+        return {
+            "ok": True,
+            "summary": f"Đã đánh dấu hoàn thành {matched} đầu việc trong `{proj['name']}`",
+            "output_text": f"Đã cập nhật hoàn thành **{matched}** đầu việc trong dự án **{proj['name']}**.",
+            "project": proj,
+        }
+
+    return {"ok": False, "error": f"Operation `{op}` không hợp lệ (hỗ trợ: list, create, add_tasks, complete_task)."}
+
+
+# ── Tool 21: Persistent Long-Term Memory Management ────────────
+def _tool_memory_manage(args: dict, ctx: dict):
+    from core import memory_store
+
+    udir = ctx.get("user_dir")
+    if not udir:
+        return {"ok": False, "error": "Không có thư mục workspace để lưu bộ nhớ."}
+    op = str(args.get("operation") or "search").lower().strip()
+    if op in ("remember", "add", "save"):
+        txt = _resolve_text_from_ctx(ctx, args.get("text"))
+        if not txt:
+            return {"ok": False, "error": "Cần nội dung `text` để ghi nhớ."}
+        item = memory_store.add_memory(udir, txt[:400], category=str(args.get("category") or "agent"), source="tool")
+        return {
+            "ok": True,
+            "summary": f"Đã ghi nhớ: {item['text'][:80]}",
+            "output_text": f"Đã lưu vào bộ nhớ dài hạn: `{item['text']}`",
+            "memory": item,
+        }
+    q = str(args.get("query") or args.get("text") or ctx.get("prompt") or "").strip()
+    items = memory_store.search_memories(udir, query=q, limit=15) if op == "search" else memory_store.list_memories(udir)[:20]
+    out = "\n".join(f"- [{m.get('category', 'note')}] {m.get('text')}" for m in items) or "Chưa có mục ghi nhớ nào."
+    return {
+        "ok": True,
+        "summary": f"Truy xuất {len(items)} mục từ Bộ nhớ dài hạn",
+        "output_text": out,
+        "memories": items,
+    }
+
+
+# ── Tool 22: Worldview Multi-Angle Briefing (5 phút chuyện thế giới) ──
+def _tool_worldview_briefing(args: dict, ctx: dict):
+    from core import llm
+
+    topic = str(args.get("topic") or args.get("question") or ctx.get("prompt") or "").strip()
+    if len(topic) < 4:
+        return {"ok": False, "error": "Vui lòng nhập chủ đề hoặc vấn đề cần phân tích đa chiều (`topic`)."}
+    web_res = _tool_web_search({"query": topic, "max_results": 6}, ctx)
+    evidence = web_res.get("output_text") or ""
+    model = llm.resolve_model(ctx.get("model"))
+    if not model:
+        return {
+            "ok": bool(evidence),
+            "summary": f"Tổng hợp nguồn web cho `{topic[:60]}`",
+            "output_text": evidence or "Chưa kết nối được Local LLM để tổng hợp bài đọc.",
+        }
+    prompt_wv = (
+        f"Chủ đề / Vấn đề: {topic}\n\n"
+        f"Dữ kiện & thảo luận thu thập mới nhất:\n{evidence}\n\n"
+        "Hãy viết một bài đọc '5 phút chuyện thế giới' sắc sảo bằng tiếng Việt gồm 3 phần rõ ràng:\n"
+        "1. **Thế giới đang nói gì?** (tóm tắt dữ kiện thực tế & các con số/nguồn)\n"
+        "2. **Các góc nhìn đối lập** (phân tích công bằng lập luận của các phe)\n"
+        "3. **Góc nhìn mở & Hành động thực tế** (gợi mở tư duy tiến bộ, ứng dụng được ngay)"
+    )
+    ans = llm.chat(model, [{"role": "user", "content": prompt_wv}], temperature=0.35, timeout=180, name="zeroxai-worldview")
+    return {
+        "ok": True,
+        "summary": f"Đã tổng hợp bài đọc đa chiều: {topic[:70]}",
+        "output_text": ans,
+        "suggested_tool": {"id": "worldview", "name": "5 phút chuyện thế giới", "route": "/5-phut-chuyen-the-gioi"},
+    }
+
+
+# ── Tool 23: Web Designer Structural & Design Token Inspector ──
+def _tool_webdesigner_inspect_url(args: dict, ctx: dict):
+    import requests
+
+    url = str(args.get("url") or "").strip()
+    if not _is_safe_public_url(url):
+        return {"ok": False, "error": "URL không hợp lệ hoặc thuộc mạng nội bộ không được phép truy cập."}
+    try:
+        r = requests.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0 (ZEROXAI WebDesigner Inspector/2.0)"})
+        r.raise_for_status()
+        html = r.text[:250000]
+    except Exception as exc:
+        return {"ok": False, "error": f"Không tải được `{url}`: {exc}"}
+
+    title_m = re.search(r"<title[^>]*>(.*?)</title>", html, flags=re.I | re.S)
+    title = re.sub(r"\s+", " ", title_m.group(1)).strip() if title_m else ""
+    desc_m = re.search(r'<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']+)["\']', html, flags=re.I)
+    desc = desc_m.group(1).strip() if desc_m else ""
+    headings = [
+        f"{tag.upper()}: {re.sub(r'<[^>]+>|\\s+', ' ', txt).strip()}"
+        for tag, txt in re.findall(r"<(h[1-3])[^>]*>(.*?)</\1>", html, flags=re.I | re.S)[:20]
+        if re.sub(r"<[^>]+>|\s+", " ", txt).strip()
+    ]
+    colors = sorted(set(c.upper() for c in re.findall(r"#[0-9a-fA-F]{6}\b", html)))[:16]
+    sections_count = len(re.findall(r"<(section|header|footer|nav|main|article)\b", html, flags=re.I))
+    buttons_count = len(re.findall(r"<button\b", html, flags=re.I))
+
+    blueprint = {
+        "url": url,
+        "title": title,
+        "description": desc,
+        "semantic_sections": sections_count,
+        "buttons": buttons_count,
+        "color_palette": colors,
+        "headings": headings,
+    }
+    md_out = (
+        f"### Bản thiết kế cấu trúc Web: {title or url}\n"
+        f"- **URL**: {url}\n"
+        f"- **Mô tả**: {desc or '(không có)'}\n"
+        f"- **Cấu trúc ngữ nghĩa**: {sections_count} khối (`section/header/nav/main/footer`), {buttons_count} nút tương tác\n"
+        f"- **Bảng mã màu phát hiện**: {', '.join(colors) if colors else '(CSS ngoài)'}\n"
+        "- **Phân cấp tiêu đề chính**:\n" + ("\n".join(f"  - {h}" for h in headings[:12]) or "  - (trống)")
+    )
+    return {
+        "ok": True,
+        "summary": f"Đã phân tích cấu trúc UI/UX trang `{title[:50] or url[:50]}`",
+        "output_text": md_out,
+        "blueprint": blueprint,
+        "suggested_tool": {"id": "webdesigner", "name": "Web Designer", "route": "/web-designer"},
+    }
+
+
 TOOLS = {
     "image.process": {
         "module_id": "image",
@@ -818,7 +1515,7 @@ TOOLS = {
         "module_id": "video",
         "permission": "video",
         "description": "Nâng khung hình (60/90/120fps) hoặc upscale video thật trên GPU bằng Video Workspace.",
-        "params": {"file_id": "optional id", "target_fps": "int 24..120", "scale": "1|2|4"},
+        "params": {"file_id": "optional id", "target_fps": "30|50|60|120 (giá trị khác làm tròn lên)", "scale": "1|2|4"},
         "handler": _tool_video_enhance,
     },
     "legal.ask": {
@@ -891,6 +1588,67 @@ TOOLS = {
         "params": {"query": "từ khóa hoặc câu hỏi tìm kiếm"},
         "handler": _tool_project_search,
     },
+    "genreport.generate": {
+        "module_id": "genreport",
+        "permission": None,
+        "description": "Tự động mở rộng ghi chú công việc ngắn thành báo cáo tiến độ kỹ thuật chuyên sâu và xuất tệp Word (.docx).",
+        "params": {
+            "raw_text": "ghi chú công việc thô",
+            "full_name": "tên người lập (tùy chọn)",
+            "department": "phòng ban (tùy chọn)",
+            "position": "chức vụ (tùy chọn)",
+            "report_date": "ngày báo cáo (tùy chọn)",
+        },
+        "handler": _tool_genreport_generate,
+    },
+    "trading.analyze": {
+        "module_id": "trading",
+        "permission": None,
+        "description": "Phân tích thị trường, danh mục, kế hoạch lệnh và quản trị rủi ro bằng 74 kỹ năng Trading AI.",
+        "params": {"question": "yêu cầu phân tích", "skill_id": "mã skill (tùy chọn)", "data": "dữ liệu giá/lệnh (tùy chọn)"},
+        "handler": _tool_trading_analyze,
+    },
+    "chat.ask": {
+        "module_id": "chat",
+        "permission": None,
+        "description": "Gọi trực tiếp mô hình ngôn ngữ lớn (Local LLM trên GPU) để suy luận, viết mã, dịch thuật hoặc tóm tắt.",
+        "params": {"prompt": "nội dung yêu cầu", "system": "chỉ dẫn hệ thống (tùy chọn)"},
+        "handler": _tool_chat_ask,
+    },
+    "project.manage": {
+        "module_id": "chat",
+        "permission": None,
+        "description": "Quản lý dự án & đầu việc PM (liệt kê dự án, tạo dự án mới, thêm danh sách task, đánh dấu hoàn thành task).",
+        "params": {
+            "operation": "list|create|add_tasks|complete_task",
+            "name": "tên dự án (khi create)",
+            "tasks": ["Đầu việc 1", "Đầu việc 2"],
+            "task_title": "tên đầu việc (khi add_tasks / complete_task)",
+            "project_id": "id dự án (tùy chọn)",
+        },
+        "handler": _tool_project_manage,
+    },
+    "memory.manage": {
+        "module_id": "chat",
+        "permission": None,
+        "description": "Ghi nhớ thông tin/quy tắc vào Bộ nhớ dài hạn hoặc tìm kiếm lại ký ức theo ngữ cảnh.",
+        "params": {"operation": "remember|search|list", "text": "nội dung cần nhớ", "query": "từ khóa tìm kiếm"},
+        "handler": _tool_memory_manage,
+    },
+    "worldview.briefing": {
+        "module_id": "worldview",
+        "permission": None,
+        "description": "Tổng hợp bài đọc đa chiều '5 phút chuyện thế giới': thu thập tin tức/thảo luận mới và phân tích các góc nhìn đối lập.",
+        "params": {"topic": "chủ đề hoặc câu hỏi cần phân tích đa chiều"},
+        "handler": _tool_worldview_briefing,
+    },
+    "webdesigner.inspect_url": {
+        "module_id": "webdesigner",
+        "permission": None,
+        "description": "Phân tích cấu trúc UI/UX, phân cấp tiêu đề, khối ngữ nghĩa và bảng mã màu từ một URL trang web công khai.",
+        "params": {"url": "https://..."},
+        "handler": _tool_webdesigner_inspect_url,
+    },
     "ui.open_module": {
         "module_id": "chat",
         "permission": None,
@@ -919,4 +1677,42 @@ def execute_tool(name: str, args: dict, ctx: dict) -> dict:
     perm = spec.get("permission")
     if perm and not auth.can(ctx.get("user"), perm):
         return {"ok": False, "error": f"Tài khoản của bạn chưa được cấp quyền dùng module `{perm}`."}
-    return spec["handler"](args or {}, ctx)
+    import time as _time
+
+    _t0 = _time.time()
+    try:
+        res = spec["handler"](args or {}, ctx)
+    except Exception as exc:  # lỗi bên trong công cụ: trả {ok:false} có lý do, không văng ra thành 500 "Lỗi máy chủ"
+        import traceback
+
+        traceback.print_exc()
+        from core import llm as _llm
+
+        if isinstance(exc, _llm.LLMError):
+            msg = f"AI cục bộ chưa trả lời được: {exc}. GPU có thể đang bận (video/ảnh), thử lại sau ít phút."
+        else:
+            msg = f"Công cụ `{name}` gặp lỗi: {type(exc).__name__}: {exc}"
+        res = {"ok": False, "error": msg}
+    try:  # Brain: ghi kinh nghiệm (lỗi → AI tự rút bài học); trả id để người dùng chấm 👍/👎
+        from core import brain
+
+        exp_id = brain.record(name, args, ctx, res, (_time.time() - _t0) * 1000, ctx.get("brain_lesson_ids"))
+        if exp_id and isinstance(res, dict):
+            res["experience_id"] = exp_id
+    except Exception:
+        pass
+    if not (isinstance(res, dict) and res.get("ok")):
+        return res
+    if isinstance(res, dict) and res.get("ok") and ctx.get("user_dir") and name != "ui.open_module":
+        try:
+            context_bus.record_execution(
+                ctx["user_dir"],
+                tool=name,
+                module=spec.get("module_id") or "",
+                summary=res.get("summary") or "",
+                output_text=res.get("output_text") or "",
+                artifacts=res.get("artifacts") or [],
+            )
+        except Exception:
+            pass
+    return res

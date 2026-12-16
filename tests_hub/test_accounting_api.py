@@ -54,12 +54,12 @@ def _conv(c, org):
     return c.post(f"/api/accounting/o/{org}/conversations", json={"title": "t"}).json["conversation"]["id"]
 
 
-def test_hub_permission_required(app):
+def test_hub_open_without_login(app):
     c = app.test_client()
-    assert c.get("/api/accounting/status").status_code == 401
-    register(c, "nouser@x.com")  # auto_approve không tự cấp công cụ nhạy cảm
+    assert c.get("/api/accounting/status").status_code == 200
+    register(c, "nouser@x.com")
     r = c.get("/api/accounting/status")
-    assert r.status_code == 403 and r.json["code"] == "no_permission"
+    assert r.status_code == 200
 
 
 def test_full_workflow_invoices(app, golden):

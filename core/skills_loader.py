@@ -128,20 +128,39 @@ def delete_skill(skill_id: str) -> bool:
     return True
 
 
-def match_skills(prompt: str, max_skills: int = 2) -> list:
-    """Match the most relevant enabled skills for a user prompt."""
+def match_skills(prompt: str, max_skills: int = 3, attachments: list | None = None) -> list:
+    """Match the most relevant enabled skills using triggers, description tokens, and attached file kinds."""
     p = (prompt or "").lower()
-    if not p:
+    att_kinds = {str(a.get("kind") or "").lower() for a in (attachments or []) if isinstance(a, dict)}
+    att_names = " ".join(str(a.get("name") or "").lower() for a in (attachments or []) if isinstance(a, dict))
+    if not p and not att_kinds:
         return []
+
+    p_words = {w for w in re.findall(r"[0-9a-zA-ZÀ-ỹ]{3,}", p)}
     scored = []
     for sk in list_skills(include_disabled=False):
-        score = 0
+        score = 0.0
         for trig in sk["triggers"]:
             if trig and trig in p:
-                score += 2
+                score += 3.0
         if sk["name"].lower() in p:
-            score += 3
-        if score > 0:
+            score += 4.0
+        desc_words = {w for w in re.findall(r"[0-9a-zA-ZÀ-ỹ]{3,}", sk.get("description", "").lower())}
+        overlap = len(p_words & desc_words)
+        if overlap >= 2:
+            score += min(2.5, overlap * 0.6)
+
+        tools_set = set(sk.get("tools") or [])
+        if ("audio" in att_kinds or any(att_names.endswith(ext) for ext in (".mp3", ".wav", ".m4a"))) and "whisper.transcribe" in tools_set:
+            score += 2.5
+        if "image" in att_kinds and ("image.process" in tools_set or "accounting.extract" in tools_set):
+            score += 1.5
+        if any(att_names.endswith(ext) for ext in (".xlsx", ".xls", ".csv")) and "python.run_analysis" in tools_set:
+            score += 2.5
+        if any(att_names.endswith(ext) for ext in (".pdf", ".docx")) and "legal.ask" in tools_set and any(k in p for k in ("hợp đồng", "luật", "rà soát", "vi phạm", "điều khoản")):
+            score += 3.0
+
+        if score >= 2.0:
             scored.append((score, sk))
     scored.sort(key=lambda x: -x[0])
     return [sk for _, sk in scored[:max_skills]]

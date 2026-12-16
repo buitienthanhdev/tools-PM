@@ -74,7 +74,7 @@ export const legalModule = {
   description: 'Hỏi đáp pháp luật bằng AI — trả lời có căn cứ điều luật, thân thiện và đầy đủ.',
   status: 'active',
 
-  _s: { history: [], busy: false, adminKey: '', taps: 0, tapTimer: null },
+  _s: { history: [], busy: false, adminKey: '', taps: 0, tapTimer: null, attachedFile: null },
 
   unmount() {
     this._viewport?.classList.remove('lg-full');
@@ -103,16 +103,22 @@ export const legalModule = {
       </div>
       <div id="lg-msgs" class="lg-msgs"><div class="lg-col" id="lg-col"></div></div>
       <div class="lg-foot">
+        <div id="lg-doc-badge" style="display:none;align-items:center;gap:8px;margin-bottom:8px;padding:6px 10px;border-radius:10px;background:rgba(99,102,241,0.12);border:1px solid rgba(99,102,241,0.3);font-size:12.5px;">
+          <span id="lg-doc-name" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+          <button type="button" id="lg-doc-clear" class="btn btn-secondary btn-sm" style="padding:2px 8px;">✕ Bỏ</button>
+        </div>
         <form id="lg-form" class="lg-compose">
+          <input type="file" id="lg-doc-file" accept=".pdf,.docx,.txt,.md" style="display:none" />
+          <button type="button" id="lg-attach" class="btn btn-secondary btn-sm" title="Đính kèm Hợp đồng / PDF / Word để AI rà soát pháp lý" style="flex-shrink:0;">${svgIcon('upload', 15, 2)} Hợp đồng/File</button>
           <textarea id="lg-input" rows="1"
-            placeholder="Ví dụ: Người lao động nghỉ việc không báo trước thì bị xử lý thế nào?"></textarea>
+            placeholder="Hỏi luật hoặc đính kèm Hợp đồng/PDF để AI rà soát rủi ro pháp lý..."></textarea>
           <button class="lg-send" id="lg-send" type="submit" title="Gửi (Enter)">${svgIcon('send', 18, 2)}</button>
         </form>
         <div class="lg-disclaimer">${svgIcon('alert', 14, 2)}<span>Câu trả lời chỉ mang tính tham khảo, không thay thế tư vấn của luật sư.</span></div>
       </div>
     </div>
 
-    <button id="lg-lock" type="button" title="Quản trị (cần khóa admin)" class="lg-lock">${svgIcon('lock', 16, 2)}</button>
+    <button id="lg-lock" type="button" title="Kho văn bản luật (RAG)" class="lg-lock">${svgIcon('folder', 16, 2)}</button>
 
     <div id="lg-admin" class="lg-modal" style="display:none;">
      <div class="mp-panel" style="width:min(720px,100%);max-height:90vh;overflow-y:auto;">
@@ -241,6 +247,38 @@ export const legalModule = {
         const bar = document.createElement('div');
         bar.className = 'lg-actions';
         addCopyButton(bar, 'Sao chép câu trả lời', () => meta.raw, 'lg-copy lg-copy-all');
+        const expBtn = document.createElement('button');
+        expBtn.type = 'button';
+        expBtn.className = 'lg-copy';
+        expBtn.textContent = '📄 Xuất Word (.docx)';
+        expBtn.addEventListener('click', async () => {
+          expBtn.disabled = true;
+          try {
+            const res = await fetch('/api/export/docx', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                title: 'Tư vấn Pháp luật AI (Legal RAG)',
+                content: meta.raw,
+                filename: 'tu_van_phap_luat.docx',
+              }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'tu_van_phap_luat.docx';
+            a.click();
+            URL.revokeObjectURL(url);
+            toast('Đã tải file Word tư vấn pháp luật!', 'success');
+          } catch (err) {
+            toast('Lỗi xuất Word: ' + err.message, 'error');
+          } finally {
+            expBtn.disabled = false;
+          }
+        });
+        bar.appendChild(expBtn);
         d.appendChild(bar);
       }
       col.appendChild(d);
@@ -248,10 +286,16 @@ export const legalModule = {
       return d;
     };
 
-    const welcome = bubble('assistant', mdBasic('Xin chào! Mình là trợ lý pháp luật của Anh Thành đẹp troai. Bạn đang thắc mắc điều gì cứ hỏi nhé 😊'));
+    const welcome = bubble('assistant', mdBasic('Xin chào! Mình là trợ lý pháp luật của Anh Thành đẹp troai. Bạn có thể hỏi đáp hoặc bấm **Hợp đồng/File** để mình rà soát rủi ro pháp lý nhé 😊'));
     const chips = document.createElement('div');
     chips.className = 'lg-chips';
-    ['Người lao động nghỉ việc không báo trước thì bị xử lý thế nào?', 'Mức phạt khi không đội mũ bảo hiểm là bao nhiêu?', 'Thời hạn thử việc tối đa theo luật là bao lâu?'].forEach((t) => {
+    [
+      'Người lao động nghỉ việc không báo trước thì bị xử lý thế nào?',
+      'Thời hạn thử việc và lương thử việc tối thiểu theo luật là bao nhiêu?',
+      'Mức phạt khi không đội mũ bảo hiểm hoặc vượt đèn đỏ mới nhất?',
+      'Thủ tục thành lập công ty TNHH và nghĩa vụ thuế ban đầu?',
+      'Hợp đồng thuê nhà / đặt cọc cần điều khoản nào để tránh rủi ro?',
+    ].forEach((t) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = t;
@@ -260,29 +304,71 @@ export const legalModule = {
     });
     welcome.appendChild(chips);
 
+    // Attach document / contract for legal review
+    const docInput = $('lg-doc-file');
+    const docBadge = $('lg-doc-badge');
+    const docNameEl = $('lg-doc-name');
+    const syncAttachedUI = () => {
+      if (s.attachedFile) {
+        docNameEl.textContent = `📎 ${s.attachedFile.name} (${Math.max(1, Math.round(s.attachedFile.size / 1024))} KB)`;
+        docBadge.style.display = 'flex';
+      } else {
+        docBadge.style.display = 'none';
+        if (docInput) docInput.value = '';
+      }
+    };
+    $('lg-attach')?.addEventListener('click', () => docInput?.click());
+    docInput?.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (f) {
+        s.attachedFile = f;
+        syncAttachedUI();
+        input.focus();
+      }
+    });
+    $('lg-doc-clear')?.addEventListener('click', () => {
+      s.attachedFile = null;
+      syncAttachedUI();
+    });
+
     $('lg-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const q = input.value.trim();
-      if (!q || s.busy) return;
+      const file = s.attachedFile;
+      if ((!q && !file) || s.busy) return;
       s.busy = true;
       $('lg-send').disabled = true;
       input.value = '';
       autoGrow();
       chips.remove();
-      bubble('user', esc(q));
-      const wait = bubble('assistant', '<span class="lg-typing"><i></i><i></i><i></i></span> Đang suy nghĩ…');
+
+      const displayQ = file
+        ? `📎 [${file.name}] ${q || 'Rà soát rủi ro pháp lý, quyền & nghĩa vụ và các điều khoản cần lưu ý.'}`
+        : q;
+      bubble('user', esc(displayQ));
+      const wait = bubble('assistant', '<span class="lg-typing"><i></i><i></i><i></i></span> ' + (file ? 'Đang đọc tài liệu & đối chiếu điều luật…' : 'Đang suy nghĩ…'));
       try {
-        const res = await fetch('/api/legal/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ question: q, history: s.history }),
-        });
+        let res;
+        if (file) {
+          const fd = new FormData();
+          fd.append('file', file);
+          fd.append('question', q);
+          s.attachedFile = null;
+          syncAttachedUI();
+          res = await fetch('/api/legal/review-doc', { method: 'POST', body: fd });
+        } else {
+          res = await fetch('/api/legal/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ question: q, history: s.history }),
+          });
+        }
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         const html = await renderRich(data.answer);
         wait.remove();
         bubble('assistant', html, { ...data, raw: data.answer });
-        s.history.push({ role: 'user', content: q }, { role: 'assistant', content: data.answer });
+        s.history.push({ role: 'user', content: displayQ }, { role: 'assistant', content: data.answer });
       } catch (err) {
         wait.innerHTML = 'Lỗi: ' + esc(err.message);
       } finally {
@@ -326,11 +412,10 @@ export const legalModule = {
 
     const openAdmin = () => {
       $('lg-admin').style.display = 'flex';
-      if (authStore.isAdmin()) { $('lg-key').closest('#lg-admin-login').style.display = 'none'; unlock().catch((err) => toast('❌ ' + err.message, 'error')); }
-      else toast('Chỉ quản trị viên mới nạp được văn bản luật', 'error');
+      $('lg-admin-login').style.display = 'none';
+      unlock().catch((err) => toast('❌ ' + err.message, 'error'));
     };
     $('lg-lock').addEventListener('click', openAdmin);
-    if (!authStore.isAdmin()) $('lg-lock').style.display = 'none';
     $('lg-close').addEventListener('click', () => { $('lg-admin').style.display = 'none'; });
     $('lg-logo').addEventListener('click', () => {
       clearTimeout(s.tapTimer);

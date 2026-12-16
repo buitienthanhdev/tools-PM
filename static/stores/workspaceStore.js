@@ -209,7 +209,7 @@ class WorkspaceStore {
       id: 'a_' + (now + 1),
       role: 'assistant',
       content: '',
-      error: 'Bạn cần đăng nhập tài khoản ZEROXAI để chạy trợ lý AI trên máy chủ. Đăng nhập tại mục Tài khoản để sử dụng đầy đủ AI local và các công cụ chuyên sâu.',
+      error: 'Không kết nối được máy chủ AI local. Vui lòng kiểm tra trạng thái máy chủ.',
       suggested_tools: [],
       created_at: now + 1,
     };
@@ -274,9 +274,23 @@ class WorkspaceStore {
     eventBus.emit('workspace:updated');
   }
 
+  async aiBreakTasks(id, goal = '') {
+    if (this.isServerBacked()) {
+      const d = await req(`/api/workspace/projects/${encodeURIComponent(id)}/ai-tasks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ goal }),
+      });
+      this.projects = this.projects.map((p) => (p.id === id ? d.project : p));
+      eventBus.emit('workspace:updated');
+      return d;
+    }
+    return null;
+  }
+
   async uploadFile(file, { project_id = null, source = 'Upload' } = {}) {
     if (!this.isServerBacked()) {
-      throw new Error('Vui lòng đăng nhập để tải tệp lên máy chủ SONXIT.');
+      throw new Error('Không kết nối được kho lưu trữ tệp máy chủ.');
     }
     const fd = new FormData();
     fd.append('file', file);
@@ -284,6 +298,18 @@ class WorkspaceStore {
     fd.append('source', source);
     const d = await req('/api/workspace/files', { method: 'POST', body: fd });
     this.files.unshift(d.file);
+    eventBus.emit('workspace:updated');
+    return d.file;
+  }
+
+  async updateFile(id, patch) {
+    if (!this.isServerBacked()) return null;
+    const d = await req(`/api/workspace/files/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    this.files = this.files.map((f) => (f.id === id ? d.file : f));
     eventBus.emit('workspace:updated');
     return d.file;
   }

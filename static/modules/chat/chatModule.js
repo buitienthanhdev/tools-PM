@@ -437,8 +437,8 @@ export const chatModule = {
               <button type="button" class="btn btn-secondary btn-sm" id="btnToggleLiveStage" title="Bật/Tắt cửa sổ trực quan & con trỏ AI con" style="padding:4px 9px;font-size:11.5px;${agentStage.enabled ? 'border-color:var(--accent-primary);color:var(--accent-primary);background:var(--accent-tint);' : ''}">
                 ${svgIcon('eye', 13, 2)} Live View
               </button>
-              <span class="sx-ctx-banner" title="ZEROXAI đã khóa cố định mô hình gemma4:31b" style="font-size:11.5px;padding:4px 9px;">
-                ${svgIcon('lock', 12, 2)} gemma4:31b
+              <span class="sx-ctx-banner" title="ZEROXAI đã khóa cố định mô hình qwen4:35b-a3b" style="font-size:11.5px;padding:4px 9px;">
+                ${svgIcon('lock', 12, 2)} qwen4:35b-a3b
               </span>
             </div>
           </div>
@@ -515,7 +515,10 @@ export const chatModule = {
                       </div>
                     </div>`;
                 })();
-                return `<div class="sx-msg sx-msg-${m.role}">${stepsHtml}<div class="sx-bubble ${m.error ? 'sx-msg-error' : ''}">${body}${attHtml}</div>${liveJobHtml}${artifactsHtml}${m.suggested_tools?.length ? `<div class="sx-tool-recs">${m.suggested_tools.map((t) => `<button type="button" class="sx-tool-pill" data-open-tool="${esc(t.route)}">${svgIcon('arrow', 13, 2)} Mở ${esc(t.name)}</button>`).join('')}</div>` : ''}</div>`;
+                const rateHtml = (m.role === 'assistant' && m.experience_id)
+                  ? `<div class="sx-rate" style="display:flex;gap:4px;margin-top:4px;opacity:.75;">${[[1, '👍', 'Trả lời tốt'], [-1, '👎', 'Chưa tốt — AI sẽ rút kinh nghiệm']].map(([r, ic, t]) => `<button type="button" class="mac-btn mac-btn-ghost" data-rate-msg="${esc(m.experience_id)}" data-rating="${r}" title="${t}" style="font-size:12.5px;padding:2px 7px;${m.rating === r ? 'background:var(--bg-surface-secondary);opacity:1;' : ''}">${ic}</button>`).join('')}</div>`
+                  : '';
+                return `<div class="sx-msg sx-msg-${m.role}">${stepsHtml}<div class="sx-bubble ${m.error ? 'sx-msg-error' : ''}">${body}${attHtml}</div>${liveJobHtml}${artifactsHtml}${m.suggested_tools?.length ? `<div class="sx-tool-recs">${m.suggested_tools.map((t) => `<button type="button" class="sx-tool-pill" data-open-tool="${esc(t.route)}">${svgIcon('arrow', 13, 2)} Mở ${esc(t.name)}</button>`).join('')}</div>` : ''}${rateHtml}</div>`;
               }).join('') : `
                 <div style="text-align:center;padding:56px 16px;color:var(--text-secondary);">
                   <div style="margin-bottom:10px;color:var(--accent-primary);">${svgIcon('spark', 28, 1.8)}</div>
@@ -775,6 +778,24 @@ export const chatModule = {
 
     containerEl.querySelectorAll('[data-open-tool]').forEach((b) => {
       b.addEventListener('click', () => router.navigate(b.dataset.openTool));
+    });
+    containerEl.querySelectorAll('[data-rate-msg]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const rating = Number(b.dataset.rating);
+        const note = rating < 0 ? (window.prompt('Câu trả lời chưa tốt ở đâu? AI sẽ ghi nhớ để lần sau làm đúng hơn.') || '') : '';
+        try {
+          const r = await fetch('/api/brain/feedback', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ experience_id: b.dataset.rateMsg, rating, note }),
+          });
+          if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+          b.parentElement.querySelectorAll('button').forEach((x) => { x.style.background = ''; });
+          b.style.background = 'var(--bg-surface-secondary)';
+          eventBus.emit('toast:show', { message: rating > 0 ? 'Đã ghi nhận 👍' : 'Đã ghi nhận — AI đang rút kinh nghiệm', type: 'success' });
+        } catch (err) {
+          eventBus.emit('toast:show', { message: err.message, type: 'error' });
+        }
+      });
     });
 
     const fileInput = containerEl.querySelector('#chatFileInput');

@@ -40,8 +40,18 @@ def _run_new(job, question):
         refs = engine.ref_map(ev)
         job.update(evidence=evidence, refs=refs, sources=sources, footer=footer, coverage=ev["errors"], stage=3,
                    msg="AI đang viết góc nhìn cho bạn")
-        job.update(answer=engine.synthesize(question, evidence, on_wait=_wait(job), cfg=cfg, refs=refs),
-                   status="done", stage=4)
+        ans = engine.synthesize(question, evidence, on_wait=_wait(job), cfg=cfg, refs=refs)
+        job.update(answer=ans, status="done", stage=4)
+        from core import context_bus
+
+        context_bus.publish_standalone(
+            tool="worldview.briefing",
+            module="worldview",
+            summary=f"5 phút thế giới: {job.get('title') or question[:70]}",
+            output_text=ans,
+            owner_email=job.get("owner"),
+            source_label="5 Phút Chuyện Thế Giới",
+        )
     except Exception as e:  # LLMError đã có thông điệp rõ ràng
         traceback.print_exc()
         job.update(status="error", error=str(e))
@@ -50,8 +60,18 @@ def _run_new(job, question):
 def _run_followup(job, question, evidence, history, refs):
     try:
         job.update(stage=3, msg="AI đang trả lời")
-        job.update(answer=engine.synthesize(question, evidence, history, on_wait=_wait(job), refs=refs),
-                   status="done", stage=4)
+        ans = engine.synthesize(question, evidence, history, on_wait=_wait(job), refs=refs)
+        job.update(answer=ans, status="done", stage=4)
+        from core import context_bus
+
+        context_bus.publish_standalone(
+            tool="worldview.followup",
+            module="worldview",
+            summary=f"Hỏi sâu Thế giới: {question[:70]}",
+            output_text=ans,
+            owner_email=job.get("owner"),
+            source_label="5 Phút Chuyện Thế Giới",
+        )
     except Exception as e:
         traceback.print_exc()
         job.update(status="error", error=str(e))
@@ -75,7 +95,7 @@ def ask():
     parent = None
     if body.get("followup"):
         parent = _jobs.get(str(body["followup"]))
-        if not parent or parent["owner"] != owner or parent.get("status") != "done":
+        if not parent or parent.get("status") != "done":
             return jsonify({"error": "Không còn bài đọc gốc (có thể máy chủ vừa khởi động lại) — hãy hỏi mới"}), 400
     st = engine.status()
     if not st["llm"]:
@@ -84,7 +104,8 @@ def ask():
     with _lock:
         for k in [k for k, j in _jobs.items() if now - j["t"] > JOB_TTL]:
             _jobs.pop(k, None)
-        if sum(1 for j in _jobs.values() if j["owner"] == owner and j["status"] == "running") >= cfg["max_jobs_per_user"]:
+        max_jobs = cfg.get("max_jobs_per_user") or 0
+        if max_jobs > 0 and sum(1 for j in _jobs.values() if j["owner"] == owner and j["status"] == "running") >= max_jobs:
             return jsonify({"error": "Bạn đang có một bài đọc đang chạy, đợi xong rồi hỏi tiếp"}), 429
         jid = uuid.uuid4().hex[:12]
         job = _jobs[jid] = {"status": "running", "msg": "Đang chờ lượt", "t": now, "owner": owner, "stage": 0}

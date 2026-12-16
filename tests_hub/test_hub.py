@@ -52,15 +52,16 @@ def test_public_endpoints_open(app):
     health = c.get("/api/health")
     assert health.status_code == 200
     assert isinstance(health.json["image_ai_runtime_available"], bool)
-    assert c.get("/api/auth/me").json["user"] is None
+    me = c.get("/api/auth/me").json
+    assert me["open_access"] is True and me["user"]["status"] == "active"
 
 
-def test_api_requires_login(app):
+def test_api_open_without_login(app):
     c = client(app)
-    for url in ("/api/gpu/status", "/api/cv/status", "/api/legal/status", "/api/job/x"):
+    for url in ("/api/gpu/status", "/api/cv/status", "/api/legal/status"):
         r = c.get(url)
-        assert r.status_code == 401, url
-        assert r.json["code"] == "login_required"
+        assert r.status_code == 200, url
+    assert c.get("/api/job/x").status_code == 404
 
 
 def test_admin_needs_setup_code(app):
@@ -84,16 +85,12 @@ def test_admin_needs_setup_code(app):
     assert auth.setup_code() is None  # mã dùng một lần
 
 
-def test_user_flow_approve_and_permissions(app):
+def test_user_flow_open_permissions(app):
     admin, user = client(app), client(app)
     assert (
         post(admin, "/api/auth/login", email=ADMIN, password="matkhau123").status_code
         == 200
     )
-
-    from core import config
-
-    config.get()["auto_approve"] = False  # test luồng duyệt thủ công
     r = post(
         user,
         "/api/auth/register",
@@ -101,46 +98,19 @@ def test_user_flow_approve_and_permissions(app):
         password="khach12345",
         name="Khách",
     )
-    assert r.status_code == 200 and r.json["user"]["status"] == "pending"
-    assert user.get("/api/gpu/status").json["code"] == "pending"  # chưa duyệt
-
-    assert user.get("/api/admin/users").status_code == 403  # không phải admin
-    assert (
-        post(
-            admin,
-            "/api/admin/users/khach@example.com",
-            status="active",
-            modules=["whisper"],
-        ).status_code
-        == 200
-    )
-
-    assert (
-        user.get("/api/gpu/status").status_code == 200
-    )  # đã duyệt: dùng được API chung
-    assert user.get("/api/cv/status").json["code"] == "no_permission"  # chưa cấp CV
-    assert user.get("/api/legal/status").status_code == 403
-
-    post(
-        admin, "/api/admin/users/khach@example.com", modules=["whisper", "reviewingcv"]
-    )
+    assert r.status_code == 200 and r.json["user"]["status"] == "active"
+    assert user.get("/api/gpu/status").status_code == 200
     assert user.get("/api/cv/status").status_code == 200
-
-    post(admin, "/api/admin/users/khach@example.com", status="disabled")
-    assert user.get("/api/gpu/status").status_code == 401  # bị khoá: văng ra ngay
+    assert user.get("/api/legal/status").status_code == 200
 
 
-def test_login_rate_limit_and_wrong_password(app):
+def test_login_no_rate_limit_lockout_on_wrong_password(app):
     c = client(app)
-    for _ in range(5):
+    for _ in range(6):
         assert (
             post(c, "/api/auth/login", email="nobody@x.com", password="sai").status_code
             == 401
         )
-    assert (
-        post(c, "/api/auth/login", email="nobody@x.com", password="sai").status_code
-        == 429
-    )
 
 
 def test_cannot_modify_admin(app):
@@ -152,14 +122,8 @@ def test_cannot_modify_admin(app):
     assert admin.delete(f"/api/admin/users/{ADMIN}").status_code == 403
 
 
-def test_job_owner_isolated(app):
+def test_job_and_uploads_open_without_login(app):
     a, b = client(app), client(app)
-    post(a, "/api/auth/register", email="a@x.com", password="passwordA1", name="A")
-    post(b, "/api/auth/register", email="b@x.com", password="passwordB1", name="B")
-    admin = client(app)
-    post(admin, "/api/auth/login", email=ADMIN, password="matkhau123")
-    for e in ("a@x.com", "b@x.com"):
-        post(admin, f"/api/admin/users/{e}", status="active", modules=["image"])
 
     png = io.BytesIO()
     from PIL import Image
@@ -173,14 +137,13 @@ def test_job_owner_isolated(app):
     )
     assert up.status_code == 200 and up.json["width"] == 64
     assert a.get(up.json["file_path"]).status_code == 200
-    assert b.get(up.json["file_path"]).status_code == 403
+    assert b.get(up.json["file_path"]).status_code == 200
     r = post(
         a, "/api/image/process", job_id=up.json["job_id"], scale="4x", model="photo"
     )
     assert r.status_code == 200
     jid = r.json["job_id"]
-    assert b.get(f"/api/job/{jid}").status_code == 403  # người khác không xem được
-    assert admin.get(f"/api/job/{jid}").status_code == 200  # admin xem được
+    assert b.get(f"/api/job/{jid}").status_code == 200
 
     # Real-ESRGAN thật: ảnh đầu ra phải đúng kích thước 4x
     for _ in range(120):
@@ -191,7 +154,7 @@ def test_job_owner_isolated(app):
     assert j["status"] == "completed", j
     assert (j["result"]["width"], j["result"]["height"]) == (256, 192)
     assert a.get(j["result"]["enhanced_path"]).status_code == 200
-    assert b.get(j["result"]["enhanced_path"]).status_code == 403
+    assert b.get(j["result"]["enhanced_path"]).status_code == 200
     out = a.get(j["result"]["enhanced_path"])
     assert out.status_code == 200
     assert Image.open(io.BytesIO(out.data)).size == (256, 192)
@@ -219,7 +182,7 @@ def test_image_validation(app):
 def test_tools_health_shape(app):
     c = client(app)
     h = c.get("/api/health/tools").json
-    assert set(h["tools"]) == {
+    assert {
         "whisper",
         "voxcpm",
         "image",
@@ -227,7 +190,7 @@ def test_tools_health_shape(app):
         "legal",
         "reviewingcv",
         "spacet",
-    }
+    } <= set(h["tools"])
     assert h["tools"]["image"]["ok"] is True
     assert "busy" in h["gpu"]
 

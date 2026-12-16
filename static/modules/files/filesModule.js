@@ -6,6 +6,7 @@
 import { workspaceStore } from '../../stores/workspaceStore.js';
 import { globalStore } from '../../stores/globalStore.js';
 import { eventBus } from '../../stores/eventBus.js';
+import { router } from '../../js/router.js';
 import { svgIcon } from '../../components/icons.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -70,6 +71,7 @@ export const filesModule = {
 
   _view: 'list',
   _kind: 'all',
+  _projectId: 'all',
   _query: '',
   _unsub: null,
 
@@ -82,8 +84,12 @@ export const filesModule = {
 
   _draw(containerEl) {
     const q = this._query.trim().toLowerCase();
+    const projects = workspaceStore.projects || [];
+    const projNameById = new Map(projects.map((p) => [p.id, p.name]));
     const files = workspaceStore.files.filter((f) => {
       if (this._kind !== 'all' && f.kind !== this._kind) return false;
+      if (this._projectId === '__none__' && f.project_id) return false;
+      if (this._projectId !== 'all' && this._projectId !== '__none__' && f.project_id !== this._projectId) return false;
       if (q && !(f.name || '').toLowerCase().includes(q)) return false;
       return true;
     });
@@ -115,6 +121,11 @@ export const filesModule = {
           <div class="sx-seg">
             ${kinds.map((k) => `<button type="button" data-kind="${k.id}" class="${this._kind === k.id ? 'active' : ''}">${k.label}</button>`).join('')}
           </div>
+          <select id="finderProjectFilter" class="sx-composer-select" style="height:32px;font-size:12.5px;max-width:190px;" title="Lọc theo dự án">
+            <option value="all" ${this._projectId === 'all' ? 'selected' : ''}>Tất cả dự án</option>
+            <option value="__none__" ${this._projectId === '__none__' ? 'selected' : ''}>Chưa gắn dự án</option>
+            ${projects.map((p) => `<option value="${esc(p.id)}" ${this._projectId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+          </select>
         </div>
         <div class="sx-toolbar-group">
           <input type="search" class="mac-sidebar-search" id="finderSearch" placeholder="Tìm tên tệp…" value="${esc(this._query)}" style="width:200px;padding-left:10px;" />
@@ -125,11 +136,10 @@ export const filesModule = {
         </div>
       </div>
 
-      ${!workspaceStore.isServerBacked() ? `
-        <div class="sx-card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-          <span style="font-size:13px;color:var(--text-secondary);">Đăng nhập tài khoản SONXIT để tải lên, lưu trữ và đồng bộ tệp trên máy chủ.</span>
-          <a class="btn btn-primary btn-sm" href="/login" data-link>Đăng nhập</a>
-        </div>` : ''}
+      <div id="finderDropZone" style="border:1.5px dashed var(--border-color);border-radius:12px;padding:12px 16px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--text-secondary);transition:border-color .15s, background .15s;">
+        <span>📥 Kéo & thả nhiều tệp bất kỳ vào đây để tải lên nhanh (Word, Excel, PDF, Ảnh, Audio, CSV...)</span>
+        <span style="font-size:12px;color:var(--text-muted);">${files.length} tệp đang hiển thị</span>
+      </div>
 
       ${files.length ? (this._view === 'list' ? `
         <div style="overflow-x:auto;">
@@ -138,6 +148,7 @@ export const filesModule = {
               <tr>
                 <th>Tên tệp</th>
                 <th>Loại</th>
+                <th>Dự án</th>
                 <th>Kích thước</th>
                 <th>Nguồn</th>
                 <th>Cập nhật</th>
@@ -154,10 +165,17 @@ export const filesModule = {
                     </div>
                   </td>
                   <td><span class="mac-nav-badge">${esc(f.kind)}</span></td>
+                  <td>
+                    <select class="sx-composer-select" data-assign-proj="${esc(f.id)}" style="height:28px;font-size:12px;max-width:150px;" title="Gắn tệp vào dự án">
+                      <option value="">— Tự do —</option>
+                      ${projects.map((p) => `<option value="${esc(p.id)}" ${f.project_id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+                    </select>
+                  </td>
                   <td style="color:var(--text-secondary);">${fmtSize(f.size)}</td>
                   <td style="color:var(--text-secondary);">${esc(f.source || 'Upload')}</td>
                   <td style="color:var(--text-secondary);">${fmtDate(f.modified_at)}</td>
                   <td style="text-align:right;white-space:nowrap;">
+                    <button type="button" class="mac-icon-btn" data-ai-file="${esc(f.id)}" title="Phân tích tệp này với ZEROXAI">${svgIcon('spark', 15, 1.9)}</button>
                     <a class="mac-icon-btn" href="${esc(f.url)}?download=1" download="${esc(f.name)}" title="Tải xuống">${svgIcon('download', 15, 1.9)}</a>
                     <button type="button" class="mac-icon-btn" data-del-file="${esc(f.id)}" title="Xóa tệp">${svgIcon('trash', 15, 1.9)}</button>
                   </td>
@@ -172,9 +190,9 @@ export const filesModule = {
                 ${renderGridThumb(f)}
               </div>
               <div style="font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(f.name)}">${esc(f.name)}</div>
-              <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-muted);">
-                <span>${fmtSize(f.size)}</span>
-                <span>${esc(f.kind)}</span>
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--text-muted);">
+                <span>${fmtSize(f.size)}${f.project_id && projNameById.get(f.project_id) ? ` · ${esc(projNameById.get(f.project_id))}` : ''}</span>
+                <button type="button" class="mac-icon-btn" data-ai-file="${esc(f.id)}" title="Phân tích với AI">${svgIcon('spark', 13, 1.9)}</button>
               </div>
             </div>`).join('')}
         </div>`) : `
@@ -185,18 +203,72 @@ export const filesModule = {
         </div>`}
     `;
 
-    const uploadInput = containerEl.querySelector('#finderUploadInput');
-    containerEl.querySelector('#btnFinderUpload')?.addEventListener('click', () => uploadInput?.click());
-    uploadInput?.addEventListener('change', async () => {
-      for (const f of Array.from(uploadInput.files || [])) {
+    const uploadMany = async (fileList) => {
+      const targetProj = (this._projectId && !['all', '__none__'].includes(this._projectId))
+        ? this._projectId
+        : globalStore.getState().activeProjectId;
+      for (const f of Array.from(fileList || [])) {
         try {
-          await workspaceStore.uploadFile(f, { project_id: globalStore.getState().activeProjectId, source: 'Finder' });
+          await workspaceStore.uploadFile(f, { project_id: targetProj, source: 'Finder' });
           globalStore.addNotification({ title: `Đã tải lên ${f.name}`, body: fmtSize(f.size), route: '/files' });
         } catch (err) {
           eventBus.emit('toast:show', { message: err.message, type: 'error' });
         }
       }
+    };
+
+    const uploadInput = containerEl.querySelector('#finderUploadInput');
+    containerEl.querySelector('#btnFinderUpload')?.addEventListener('click', () => uploadInput?.click());
+    uploadInput?.addEventListener('change', async () => {
+      await uploadMany(uploadInput.files);
       uploadInput.value = '';
+    });
+
+    const dropZone = containerEl.querySelector('#finderDropZone');
+    dropZone?.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.style.borderColor = 'var(--primary, #6366f1)';
+      dropZone.style.background = 'rgba(99,102,241,0.08)';
+    });
+    dropZone?.addEventListener('dragleave', () => {
+      dropZone.style.borderColor = 'var(--border-color)';
+      dropZone.style.background = 'transparent';
+    });
+    dropZone?.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      dropZone.style.borderColor = 'var(--border-color)';
+      dropZone.style.background = 'transparent';
+      if (e.dataTransfer?.files?.length) await uploadMany(e.dataTransfer.files);
+    });
+
+    containerEl.querySelector('#finderProjectFilter')?.addEventListener('change', (e) => {
+      this._projectId = e.target.value;
+      this._draw(containerEl);
+    });
+
+    containerEl.querySelectorAll('[data-assign-proj]').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        try {
+          await workspaceStore.updateFile(sel.dataset.assignProj, { project_id: sel.value || null });
+          eventBus.emit('toast:show', { message: 'Đã cập nhật dự án cho tệp', type: 'success' });
+        } catch (err) {
+          eventBus.emit('toast:show', { message: err.message, type: 'error' });
+        }
+      });
+    });
+
+    containerEl.querySelectorAll('[data-ai-file]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const file = workspaceStore.files.find((x) => x.id === btn.dataset.aiFile);
+        if (!file) return;
+        workspaceStore.pendingPrompt = {
+          content: `Hãy đọc, phân tích chi tiết tệp "${file.name}" và tóm tắt các điểm quan trọng cùng đề xuất bước xử lý tiếp theo.`,
+          attachments: [{ id: file.id, name: file.name, url: file.url, kind: file.kind }],
+          project_id: file.project_id || null,
+        };
+        router.navigate('/chat');
+      });
     });
 
     containerEl.querySelectorAll('[data-kind]').forEach((b) => {
@@ -216,7 +288,7 @@ export const filesModule = {
 
     containerEl.querySelectorAll('[data-file-id]').forEach((el) => {
       el.addEventListener('click', (e) => {
-        if (e.target.closest('button, a')) return;
+        if (e.target.closest('button, a, select')) return;
         const file = workspaceStore.files.find((x) => x.id === el.dataset.fileId);
         if (file) {
           globalStore.setInspectorContext({ type: 'file', file });

@@ -12,7 +12,7 @@ DEFAULTS = {
     "num_predict": 4096,
     "max_input_chars": 3000,  # câu hỏi / vấn đề người dùng nhập
     "max_evidence_chars": 26000,  # tổng bằng chứng (last30days + tin tức + Lemmy) đưa vào ngữ cảnh AI
-    "max_jobs_per_user": 1,
+    "max_jobs_per_user": 0,  # 0 = không giới hạn cho AI / Bot / Người dùng
     # Nguồn của engine last30days. Không cần khoá API: reddit (máy chủ có thể bị Reddit chặn IP → tự bỏ qua),
     # hackernews, polymarket, github. Thêm nguồn có khoá (x, youtube...) cần cấu hình riêng cho engine.
     "sources": "reddit,hackernews,polymarket",

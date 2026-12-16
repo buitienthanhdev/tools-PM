@@ -10,7 +10,6 @@ import { moduleRegistry } from '../js/moduleRegistry.js';
 import { eventBus } from '../stores/eventBus.js';
 import { globalStore } from '../stores/globalStore.js';
 import { workspaceStore } from '../stores/workspaceStore.js';
-import { authStore } from '../stores/authStore.js';
 import { svgIcon } from '../components/icons.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -37,8 +36,7 @@ export function renderTopNav(containerEl) {
             <button type="button" class="mac-dd-btn" data-act="toggle-theme"><span>Chuyển giao diện Sáng / Tối</span></button>
             <button type="button" class="mac-dd-btn" data-act="shortcuts"><span>Phím tắt bàn phím</span><span class="mac-dd-kbd">?</span></button>
             <div class="mac-dd-sep"></div>
-            <button type="button" class="mac-dd-btn" data-act="account"><span>Tài khoản & Quyền truy cập</span></button>
-            <button type="button" class="mac-dd-btn" data-act="signout" id="menuSignoutBtn"><span>Đăng xuất</span></button>
+            <button type="button" class="mac-dd-btn" data-nav-go="/ai-hub"><span>AI &amp; Bot Access (MCP / API)</span></button>
           </div>
         </div>
 
@@ -87,6 +85,7 @@ export function renderTopNav(containerEl) {
           <div class="mac-menu-item" data-menu="help">
             <button type="button" class="mac-menu-trigger" aria-haspopup="true" aria-expanded="false">Help</button>
             <div class="mac-dropdown" role="menu">
+              <button type="button" class="mac-dd-btn" data-nav-go="/ai-hub"><span>AI &amp; Bot Access (MCP / OpenAPI)</span></button>
               <button type="button" class="mac-dd-btn" data-act="shortcuts"><span>Phím tắt bàn phím</span><span class="mac-dd-kbd">?</span></button>
               <button type="button" class="mac-dd-btn" data-act="about"><span>Trạng thái hệ thống</span></button>
             </div>
@@ -123,9 +122,9 @@ export function renderTopNav(containerEl) {
           ${svgIcon('inspector', 16, 1.85)}
         </button>
 
-        <button type="button" class="mac-user-chip" id="macUserBtn" title="Tài khoản">
-          <span class="mac-user-ava" id="macUserAva">?</span>
-          <span class="mac-user-name" id="macUserName">Đăng nhập</span>
+        <button type="button" class="mac-user-chip" id="macAiHubBtn" title="Cổng cho AI & Bot mượn công cụ miễn phí 100% (MCP / OpenAPI / llms.txt)">
+          <span class="mac-user-ava" style="background:rgba(16,185,129,0.16);color:var(--status-success);font-weight:700;">AI</span>
+          <span class="mac-user-name">MCP &amp; API · Free</span>
         </button>
       </div>
     </header>
@@ -164,7 +163,6 @@ export function renderTopNav(containerEl) {
     else if (act === 'toggle-sidebar') globalStore.toggleSidebar();
     else if (act === 'toggle-inspector') globalStore.toggleInspector();
     else if (act === 'toggle-dock') globalStore.toggleDock();
-    else if (act === 'account') router.navigate('/login');
     else if (act === 'open-files') router.navigate('/files');
     else if (act === 'open-apps') router.navigate('/apps');
     else if (act === 'new-chat') {
@@ -182,16 +180,10 @@ export function renderTopNav(containerEl) {
     } else if (act === 'about') {
       const h = globalStore.getState().systemHealth;
       eventBus.emit('toast:show', {
-        message: `ZEROXAI by buitienthanhdev · Engine: ${h.status === 'ok' ? 'Sẵn sàng' : 'Đang kết nối'} (${(h.device || 'CPU').toUpperCase()})`,
+        message: `ZEROXAI · Open AI Tool Hub (100% Free) · Engine: ${h.status === 'ok' ? 'Sẵn sàng' : 'Đang kết nối'} (${(h.device || 'CPU').toUpperCase()})`,
         type: 'info',
         duration: 5000,
       });
-    } else if (act === 'signout') {
-      if (!authStore.user) return;
-      await authStore.logout();
-      await workspaceStore.loadAll();
-      eventBus.emit('toast:show', { message: 'Đã đăng xuất', type: 'info' });
-      router.navigate('/');
     }
   };
 
@@ -215,24 +207,8 @@ export function renderTopNav(containerEl) {
   });
   containerEl.querySelector('#macThemeBtn')?.addEventListener('click', () => globalStore.toggleTheme());
   containerEl.querySelector('#macInspectorBtn')?.addEventListener('click', () => globalStore.toggleInspector());
-  containerEl.querySelector('#macUserBtn')?.addEventListener('click', () => router.navigate('/login'));
+  containerEl.querySelector('#macAiHubBtn')?.addEventListener('click', () => router.navigate('/ai-hub'));
   containerEl.querySelector('#macActiveProjPill')?.addEventListener('click', () => router.navigate('/projects'));
-
-  const paintUser = (u) => {
-    const ava = containerEl.querySelector('#macUserAva');
-    const name = containerEl.querySelector('#macUserName');
-    const signout = containerEl.querySelector('#menuSignoutBtn');
-    if (u) {
-      const label = u.name || u.email || 'User';
-      ava.textContent = label.slice(0, 1).toUpperCase();
-      name.textContent = u.status === 'active' ? label : 'Chờ duyệt';
-      if (signout) signout.disabled = false;
-    } else {
-      ava.textContent = '?';
-      name.textContent = 'Đăng nhập';
-      if (signout) signout.disabled = true;
-    }
-  };
 
   const paintBreadcrumb = (route) => {
     const mod = moduleRegistry.getModuleByRoute(route);
@@ -242,7 +218,7 @@ export function renderTopNav(containerEl) {
       bc.innerHTML = '<span>WORKSPACE</span><span class="mac-breadcrumb-sep">/</span><b>HOME</b>';
     } else if (['chat', 'projects', 'files', 'apps'].includes(mod.id)) {
       bc.innerHTML = `<span>WORKSPACE</span><span class="mac-breadcrumb-sep">/</span><b>${esc(mod.name.toUpperCase())}</b>`;
-    } else if (['login', 'admin'].includes(mod.id)) {
+    } else if (['ai_hub', 'admin'].includes(mod.id)) {
       bc.innerHTML = `<span>SYSTEM</span><span class="mac-breadcrumb-sep">/</span><b>${esc(mod.name)}</b>`;
     } else {
       bc.innerHTML = `<span>${esc((mod.category || 'APPLICATIONS').toUpperCase())}</span><span class="mac-breadcrumb-sep">/</span><b>${esc(mod.name)}</b>`;
@@ -277,7 +253,6 @@ export function renderTopNav(containerEl) {
     if (dot) dot.style.display = unread ? '' : 'none';
   };
 
-  eventBus.on('auth:changed', paintUser);
   eventBus.on('route:changed', paintBreadcrumb);
   eventBus.on('theme:changed', paintThemeBtn);
   eventBus.on('inspector:toggle', paintInspectorBtn);
@@ -285,7 +260,6 @@ export function renderTopNav(containerEl) {
   eventBus.on('project:active', paintProjectPill);
   eventBus.on('workspace:updated', paintProjectPill);
 
-  paintUser(authStore.user);
   paintBreadcrumb(router.getCurrentRoute());
   paintInspectorBtn(globalStore.getState().inspectorOpen);
   paintNotifDot();

@@ -19,7 +19,6 @@ import { initCommandPalette } from '../components/commandPalette.js';
 import { initNotificationCenter } from '../components/notificationCenter.js';
 
 import { catalogModule } from '../modules/catalog/catalogModule.js';
-import { authModule } from '../modules/auth/authModule.js';
 import { authStore } from '../stores/authStore.js';
 
 function lazyModule(meta, load) {
@@ -124,6 +123,10 @@ const webdesignerModule = lazyModule(
   { id: 'webdesigner', name: 'Web Designer', route: '/web-designer', icon: '🎨', category: 'Design AI', status: 'active',
     description: 'Đưa link một trang web, AI quan sát và dựng lại thành HTML có thể sửa: ảnh chụp, font, màu, tài sản thật, so sánh song song; xuất gói Next.js cho Claude Code.' },
   () => import('../modules/webdesigner/webdesignerModule.js').then((m) => m.webdesignerModule));
+const aiHubModule = lazyModule(
+  { id: 'ai_hub', name: 'AI & Bot Access (MCP / API)', route: '/ai-hub', icon: '🤖', category: 'AI Protocol', status: 'active',
+    description: 'Cổng mở cho AI Agent & Bot mượn toàn bộ công cụ miễn phí 100% qua MCP Server, OpenAPI 3.1, llms.txt và REST API' },
+  () => import('../modules/ai_hub/aiHubModule.js').then((m) => m.aiHubModule));
 const adminModule = lazyModule(
   { id: 'admin', name: 'Quản trị', route: '/admin', icon: '🛡️', category: 'Platform', status: 'active', hidden: true,
     description: 'Dashboard theo dõi, quản lý tài khoản và quyền truy cập' },
@@ -205,7 +208,7 @@ async function boot() {
   moduleRegistry.register(legalModule);
   moduleRegistry.register(spacetModule);
   moduleRegistry.register(reviewingcvModule);
-  moduleRegistry.register(authModule);
+  moduleRegistry.register(aiHubModule);
   moduleRegistry.register(adminModule);
   window.moduleRegistry = moduleRegistry;
 
@@ -279,8 +282,6 @@ async function boot() {
 
   // Poll /api/system/monitor every 8s globally (0ms fetch hook handles instant active dots)
   async function pollMonitor() {
-    // needs a login since audit 2026-12-03 S-1: a guest would only collect 401s every 8 seconds
-    if (!authStore.user) return;
     try {
       const r = await fetch('/api/system/monitor');
       if (r.ok) globalStore.setSystemMonitor(await r.json());

@@ -16,7 +16,7 @@ DEFAULTS = {
     "assets_total_mb": 40,
     "max_page_px": 14000,  # chiều cao trang tối đa được chụp/dựng (px CSS)
     "page_timeout": 45,  # giây
-    "max_jobs_per_user": 1,
+    "max_jobs_per_user": 0,  # 0 = không giới hạn cho AI / Bot / Người dùng
     "retention_days": 14,
     "browser_channel": "chrome",  # "" = Chromium đi kèm Playwright
     "data_dir": "",  # trống = <PM_DATA_DIR>/webdesigner

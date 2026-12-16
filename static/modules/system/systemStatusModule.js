@@ -83,15 +83,12 @@ export const systemStatusModule = {
 
   _draw(containerEl) {
     if (this._denied) {
-      const login = this._denied === 'login';
       containerEl.innerHTML = `
         <div class="sx-page-header"><div><h1>Tình trạng máy</h1>
-          <p>Thông số máy chủ, model đang chạy và hàng đợi AI chỉ dành cho quản trị viên.</p></div></div>
+          <p>Thông số máy chủ, model đang chạy và hàng đợi AI thời gian thực.</p></div></div>
         <div class="sx-card" style="padding:32px;text-align:center;color:var(--text-secondary);">
-          ${login ? 'Đăng nhập bằng tài khoản quản trị để xem trang này.' : 'Tài khoản của bạn không có quyền xem trang này.'}
-          ${login ? '<div style="margin-top:16px;"><button type="button" class="btn btn-primary" data-tm-go="/login">Đăng nhập</button></div>' : ''}
+          Đang kết nối lại tới bộ giám sát tài nguyên máy chủ…
         </div>`;
-      containerEl.querySelectorAll('[data-tm-go]').forEach((b) => { b.onclick = () => router.navigate(b.dataset.tmGo); });
       return;
     }
     const d = this._data;

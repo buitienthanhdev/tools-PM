@@ -40,7 +40,7 @@ export const catalogModule = {
     const draw = () => {
       const user = authStore.user;
       const st = globalStore.getState();
-      const nameSuffix = user ? `, ${esc(user.name || user.email.split('@')[0])}` : '';
+      const nameSuffix = user && !user.open_access ? `, ${esc(user.name || user.email.split('@')[0])}` : '';
       const caps = workspaceStore.capabilities.length
         ? workspaceStore.capabilities.slice(0, 4)
         : [
@@ -60,9 +60,9 @@ export const catalogModule = {
       containerEl.innerHTML = `
         <div class="sx-home">
           <header class="sx-home-hero">
-            <span class="sx-home-eyebrow">WORKSPACE / HOME</span>
+            <span class="sx-home-eyebrow">OPEN AI &amp; BOT TOOL HUB · FREE 100% · NO LOGIN</span>
             <h1 class="sx-home-title">${greeting()}${nameSuffix}.</h1>
-            <p class="sx-home-sub">Bạn muốn hoàn thành công việc gì hôm nay?</p>
+            <p class="sx-home-sub">Toàn bộ công cụ AI mở miễn phí 100% — dùng trực tiếp trên Web hoặc cho AI Agent &amp; Bot mượn tự do qua MCP / OpenAPI.</p>
           </header>
 
           <form class="sx-composer" id="homeComposer">
@@ -95,6 +95,21 @@ export const catalogModule = {
                     <small>${esc(c.subtitle || '')}</small>
                   </div>
                 </button>`).join('')}
+            </div>
+          </section>
+
+          <section class="sx-card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;" aria-label="Cổng kết nối cho AI và Bot">
+            <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+              <span class="sx-cap-ic" style="flex-shrink:0;">${svgIcon('ai_hub', 20, 1.9)}</span>
+              <div style="min-width:0;">
+                <div style="font-weight:700;font-size:14px;">Cổng cho AI &amp; Bot mượn công cụ (MCP · OpenAPI 3.1 · llms.txt)</div>
+                <div style="font-size:12.5px;color:var(--text-secondary);">Không cần đăng nhập · Không chặn bot · Không giới hạn tốc độ · MCP: <code>${esc(location.origin)}/mcp</code> · Invoke: <code>POST /api/ai/invoke</code></div>
+              </div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <a class="btn btn-secondary btn-sm" href="/llms.txt" target="_blank" rel="noopener">/llms.txt ↗</a>
+              <a class="btn btn-secondary btn-sm" href="/openapi.json" target="_blank" rel="noopener">/openapi.json ↗</a>
+              <button type="button" class="btn btn-primary btn-sm" data-go="/ai-hub">Mở hướng dẫn MCP &amp; API →</button>
             </div>
           </section>
 

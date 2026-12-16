@@ -73,24 +73,46 @@ def delete_memory(user_dir: str, mem_id: str) -> bool:
 
 
 def maybe_auto_remember(user_dir: str, prompt: str):
-    """Detect explicit Vietnamese/English remember directives and store them automatically."""
+    """Detect explicit Vietnamese/English remember directives & persistent user facts and store them automatically."""
     if not user_dir or not prompt:
         return None
-    m = re.search(
-        r"(?:hãy\s+nhớ|ghi\s+nhớ\s+giúp|nhớ\s+giúp\s+tôi|nhớ\s+rằng|remember\s+that)\s*[:,-]?\s*(.+)",
-        prompt.strip(),
-        flags=re.I,
+    patterns = (
+        (r"(?:hãy\s+nhớ|ghi\s+nhớ(?:\s+giúp)?|nhớ\s+giúp(?:\s+tôi)?|nhớ\s+rằng|lưu\s+ý\s+luôn\s+rằng|remember\s+that)\s*[:,-]?\s*(.+)", "explicit"),
+        (r"(?:tôi\s+tên\s+là|mình\s+tên\s+là|công\s+ty\s+(?:của\s+)?tôi\s+là|mã\s+số\s+thuế\s+(?:của\s+)?(?:công\s+ty\s+)?là)\s+([^.!?\n]{4,180})", "profile"),
     )
-    if not m:
-        return None
-    fact = m.group(1).strip().rstrip(".")
-    if len(fact) < 6 or len(fact) > 360:
-        return None
-    return add_memory(user_dir, fact, category="auto", source="chat")
+    text = prompt.strip()
+    for pat, cat in patterns:
+        m = re.search(pat, text, flags=re.I)
+        if m:
+            fact = m.group(0).strip().rstrip(".") if cat == "profile" else m.group(1).strip().rstrip(".")
+            if 5 <= len(fact) <= 360:
+                return add_memory(user_dir, fact, category=cat, source="chat")
+    return None
 
 
-def format_for_prompt(user_dir: str, limit: int = 12) -> str:
-    items = list_memories(user_dir)[:limit]
+def _tokens(text: str) -> set[str]:
+    return {w for w in re.findall(r"[0-9a-zA-ZÀ-ỹ]{2,}", (text or "").lower())}
+
+
+def search_memories(user_dir: str, query: str = "", limit: int = 12) -> list:
+    items = list_memories(user_dir)
+    if not items:
+        return []
+    q = _tokens(query)
+    if not q:
+        return items[:limit]
+    scored = []
+    for idx, it in enumerate(items):
+        overlap = len(q & _tokens(it.get("text", "")))
+        recency = max(0.0, 1.0 - idx * 0.03)
+        priority = 0.5 if it.get("category") in ("explicit", "profile") else 0.0
+        scored.append((overlap * 2.0 + priority + recency, idx, it))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    return [it for _, _, it in scored[:limit]]
+
+
+def format_for_prompt(user_dir: str, limit: int = 12, query: str = "") -> str:
+    items = search_memories(user_dir, query=query, limit=limit)
     if not items:
         return ""
     lines = ["\n\n=== BỘ NHỚ DÀI HẠN CỦA NGƯỜI DÙNG (ZEROXAI MEMORY) ==="]
