@@ -488,7 +488,22 @@ def test_module_upgrades_endpoints(client, monkeypatch):
     assert "301" in str(r_lg.get_json()["sources"])
 
     # 5. Trading CSV & JSON file parser (/api/trading/parse-file)
-    r_tr_csv = client.post(
+    # Module Trading chỉ được gắn vào app khi bật (trading.enabled / PM_TRADING=1); khi tắt thì thử trên app riêng.
+    import app as hub
+
+    tclient = client
+    if not any(r.rule == "/api/trading/parse-file" for r in hub.app.url_map.iter_rules()):
+        from flask import Flask
+
+        from core import auth as _auth
+        from modules.trading import api as trading_api
+
+        tapp = Flask("trading_parse_test")
+        tapp.config["TESTING"] = True
+        _auth.init_app(tapp)
+        trading_api.init_app(tapp)
+        tclient = tapp.test_client()
+    r_tr_csv = tclient.post(
         "/api/trading/parse-file",
         data={"file": (io.BytesIO(b"Date,Close,Volume\n2026-12-15,150.5,2000000\n"), "prices.csv")},
         content_type="multipart/form-data",
@@ -497,7 +512,7 @@ def test_module_upgrades_endpoints(client, monkeypatch):
     assert r_tr_csv.get_json()["rows"] == 2
     assert "150.5" in r_tr_csv.get_json()["preview_text"]
 
-    r_tr_json = client.post(
+    r_tr_json = tclient.post(
         "/api/trading/parse-file",
         data={"file": (io.BytesIO(b'[{"Ticker":"FPT","Side":"BUY","Qty":1000}]'), "trades.json")},
         content_type="multipart/form-data",
