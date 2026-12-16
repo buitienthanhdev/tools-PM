@@ -16,9 +16,9 @@ DEFAULTS = {
     "auto_approve": True,  # True: đăng ký xong dùng ngay mọi công cụ; False: chờ admin duyệt + cấp quyền
     "ollama_url": "http://127.0.0.1:11434",
     "models": {
-        "genreport": "gemma4:31b",  # qwen3.8:27b không còn trong Ollama
-        "legal": "gemma4:31b",
-        "cv": "gemma4:31b",
+        "genreport": "qwen4:35b-a3b",
+        "legal": "qwen4:35b-a3b",
+        "cv": "qwen4:35b-a3b",
         "embed": "qwen3-embedding:0.6b",
     },
     "genreport_template": "",  # đường dẫn .docx tuỳ chọn; trống = dùng templates/report_template.docx

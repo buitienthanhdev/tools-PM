@@ -106,7 +106,7 @@ def _register_workspace_artifact(udir: str, user: dict, orig_name: str, stored_n
     return item
 
 
-LOCKED_CHAT_MODEL = "gemma4:31b"
+LOCKED_CHAT_MODEL = "qwen4:35b-a3b"
 
 
 def _pick_model(requested=None):

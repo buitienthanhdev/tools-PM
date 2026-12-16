@@ -437,8 +437,8 @@ export const chatModule = {
               <button type="button" class="btn btn-secondary btn-sm" id="btnToggleLiveStage" title="Bật/Tắt cửa sổ trực quan & con trỏ AI con" style="padding:4px 9px;font-size:11.5px;${agentStage.enabled ? 'border-color:var(--accent-primary);color:var(--accent-primary);background:var(--accent-tint);' : ''}">
                 ${svgIcon('eye', 13, 2)} Live View
               </button>
-              <span class="sx-ctx-banner" title="ZEROXAI đã khóa cố định mô hình gemma4:31b" style="font-size:11.5px;padding:4px 9px;">
-                ${svgIcon('lock', 12, 2)} gemma4:31b
+              <span class="sx-ctx-banner" title="ZEROXAI đã khóa cố định mô hình qwen4:35b-a3b" style="font-size:11.5px;padding:4px 9px;">
+                ${svgIcon('lock', 12, 2)} qwen4:35b-a3b
               </span>
             </div>
           </div>

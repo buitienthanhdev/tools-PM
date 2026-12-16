@@ -30,17 +30,18 @@ def installed():
 
 
 def pick_vision_model(preferred=None):
-    """Pick a local Ollama model with native vision capability (prioritizing gemma4:31b)."""
+    """Pick a local Ollama model with native vision capability (prioritizing qwen4:35b-a3b)."""
     ms = installed_models()
     if not ms:
-        return preferred or "gemma4:31b"
+        return preferred or "qwen4:35b-a3b"
     vision_names = [
         m["name"] for m in ms
         if "vision" in (m.get("capabilities") or [])
-        or any(k in m["name"].lower() for k in ("vl", "vision", "llava", "gemma4", "qwen3.8", "qwen2.5vl"))
+        or any(k in m["name"].lower() for k in ("vl", "vision", "llava", "gemma4", "qwen4", "qwen3.8", "qwen2.5vl"))
     ]
-    if "gemma4:31b" in vision_names:
-        return "gemma4:31b"
+    for best in ("qwen4:35b-a3b", "gemma4:31b"):
+        if best in vision_names:
+            return best
     if preferred and preferred in vision_names:
         return preferred
     return vision_names[0] if vision_names else preferred

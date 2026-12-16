@@ -132,7 +132,7 @@ class AgentRun:
         goal: str,
         project: dict = None,
         all_files: list = None,
-        model: str = "gemma4:31b",
+        model: str = "qwen4:35b-a3b",
         mode: str = "auto",
         use_llm: bool = True,
         require_approval_for_delivery: bool = False,
