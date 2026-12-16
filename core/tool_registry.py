@@ -220,6 +220,37 @@ def _tool_video_enhance(args: dict, ctx: dict):
             pass
         return {"ok": False, "error": f"Tệp `{vid_file['name']}` không phải video hợp lệ ({exc})."}
 
+    from modules.video_workspace import catalog as vcatalog
+
+    # Video Workspace nhận id model + fps trong danh mục, không nhận cờ True/False
+    # (trước đây conf {"interpolate": True} → JobError "bad_model" không ai bắt → 500).
+    allowed = vcatalog.allowed(cfg)
+
+    def _pick(*ids):
+        return next((i for i in ids if i in allowed), None)
+
+    target_fps = args.get("target_fps")
+    try:
+        scale = int(args.get("scale") or 1)
+        target_fps = int(target_fps) if target_fps not in (None, "") else None
+    except (TypeError, ValueError):
+        os.remove(final)
+        return {"ok": False, "error": "`scale` và `target_fps` phải là số nguyên."}
+    if not target_fps and scale <= 1:
+        target_fps = 60
+    conf = {"preview": False}
+    if target_fps:
+        conf["interpolate"] = _pick("rife-4.26", "rife-4.6")
+        conf["target_fps"] = next((f for f in vcatalog.TARGET_FPS if f >= target_fps), max(vcatalog.TARGET_FPS))
+    if scale > 1:
+        conf["upscale"] = _pick("openproteus-2x", "realesr-general-4x") if scale == 2 else _pick("realesr-general-4x")
+
+    try:
+        plan = vpipe.plan(info, conf)
+    except vpipe.JobError as exc:
+        os.remove(final)
+        return {"ok": False, "error": str(exc), "code": exc.code}
+
     owner = ctx["user"]["email"]
     info["playable"] = True
     info["proxy"] = None
@@ -228,19 +259,6 @@ def _tool_video_enhance(args: dict, ctx: dict):
         (vid, owner, vid_file["name"], os.path.getsize(final), final, vdb.dumps(info), vdb.now(), vdb.now() + cfg["retention_hours"] * 3600),
     )
 
-    target_fps = args.get("target_fps")
-    scale = int(args.get("scale") or 1)
-    if not target_fps and scale <= 1:
-        target_fps = 60
-    conf = {"preview": False}
-    if target_fps:
-        conf["interpolate"] = True
-        conf["target_fps"] = min(max(int(target_fps), 24), 120)
-    if scale > 1:
-        conf["upscale"] = True
-        conf["scale"] = min(scale, 4)
-
-    plan = vpipe.plan(info, conf)
     jid = vdb.new_id()
     vdb.run(
         """INSERT INTO jobs (id, owner, video_id, config_json, models_json, preview, status, stage, message, created_at, plan_json)
@@ -818,7 +836,7 @@ TOOLS = {
         "module_id": "video",
         "permission": "video",
         "description": "Nâng khung hình (60/90/120fps) hoặc upscale video thật trên GPU bằng Video Workspace.",
-        "params": {"file_id": "optional id", "target_fps": "int 24..120", "scale": "1|2|4"},
+        "params": {"file_id": "optional id", "target_fps": "30|50|60|120 (giá trị khác làm tròn lên)", "scale": "1|2|4"},
         "handler": _tool_video_enhance,
     },
     "legal.ask": {
