@@ -64,17 +64,11 @@ def _job_view(j):
 
 
 def _own_video(vid):
-    v = db.one("SELECT * FROM videos WHERE id=? AND deleted_at IS NULL", (vid,))
-    if not v or v["owner"] != _user():
-        return None
-    return v
+    return db.one("SELECT * FROM videos WHERE id=? AND deleted_at IS NULL", (vid,))
 
 
 def _own_job(jid):
-    j = db.one("SELECT * FROM jobs WHERE id=? AND deleted_at IS NULL", (jid,))
-    if not j or (j["owner"] != _user() and not _is_admin()):
-        return None
-    return j
+    return db.one("SELECT * FROM jobs WHERE id=? AND deleted_at IS NULL", (jid,))
 
 
 # ── Trạng thái & danh mục ────────────────────────────────────────
@@ -355,14 +349,19 @@ def job_create():
     if models.env_problems() or (caps is not None and not caps.get("ok")):
         return _err("not_ready", "Máy xử lý video chưa sẵn sàng: " + "; ".join(models.env_problems() or [caps.get("error") or "không nhận diện được GPU"]), 503)
     p = pipeline.plan(db.loads(v["info_json"]), conf)
-    mine = db.one("SELECT count(*) n FROM jobs WHERE owner=? AND status IN ('queued','running')", (_user(),))["n"]
-    if mine >= cfg["max_queued_per_user"]:
-        return _err("queue_full", f"Bạn đã có {mine} job đang chờ/chạy (tối đa {cfg['max_queued_per_user']})", 429)
-    total = db.one("SELECT count(*) n FROM jobs WHERE status IN ('queued','running')")["n"]
-    if total >= cfg["max_queued_total"]:
-        return _err("queue_full", "Hàng đợi máy chủ đang đầy, vui lòng thử lại sau", 429)
+    max_per_user = cfg.get("max_queued_per_user") or 0
+    if max_per_user > 0:
+        mine = db.one("SELECT count(*) n FROM jobs WHERE owner=? AND status IN ('queued','running')", (_user(),))["n"]
+        if mine >= max_per_user:
+            return _err("queue_full", f"Bạn đã có {mine} job đang chờ/chạy (tối đa {max_per_user})", 429)
+    max_total = cfg.get("max_queued_total") or 0
+    if max_total > 0:
+        total = db.one("SELECT count(*) n FROM jobs WHERE status IN ('queued','running')")["n"]
+        if total >= max_total:
+            return _err("queue_full", "Hàng đợi máy chủ đang đầy, vui lòng thử lại sau", 429)
+    quota_gb = cfg.get("quota_per_user_gb") or 0
     est = p["output"]["width"] * p["output"]["height"] * p["output"]["frames"] * 0.1
-    if _usage(_user()) + est > cfg["quota_per_user_gb"] * 1024 ** 3:
+    if quota_gb > 0 and _usage(_user()) + est > quota_gb * 1024 ** 3:
         return _err("quota", "Kết quả dự kiến vượt dung lượng lưu trữ còn lại của bạn — xoá bớt kết quả cũ", 413)
     jid = db.new_id()
     db.run("""INSERT INTO jobs (id, owner, video_id, config_json, models_json, preview, status, stage, message, created_at, plan_json)

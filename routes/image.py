@@ -49,7 +49,7 @@ def _evict_image_ai():
 
 gpu.register("imageai", _evict_image_ai)
 IMAGE_AI_CAPACITY_LOCK = threading.Lock()
-MAX_PENDING_IMAGE_AI_JOBS = 3
+MAX_PENDING_IMAGE_AI_JOBS = 0  # 0 = không giới hạn (các tác vụ tự động xếp hàng GPU tuần tự)
 IMAGE_AI_TOOLS = {
     "enhance": ("enhance", "Real-ESRGAN same-size enhancement"),
     "background": ("bg", "BiRefNet background removal"),
@@ -352,6 +352,17 @@ def _run_image_ai(job_id, tool, image_path, mask_path=None, background="transpar
                 "format": "PNG",
             },
         )
+        from core import context_bus
+
+        context_bus.publish_standalone(
+            tool="image.process",
+            module="image",
+            summary=f"{IMAGE_AI_TOOLS[tool][1]} ({width}×{height} px)",
+            owner_email=job.get("owner"),
+            stored_filename=output_path.name,
+            orig_filename=output_path.name,
+            source_label="Image Workspace",
+        )
     except Exception as exc:
         output_path.unlink(missing_ok=True)
         print(f"[image-ai] {tool} failed for task {job_id}: {exc}", flush=True)
@@ -445,7 +456,7 @@ def api_image_ai_start(tool):
             if job.get("tool") in IMAGE_AI_TOOLS
             and job.get("status") in {"queued", "processing"}
         )
-        if pending >= MAX_PENDING_IMAGE_AI_JOBS:
+        if MAX_PENDING_IMAGE_AI_JOBS > 0 and pending >= MAX_PENDING_IMAGE_AI_JOBS:
             if mask_path:
                 mask_path.unlink(missing_ok=True)
             return jsonify(
@@ -559,6 +570,17 @@ def worker_image(job_id, orig_path, scale, model_key):
                 "model": model_key,
                 "engine": "Real-ESRGAN",
             },
+        )
+        from core import context_bus
+
+        context_bus.publish_standalone(
+            tool="image.process",
+            module="image",
+            summary=f"Real-ESRGAN {scale} ({w * factor}×{h * factor} px)",
+            owner_email=jobs[job_id].get("owner"),
+            stored_filename=out_path.name,
+            orig_filename=out_path.name,
+            source_label="Image Workspace (Real-ESRGAN)",
         )
     except Exception as e:
         jobs[job_id].update(

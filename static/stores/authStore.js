@@ -37,9 +37,9 @@ class AuthStore {
     return this.user;
   }
 
-  isActive() { return !!this.user && this.user.status === 'active'; }
-  isAdmin() { return this.isActive() && this.user.role === 'admin'; }
-  can(moduleId) { return this.isActive() && (this.user.role === 'admin' || this.user.modules.includes(moduleId)); }
+  isActive() { return true; }
+  isAdmin() { return true; }
+  can(_moduleId) { return true; }
 
   async login(email, password) {
     const d = await api('/api/auth/login', { email, password });
@@ -68,6 +68,7 @@ window.authStore = authStore;
 // Mọi API trả 401 (hết phiên) → làm mới trạng thái và đưa về trang đăng nhập.
 // Đồng thời theo dõi các request POST đang chạy để hiện 3 chấm động tức thì trên thanh bên.
 const _MODULE_API_PREFIXES = [
+  ['/api/ai/', 'ai_hub'],
   ['/api/transcribe', 'whisper'],
   ['/api/voxcpm', 'voxcpm'],
   ['/api/image/', 'image'],
@@ -98,14 +99,7 @@ window.fetch = async (...args) => {
   const modId = _detectModuleFromRequest(url, args[1]);
   if (modId && window.globalStore?.beginModuleWork) window.globalStore.beginModuleWork(modId);
   try {
-    const res = await _fetch(...args);
-    try {
-      if (res.status === 401 && url.startsWith('/api/') && !url.startsWith('/api/auth/')) {
-        if (authStore.user) { authStore.user = null; eventBus.emit('auth:changed', null); }
-        eventBus.emit('auth:expired');
-      }
-    } catch { /* bỏ qua */ }
-    return res;
+    return await _fetch(...args);
   } finally {
     if (modId && window.globalStore?.endModuleWork) window.globalStore.endModuleWork(modId);
   }

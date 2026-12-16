@@ -39,10 +39,10 @@ def test_capabilities_public(flask_app):
     assert len(d["capabilities"]) >= 4
 
 
-def test_workspace_requires_auth(flask_app):
+def test_workspace_open_without_auth(flask_app):
     c = flask_app.test_client()
     for path in ("/api/workspace/conversations", "/api/workspace/projects", "/api/workspace/files"):
-        assert c.get(path).status_code == 401
+        assert c.get(path).status_code == 200
 
 
 def test_conversations_crud(authed_client):

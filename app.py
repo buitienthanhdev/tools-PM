@@ -13,7 +13,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-from flask import Flask, jsonify, request
+from flask import Flask, request
 from flask_cors import CORS
 
 from core import analytics, auth
@@ -47,35 +47,18 @@ try:
 except Exception as e:
     print(f"[FFmpeg] Warning: {e}")
 
-# ── Flask App ─────────────────────────────────────────────────
+# ── Flask App (100% Open AI & Bot Tool Hub — No Auth / No Origin Blocks) ──
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 600 * 1024 * 1024
-_ORIGINS = [
-    o.strip()
-    # Audit 2026-12-03 S-2: the default used to include http://localhost:5000 and http://127.0.0.1:5000, so every
-    # public response trusted a local dev origin with credentials. The site and its API share one origin, which
-    # needs no CORS; a page opened on this machine at http://127.0.0.1:5000 is same-origin and still passes the
-    # CSRF check below (_same_origin).
-    for o in os.environ.get("PM_ALLOWED_ORIGINS", "https://sonxit.io.vn").split(",")
-    if o.strip()
-]
-CORS(app, origins=_ORIGINS, supports_credentials=True)
+CORS(
+    app,
+    resources={r"/*": {"origins": "*"}},
+    allow_headers="*",
+    expose_headers=["Content-Disposition", "Mcp-Session-Id", "X-Agent-Id"],
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+)
 auth.init_app(app)
 analytics.init_app(app)  # theo dõi truy cập cho dashboard quản trị (data/analytics/)
-
-
-def _same_origin(origin):
-    """The request's own origin (direct local access: http://127.0.0.1:5000 → this server)."""
-    return origin in (f"http://{request.host}", f"https://{request.host}")
-
-
-@app.before_request
-def _csrf_origin_check():
-    """Chặn CSRF: request ghi dữ liệu có header Origin thì phải thuộc danh sách cho phép (hoặc cùng origin)."""
-    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
-        origin = request.headers.get("Origin")
-        if origin and origin not in _ORIGINS and not _same_origin(origin):
-            return jsonify({"error": "Origin không hợp lệ", "code": "bad_origin"}), 403
 
 
 # Audit 2026-12-03 S-4: the enforced part only holds what cannot break a working page (no plugins, no <base>
@@ -109,9 +92,22 @@ def _security_headers(resp):
 from core.jobs import start_cleanup  # noqa: E402
 from modules.legal_rag.api import bp as legal_bp  # noqa: E402
 from modules.reviewingcv.api import bp as cv_bp  # noqa: E402
-from routes import admin_analytics, agent_os, genreport, image, jobs, speech, system, workspace  # noqa: E402
+from routes import (  # noqa: E402
+    admin_analytics,
+    agent_os,
+    ai_hub,
+    brain,
+    genreport,
+    image,
+    jobs,
+    speech,
+    system,
+    workspace,
+)
 
 for _bp in (
+    ai_hub.bp,
+    brain.bp,
     admin_analytics.bp,
     agent_os.bp,
     legal_bp,

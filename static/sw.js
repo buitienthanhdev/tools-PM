@@ -1,9 +1,14 @@
 /* Lưới an toàn khi server đang khởi động lại: giữ bản giao diện gần nhất để trang vẫn mở được
-   thay vì trang lỗi 502 của Cloudflare. Không bao giờ cache API, file tải lên hay tác vụ. */
-const CACHE = 'pm-shell-v1';
+   thay vì trang lỗi 502 của Cloudflare. Không bao giờ cache API, MCP, /v1, llms.txt, openapi.json hay file tải lên. */
+const CACHE = 'pm-shell-v2';
 
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  for (const key of await caches.keys()) {
+    if (key !== CACHE) await caches.delete(key);
+  }
+  await self.clients.claim();
+})()));
 
 const isOk = (res) => res && res.ok && res.type === 'basic';
 
@@ -11,7 +16,11 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== location.origin || /^\/(api|uploads)\//.test(url.pathname)) return;
+  if (
+    url.origin !== location.origin ||
+    /^\/(api|uploads)\//.test(url.pathname) ||
+    /^\/(mcp|v1|llms|openapi|\.well-known|wd-preview|GEO|robots\.txt|sitemap\.xml)(\/|\.|$)/.test(url.pathname)
+  ) return;
 
   if (req.mode === 'navigate') {
     // Luôn ưu tiên mạng (bản mới nhất); chỉ dùng bản lưu khi server không trả lời được

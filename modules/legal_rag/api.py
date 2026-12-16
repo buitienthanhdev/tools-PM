@@ -22,11 +22,80 @@ def _guard():
 
 @bp.route("/chat", methods=["POST"])
 def chat():
+    from core import auth, context_bus
+
     data = request.get_json(silent=True) or {}
     q = (data.get("question") or "").strip()
     if not q:
         return jsonify({"error": "Vui lòng nhập câu hỏi"}), 400
-    return jsonify(engine.answer(q[:2000], data.get("history") or []))
+    ans = engine.answer(q[:2000], data.get("history") or [])
+    if ans.get("answer"):
+        u = auth.current_user()
+        context_bus.publish_standalone(
+            tool="legal.ask",
+            module="legal",
+            summary=f"Tra cứu pháp luật: {q[:90]}",
+            output_text=ans["answer"],
+            owner_email=(u or {}).get("email"),
+            source_label="Legal RAG AI",
+        )
+    return jsonify(ans)
+
+
+@bp.route("/review-doc", methods=["POST"])
+def review_doc():
+    """Upload a contract or document (.pdf, .docx, .txt, .md) or text for AI legal compliance & risk review."""
+    from core import auth, context_bus
+
+    doc_name = "văn bản"
+    doc_text = ""
+    question = ""
+    history = []
+
+    if request.files.get("file"):
+        f = request.files["file"]
+        doc_name = os.path.basename(f.filename or "document.txt")
+        raw_bytes = f.read()
+        if not raw_bytes:
+            return jsonify({"error": "File đính kèm trống"}), 400
+        try:
+            doc_text = engine.extract_text(doc_name, raw_bytes)
+        except Exception as e:
+            return jsonify({"error": f"Không đọc được file {doc_name}: {e}"}), 400
+        question = (request.form.get("question") or "").strip()
+    else:
+        data = request.get_json(silent=True) or {}
+        doc_name = str(data.get("doc_name") or data.get("filename") or "văn bản").strip()
+        doc_text = str(data.get("text") or "").strip()
+        question = str(data.get("question") or "").strip()
+        history = data.get("history") or []
+
+    doc_text = doc_text.strip()
+    if not doc_text:
+        return jsonify({"error": "Không tìm thấy nội dung chữ trong tài liệu"}), 400
+
+    task_q = question or (
+        "Hãy rà soát tính hợp pháp, quyền và nghĩa vụ các bên, điều khoản bất lợi/rủi ro pháp lý "
+        "và đề xuất chỉnh sửa theo pháp luật Việt Nam hiện hành."
+    )
+    combined_prompt = (
+        f"[RÀ SOÁT TÀI LIỆU: {doc_name}]\n"
+        f"Yêu cầu: {task_q}\n\n"
+        f"NỘI DUNG TÀI LIỆU (trích):\n{doc_text[:9000]}"
+    )
+    ans = engine.answer(combined_prompt, history)
+    if ans.get("answer"):
+        u = auth.current_user()
+        context_bus.publish_standalone(
+            tool="legal.review_doc",
+            module="legal",
+            summary=f"Rà soát pháp lý {doc_name}: {task_q[:80]}",
+            output_text=ans["answer"],
+            owner_email=(u or {}).get("email"),
+            orig_filename=doc_name,
+            source_label="Legal RAG Review",
+        )
+    return jsonify({**ans, "doc_name": doc_name, "chars": len(doc_text)})
 
 
 @bp.route("/status")

@@ -111,6 +111,10 @@ export function initCommandPalette(containerEl) {
     // 5. Commands
     const cmds = [
       { label: 'Bắt đầu cuộc trò chuyện AI mới', meta: 'Command', icon: svgIcon('plus', 16, 2), run: async () => { await workspaceStore.createConversation({}); router.navigate('/chat'); } },
+      { label: 'Mở Cổng AI & Bot (MCP · OpenAPI · /v1 SDK)', meta: 'AI Protocol', icon: svgIcon('ai_hub', 16, 1.85), run: () => router.navigate('/ai-hub') },
+      { label: 'Sao chép địa chỉ MCP Server (/mcp)', meta: 'Copy URL', icon: svgIcon('copy', 16, 1.85), run: () => navigator.clipboard?.writeText(`${location.origin}/mcp`).then(() => eventBus.emit('toast:show', { message: `Đã sao chép: ${location.origin}/mcp`, type: 'success' })) },
+      { label: 'Sao chép OpenAI SDK Base URL (/v1)', meta: 'Copy URL', icon: svgIcon('copy', 16, 1.85), run: () => navigator.clipboard?.writeText(`${location.origin}/v1`).then(() => eventBus.emit('toast:show', { message: `Đã sao chép: ${location.origin}/v1`, type: 'success' })) },
+      { label: 'Mở Agent Studio (Multi-Agent DAG)', meta: 'Workspace', icon: svgIcon('workflow', 16, 1.85), run: () => router.navigate('/agent-studio') },
       { label: 'Tạo dự án mới', meta: 'Command', icon: svgIcon('projects', 16, 1.85), run: () => { router.navigate('/projects'); setTimeout(() => eventBus.emit('projects:open-new'), 60); } },
       { label: 'Chuyển giao diện Sáng / Tối', meta: 'View', icon: svgIcon('sun', 16, 1.85), run: () => globalStore.toggleTheme() },
       { label: 'Ẩn / Hiện Thanh bên (Sidebar)', meta: 'View', icon: svgIcon('sidebar', 16, 1.85), run: () => globalStore.toggleSidebar() },

@@ -54,3 +54,9 @@ bin/
 !static/dist/
 data/jobs.json
 data/jobs.tmp
+
+# Dữ liệu chạy thật của người dùng (bộ não, workspace, job thiết kế web, cache worldview): không commit
+data/brain/
+data/workspace/
+data/webdesigner/jobs/
+data/worldview/home/

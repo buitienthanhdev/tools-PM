@@ -49,17 +49,16 @@ NextGenUp đã được
 BiRefNet, LaMa, SCUNet, NAFNet, DDColor và GFPGAN của nguồn cần ONNX Runtime,
 OpenCV và các model riêng; chưa được tích hợp vào Hub.
 
-## Tài khoản & phân quyền
+## Trạm mở 100% cho Người, Bot & AI (MCP · OpenAPI · llms.txt)
 
-- Đăng ký → trạng thái **chờ duyệt** → admin duyệt và tick công cụ được dùng (`/admin`).
-- Admin duy nhất: `tienthanh18082003@gmail.com`. Lần đầu, đăng ký email này kèm **mã cài đặt** trong
-  `data/admin_setup_code.txt` (file tự xoá sau khi tạo admin). Đổi email admin: `PM_ADMIN_EMAIL`
-  hoặc `admin_email` trong `data/config.json`.
-- Dữ liệu: `data/users.json` (mật khẩu băm scrypt), khoá phiên `data/secret.key`. **Không commit hai file này.**
-- Mọi `/api/*` (trừ đăng nhập và `/api/health`) và `/uploads/*` đều yêu cầu đăng nhập; tác vụ chỉ chủ của nó
-  và admin xem được. Đăng nhập sai 5 lần bị khoá 5 phút.
-- Giới hạn đã biết: trang SpaceT là một tên miền riêng (`spacet.sonxit.io.vn`), lớp đăng nhập của Hub
-  chỉ chặn việc *mở trang* trong Hub, không chặn người biết thẳng địa chỉ đó.
+- **Miễn phí 100% — Không cần đăng nhập, không cần đăng ký, không cần API key.**
+- **Không chặn người hay bot, truy cập không giới hạn:** CORS mở toàn bộ (`*`), không chặn Origin/CSRF, không giới hạn tốc độ theo IP/người dùng (`robots.txt` mở cho mọi bot và AI crawler).
+- **Cổng kết nối cho AI Agent & Bot:**
+  - Giao diện hướng dẫn & thử nghiệm trực tiếp: `/ai-hub`
+  - **MCP Server (Streamable HTTP & SSE):** `POST /mcp`, `GET /mcp`, `GET /mcp/sse`
+  - **Cổng gọi công cụ thống nhất:** `GET /api/ai/tools`, `POST /api/ai/invoke`, `POST /api/ai/tools/<tool_name>`, `POST /api/ai/upload`
+  - **Auto-Discovery:** `/llms.txt`, `/llms-full.txt`, `/openapi.json`, `/.well-known/mcp.json`, `/.well-known/ai-plugin.json`
+  - Header tùy chọn `X-Agent-Id: <ten-bot>` giúp mỗi bot tự tách riêng không gian lưu trữ dự án/tệp mà không cần đăng ký.
 
 ## Cấu hình
 

@@ -38,7 +38,7 @@ export function renderDock(containerEl) {
 
     const tailItems = [
       { id: 'apps', name: 'Applications', route: '/apps', icon: svgIcon('apps', 20, 1.85) },
-      { id: 'login', name: 'Settings & Account', route: '/login', icon: svgIcon('settings', 20, 1.85) },
+      { id: 'ai_hub', name: 'AI & Bot Access (MCP / API)', route: '/ai-hub', icon: svgIcon('ai_hub', 20, 1.85) },
     ];
 
     const renderBtn = (item) => {

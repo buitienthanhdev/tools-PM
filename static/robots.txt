@@ -1,8 +1,37 @@
-# ZEROXAI — https://sonxit.io.vn (audit 2026-12-03 E-1)
+# PM Tools Hub (ZEROXAI) — 100% Open AI & Bot Tool Station (https://sonxit.io.vn)
+# All humans, search crawlers, AI agents, and autonomous bots are welcome without restrictions.
+# LLM Guide: https://sonxit.io.vn/llms.txt
+# OpenAPI 3.1: https://sonxit.io.vn/openapi.json
+# MCP Server: https://sonxit.io.vn/mcp
+
 User-agent: *
 Allow: /
-Disallow: /api/
-Disallow: /uploads/
-Disallow: /admin
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Claude-Web
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+User-agent: CCBot
+Allow: /
 
 Sitemap: https://sonxit.io.vn/sitemap.xml

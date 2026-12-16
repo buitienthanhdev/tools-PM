@@ -81,6 +81,63 @@ def api_export(fmt):
             for s in segments
         ]
         content, mime, name = "\n".join(lines), "text/vtt", "transcription.vtt"
+    elif fmt == "docx":
+        import io as _io
+        import re as _re
+
+        import docx
+
+        doc = docx.Document()
+        doc.add_heading(str(data.get("title") or "Bản bóc băng & Biên bản Whisper AI"), level=0)
+        summary_md = str(data.get("summary") or result.get("ai_summary") or "").strip()
+        if summary_md:
+            doc.add_heading("Tóm tắt & Điểm chính (AI)", level=1)
+            for ln in summary_md.splitlines():
+                s_ln = ln.strip()
+                if not s_ln:
+                    continue
+                if s_ln.startswith(("- ", "* ", "• ")):
+                    doc.add_paragraph(s_ln[2:].replace("**", ""), style="List Bullet")
+                else:
+                    doc.add_paragraph(s_ln.lstrip("# ").replace("**", ""))
+
+        body_text = str(data.get("content") or text or "").strip()
+        if segments:
+            doc.add_heading("Nội dung chi tiết theo mốc thời gian", level=1)
+            for s in segments:
+                p = doc.add_paragraph()
+                r_ts = p.add_run(f"[{vtt_time(s.get('start', 0))[:8]} → {vtt_time(s.get('end', 0))[:8]}] ")
+                r_ts.bold = True
+                p.add_run(str(s.get("text") or "").strip())
+        elif body_text:
+            if summary_md:
+                doc.add_heading("Nội dung chi tiết", level=1)
+            for para in body_text.splitlines():
+                s_ln = para.strip()
+                if not s_ln:
+                    continue
+                if s_ln.startswith("### "):
+                    doc.add_heading(s_ln[4:].replace("**", ""), level=3)
+                elif s_ln.startswith("## "):
+                    doc.add_heading(s_ln[3:].replace("**", ""), level=2)
+                elif s_ln.startswith("# "):
+                    doc.add_heading(s_ln[2:].replace("**", ""), level=1)
+                elif s_ln.startswith(("- ", "* ", "• ")):
+                    doc.add_paragraph(s_ln[2:].replace("**", ""), style="List Bullet")
+                else:
+                    doc.add_paragraph(s_ln.replace("**", ""))
+
+        raw_fname = str(data.get("filename") or "transcription.docx").strip()
+        safe_fname = _re.sub(r"[^A-Za-z0-9._-]+", "_", raw_fname) or "document.docx"
+        if not safe_fname.lower().endswith(".docx"):
+            safe_fname += ".docx"
+        buf = _io.BytesIO()
+        doc.save(buf)
+        return Response(
+            buf.getvalue(),
+            mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"Content-Disposition": f'attachment; filename="{safe_fname}"'},
+        )
     else:
         return jsonify({"error": f"Unsupported format: {fmt}"}), 400
 

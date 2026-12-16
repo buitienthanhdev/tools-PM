@@ -260,6 +260,7 @@ def _persist_assistant_message(udir, conv_id, agent_res, model_name):
         "error": agent_res.get("error"),
         "model": model_name,
         "execution_steps": agent_res.get("execution_steps", []),
+        "experience_id": agent_res.get("experience_id"),
         "artifacts": agent_res.get("artifacts", []),
         "live_job": agent_res.get("live_job"),
         "action": agent_res.get("action"),
@@ -424,6 +425,90 @@ def project_detail(proj_id):
         return jsonify({"project": projects[idx]})
 
 
+@bp.route("/projects/<proj_id>/ai-tasks", methods=["POST"])
+def ai_break_project_tasks(proj_id):
+    """Break down a project's goal/description into 5-8 actionable subtasks using Local LLM (with deterministic fallback)."""
+    with _lock:
+        projects = _read_store("projects", [])
+        proj = next((p for p in projects if p["id"] == proj_id), None)
+        if not proj:
+            return jsonify({"error": "Không tìm thấy dự án"}), 404
+        proj_name = str(proj.get("name") or "")
+        proj_desc = str(proj.get("description") or "")
+        existing_tasks = list(proj.get("tasks") or [])
+
+    d = request.get_json(silent=True) or {}
+    goal = str(d.get("goal") or "").strip()
+    model = llm.resolve_model(_pick_model(d.get("model")))
+    existing_lower = {str(t.get("title") or "").strip().lower() for t in existing_tasks}
+
+    suggested = []
+    try:
+        st = llm.status(model)
+        if st.get("ok"):
+            parsed = llm.chat_json(
+                model,
+                [
+                    {
+                        "role": "system",
+                        "content": (
+                            "Bạn là Project Manager AI. Hãy chia nhỏ dự án sau thành 5 đến 7 đầu việc (tasks) cụ thể, hành động được ngay. "
+                            'Trả về DUY NHẤT JSON dạng: {"tasks": ["Đầu việc 1", "Đầu việc 2", ...]}. '
+                            "Mỗi đầu việc ngắn gọn (< 90 ký tự), rõ kết quả bàn giao, không trùng lặp đầu việc đã có."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Tên dự án: {proj_name}\n"
+                            f"Mô tả: {proj_desc or '(chưa có)'}\n"
+                            f"Yêu cầu bổ sung: {goal or '(không)'}\n"
+                            f"Đầu việc đã có: {', '.join(t.get('title', '') for t in existing_tasks) or '(chưa có)'}"
+                        ),
+                    },
+                ],
+                num_ctx=4096,
+                num_predict=600,
+                temperature=0.2,
+                name="workspace_ai_tasks",
+                timeout=60,
+            )
+            raw_list = parsed.get("tasks") if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else [])
+            for item in raw_list or []:
+                title = str(item.get("title") if isinstance(item, dict) else item).strip()[:140]
+                if title and title.lower() not in existing_lower:
+                    suggested.append(title)
+                    existing_lower.add(title.lower())
+    except Exception:
+        suggested = []
+
+    if not suggested:
+        focus_label = goal or proj_desc or proj_name
+        defaults = [
+            f"Xác định mục tiêu, phạm vi & tiêu chí nghiệm thu cho {proj_name}",
+            f"Thu thập tài liệu, số liệu & dữ liệu đầu vào ({focus_label[:45]})",
+            f"Xây dựng cấu trúc & phương án thực hiện chi tiết cho {proj_name}",
+            "Triển khai xử lý & kiểm tra chéo kết quả bằng công cụ AI",
+            "Rà soát rủi ro, chuẩn hóa định dạng & xuất tài liệu bàn giao (.docx/.xlsx)",
+        ]
+        for title in defaults:
+            if title.lower() not in existing_lower:
+                suggested.append(title)
+                existing_lower.add(title.lower())
+
+    new_tasks = [{"title": t, "done": False} for t in suggested[:8]]
+    with _lock:
+        projects = _read_store("projects", [])
+        idx = next((i for i, p in enumerate(projects) if p["id"] == proj_id), None)
+        if idx is None:
+            return jsonify({"error": "Không tìm thấy dự án"}), 404
+        projects[idx].setdefault("tasks", []).extend(new_tasks)
+        projects[idx]["updated_at"] = int(time.time() * 1000)
+        _write_store("projects", projects)
+        updated_proj = projects[idx]
+    return jsonify({"ok": True, "added": new_tasks, "project": updated_proj})
+
+
 # ── Files & Artifacts ─────────────────────────────────────────
 @bp.route("/files", methods=["GET"])
 def list_files():
@@ -465,13 +550,24 @@ def upload_file():
     return jsonify({"file": item}), 201
 
 
-@bp.route("/files/<file_id>", methods=["DELETE"])
-def delete_file(file_id):
+@bp.route("/files/<file_id>", methods=["GET", "PATCH", "DELETE"])
+def file_detail(file_id):
     with _lock:
         items = _read_store("files", [])
         idx = next((i for i, x in enumerate(items) if x["id"] == file_id), None)
         if idx is None:
             return jsonify({"error": "Không tìm thấy tệp"}), 404
+        if request.method == "GET":
+            return jsonify({"file": items[idx]})
+        if request.method == "PATCH":
+            d = request.get_json(silent=True) or {}
+            if "name" in d and str(d["name"]).strip():
+                items[idx]["name"] = str(d["name"]).strip()[:160]
+            if "project_id" in d:
+                items[idx]["project_id"] = d["project_id"] or None
+            items[idx]["modified_at"] = int(time.time() * 1000)
+            _write_store("files", items)
+            return jsonify({"file": items[idx]})
         item = items.pop(idx)
         _write_store("files", items)
     fp = os.path.join(UPLOAD_DIR, item.get("stored_name", ""))

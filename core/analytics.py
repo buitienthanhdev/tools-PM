@@ -73,13 +73,14 @@ SCAN = re.compile(r"\.(php\d?|aspx?|jsp|cgi|env|git|svn|bak|sql|ini|log|yml|yaml
 ID_SEG = re.compile(r"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{16,}|\d+|"
                     r"[A-Za-z0-9_-]{22,})(\.\w+)?$")
 MODULE_PREFIX = [
+    ("/api/ai", "ai_hub"), ("/mcp", "ai_hub"),
     ("/api/transcribe", "whisper"), ("/api/voxcpm", "voxcpm"), ("/api/image", "image"), ("/api/genreport", "genreport"),
     ("/api/legal", "legal"), ("/api/cv", "reviewingcv"), ("/api/accounting", "accounting"), ("/api/video", "video"), ("/api/trading", "trading"), ("/api/worldview", "worldview"), ("/api/webdesigner", "webdesigner"), ("/api/auth", "auth"),
     ("/api/admin", "admin"), ("/api/job", "jobs"), ("/api/export", "export"), ("/uploads", "uploads"),
 ]
 PAGE_MODULE = {"/whisper": "whisper", "/voxcpm": "voxcpm", "/image": "image", "/genreport": "genreport", "/legal": "legal",
                "/spacet": "spacet", "/reviewingcv": "reviewingcv", "/accounting": "accounting", "/admin": "admin",
-               "/video": "video", "/trading": "trading", "/5-phut-chuyen-the-gioi": "worldview", "/web-designer": "webdesigner", "/login": "auth", "/": "catalog"}
+               "/video": "video", "/trading": "trading", "/5-phut-chuyen-the-gioi": "worldview", "/web-designer": "webdesigner", "/ai-hub": "ai_hub", "/login": "auth", "/": "catalog"}
 
 
 # ── Lưu trữ ──────────────────────────────────────────────────
@@ -359,8 +360,10 @@ def event(kind, user=None, actor=None, **detail):
                     "country": country, "detail": json.dumps(detail, ensure_ascii=False, default=str)[:2000] if detail else None})
 
 
-# ── Beacon từ trình duyệt (công khai, giới hạn tốc độ) ──────
-def rate_ok(limit=120, window=60):
+# ── Beacon từ trình duyệt (không giới hạn tốc độ để không chặn bot/AI) ──────
+def rate_ok(limit=0, window=60):
+    if not limit:
+        return True
     ip = client_ip()
     now = time.time()
     with _rate_lock:  # waitress chạy nhiều luồng

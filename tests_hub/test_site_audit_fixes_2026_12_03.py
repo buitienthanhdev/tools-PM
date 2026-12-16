@@ -61,53 +61,32 @@ def clients(app):
     return {"admin": admin, "user": user, "guest": guest}
 
 
-# ── S-1 ─────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_monitor_needs_login(clients):
+# ── Open Access & Monitoring ────────────────────────────────────────────────────────────────────────────────
+def test_monitor_open_without_login(clients):
     r = clients["guest"].get("/api/system/monitor")
-    assert r.status_code == 401 and r.json["code"] == "login_required"
+    assert r.status_code == 200
+    j = r.json
+    assert {"cpu", "ram", "gpu", "models", "active_module_ids"} <= set(j)
 
 
-def test_monitor_gives_users_only_the_activity_ids(clients):
-    j = clients["user"].get("/api/system/monitor").json
-    assert j["restricted"] is True and isinstance(j["active_module_ids"], list)
-    for secret in ("cpu", "ram", "gpu", "models", "uptime_seconds", "active_modules", "recent_calls", "gpu_scheduler"):
-        assert secret not in j
-
-
-def test_monitor_full_for_admin(clients):
-    j = clients["admin"].get("/api/system/monitor").json
-    assert "restricted" not in j and {"cpu", "ram", "gpu", "models", "active_module_ids"} <= set(j)
-
-
-def test_public_health_is_minimal(clients):
+def test_public_health_is_full_and_open(clients):
     j = clients["guest"].get("/api/health").json
-    assert j["status"] == "ok" and isinstance(j["image_ai_runtime_available"], bool) and "device" in j
-    for secret in ("uptime_seconds", "whisper", "modules", "domain"):
-        assert secret not in j
-    full = clients["user"].get("/api/health").json
-    assert {"uptime_seconds", "modules"} <= set(full)
+    assert j["status"] == "ok" and isinstance(j["image_ai_runtime_available"], bool)
+    assert {"uptime_seconds", "modules", "device"} <= set(j)
 
 
-# ── S-2 ─────────────────────────────────────────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("origin", ["http://127.0.0.1:5000", "http://localhost:5000", "https://evil.example"])
-def test_no_cross_origin_trust_except_production(clients, origin):
+# ── Open CORS & No Origin Blocking for Bots/AI ──────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("origin", ["http://127.0.0.1:5000", "http://localhost:5000", "https://external-ai.example", "https://sonxit.io.vn"])
+def test_open_cors_allows_any_origin(clients, origin):
     r = clients["guest"].get("/api/auth/me", headers={"Origin": origin})
-    assert r.headers.get("Access-Control-Allow-Origin") != origin
+    assert r.headers.get("Access-Control-Allow-Origin") in ("*", origin)
 
 
-def test_production_origin_still_allowed(clients):
-    r = clients["guest"].get("/api/auth/me", headers={"Origin": "https://sonxit.io.vn"})
-    assert r.headers.get("Access-Control-Allow-Origin") == "https://sonxit.io.vn"
-
-
-def test_csrf_check_accepts_same_origin_and_refuses_others(clients):
+def test_cross_origin_post_allowed_for_bots(clients):
     c = clients["guest"]
-    same = c.post("/api/auth/login", json={"email": "x@y.z", "password": "nope"},
-                  headers={"Origin": "http://localhost"}, base_url="http://localhost")
-    assert same.status_code != 403 or same.json.get("code") != "bad_origin"
     other = c.post("/api/auth/login", json={"email": "x@y.z", "password": "nope"},
-                   headers={"Origin": "http://127.0.0.1:5000"}, base_url="http://localhost")
-    assert other.status_code == 403 and other.json["code"] == "bad_origin"
+                   headers={"Origin": "https://any-ai-agent.example"}, base_url="http://localhost")
+    assert other.status_code == 401 and other.json.get("code") == "bad_login"
 
 
 # ── S-3 / S-4 / S-5 ─────────────────────────────────────────────────────────────────────────────────────────
@@ -127,7 +106,8 @@ def test_security_headers(clients):
 def test_robots_and_sitemap_are_real_files(clients):
     robots = clients["guest"].get("/robots.txt")
     assert robots.status_code == 200 and robots.mimetype == "text/plain"
-    assert "Disallow: /api/" in robots.get_data(as_text=True)
+    assert "Allow: /" in robots.get_data(as_text=True)
+    assert "Disallow: /api/" not in robots.get_data(as_text=True)
     sitemap = clients["guest"].get("/sitemap.xml")
     assert sitemap.status_code == 200 and "<urlset" in sitemap.get_data(as_text=True)
 

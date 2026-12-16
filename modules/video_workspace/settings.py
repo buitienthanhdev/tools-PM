@@ -27,8 +27,8 @@ DEFAULTS = {
     "max_input_pixels": 3840 * 2160,
     "max_output_pixels": 3840 * 2160,
     "max_output_fps": 240,
-    "max_queued_per_user": 3,
-    "max_queued_total": 30,
+    "max_queued_per_user": 0,  # 0 = không giới hạn cho AI / Bot / Người dùng
+    "max_queued_total": 0,  # 0 = không giới hạn hàng đợi tổng
     "max_runtime_s": 4 * 3600,
     "stall_timeout_s": 300,  # không có khung hình mới trong N giây → coi là treo
     "max_attempts": 2,  # job bị gián đoạn (máy chủ khởi động lại) được chạy lại tối đa N lần tổng cộng

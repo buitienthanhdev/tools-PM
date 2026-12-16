@@ -71,6 +71,7 @@ const CSS = `
 .tr-msg .who{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--text-dim);margin-bottom:6px}
 .tr-wait{color:var(--text-muted);font-size:13.5px}
 .tr-note{font-size:12px;color:var(--text-dim);margin-top:14px}
+.tr-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--border-color)}
 @media (max-width:900px){.tr-wrap{grid-template-columns:1fr}.tr-cats{max-height:40vh}}
 `;
 
@@ -110,6 +111,14 @@ export const tradingModule = {
           <div id="tr-info" class="tr-info"></div>
           <div class="tr-form">
             <textarea class="form-textarea" id="tr-question" placeholder="Ví dụ: Đánh giá thiết lập VCP của mã này và lập kế hoạch vào lệnh với rủi ro 1% tài khoản 500 triệu."></textarea>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span style="font-size:12px;color:var(--text-dim);">Số liệu thị trường / danh mục / nhật ký lệnh (tùy chọn):</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input type="file" id="tr-file" accept=".xlsx,.xls,.csv,.txt,.json" style="display:none" />
+                <button type="button" class="btn btn-secondary btn-sm" id="tr-file-btn">📂 Tải CSV / Excel / TXT</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="tr-sample">✨ Nạp dữ liệu mẫu</button>
+              </div>
+            </div>
             <textarea class="form-textarea data" id="tr-data" placeholder="(Tuỳ chọn) Dán dữ liệu: bảng giá OHLCV, danh mục, nhật ký lệnh, chỉ số... dạng CSV hoặc văn bản"></textarea>
             <div class="tr-row"><button class="btn btn-primary" id="tr-send">Phân tích</button><span class="tr-wait" id="tr-wait"></span></div>
           </div>
@@ -141,7 +150,111 @@ export const tradingModule = {
       const d = document.createElement('div');
       d.className = `tr-msg ${role === 'user' ? 'user' : 'ai'}`;
       d.innerHTML = `<div class="who">${role === 'user' ? 'Bạn' : 'Trading AI · ' + esc(s.cur?.name)}</div>` + (role === 'user' ? esc(text) : md(text));
+      if (role !== 'user') {
+        const bar = document.createElement('div');
+        bar.className = 'tr-actions';
+        const btnCopy = document.createElement('button');
+        btnCopy.type = 'button';
+        btnCopy.className = 'btn btn-secondary btn-sm';
+        btnCopy.textContent = '📋 Sao chép';
+        btnCopy.onclick = async () => {
+          await navigator.clipboard.writeText(text).catch(() => {});
+          toast('Đã sao chép kết quả phân tích!', 'success');
+        };
+        const btnWord = document.createElement('button');
+        btnWord.type = 'button';
+        btnWord.className = 'btn btn-secondary btn-sm';
+        btnWord.textContent = '📄 Xuất Word';
+        btnWord.onclick = async () => {
+          btnWord.disabled = true;
+          try {
+            const res = await fetch('/api/export/docx', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                title: `Trading AI — ${s.cur?.name || 'Phân tích giao dịch'}`,
+                content: text,
+                filename: 'trading_analysis.docx',
+              }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'trading_analysis.docx';
+            a.click();
+            URL.revokeObjectURL(url);
+            toast('Đã tải báo cáo Word!', 'success');
+          } catch (e) { toast('Lỗi xuất Word: ' + e.message, 'error'); }
+          finally { btnWord.disabled = false; }
+        };
+        const btnXlsx = document.createElement('button');
+        btnXlsx.type = 'button';
+        btnXlsx.className = 'btn btn-secondary btn-sm';
+        btnXlsx.textContent = '📊 Xuất Excel';
+        btnXlsx.onclick = async () => {
+          btnXlsx.disabled = true;
+          try {
+            const res = await fetch('/api/ai/tools/doc_create_excel', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                title: `Trading_${s.cur?.id || 'Analysis'}`,
+                content: text,
+              }),
+            });
+            const out = await res.json().catch(() => ({}));
+            if (!res.ok || !out.ok) throw new Error(out.error || `HTTP ${res.status}`);
+            const dl = out.artifacts?.[0]?.url;
+            if (dl) {
+              const a = document.createElement('a');
+              a.href = dl;
+              a.download = out.artifacts[0].name || 'trading_analysis.xlsx';
+              a.click();
+              toast(out.summary || 'Đã tạo file Excel!', 'success');
+            } else {
+              toast(out.summary || 'Đã xuất Excel thành công!', 'success');
+            }
+          } catch (e) { toast('Không tách được bảng để xuất Excel: ' + e.message, 'error'); }
+          finally { btnXlsx.disabled = false; }
+        };
+        bar.append(btnCopy, btnWord, btnXlsx);
+        d.appendChild(bar);
+      }
       $('tr-msgs').appendChild(d); d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+
+    $('tr-file-btn').onclick = () => $('tr-file').click();
+    $('tr-file').onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append('file', file);
+      $('tr-wait').textContent = `Đang đọc ${file.name}...`;
+      try {
+        const res = await fetch(API + '/parse-file', { method: 'POST', body: fd });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d.ok) throw new Error(d.error || `HTTP ${res.status}`);
+        $('tr-data').value = d.preview_text;
+        toast(`Đã nạp ${d.rows} dòng từ ${d.filename}`, 'success');
+      } catch (err) { toast(err.message, 'error'); }
+      finally { $('tr-wait').textContent = ''; e.target.value = ''; }
+    };
+    $('tr-sample').onclick = () => {
+      if (!$('tr-question').value.trim()) {
+        $('tr-question').value = 'Phân tích xu hướng OHLCV, vùng hỗ trợ/kháng cự và đề xuất kế hoạch vào lệnh quản trị rủi ro 1% cho tài khoản 500 triệu.';
+      }
+      $('tr-data').value = [
+        'Date,Ticker,Open,High,Low,Close,Volume',
+        '2026-12-07,FPT,142.0,144.5,141.2,144.0,2150000',
+        '2026-12-08,FPT,144.2,145.8,143.5,145.0,1890000',
+        '2026-12-09,FPT,145.0,146.0,144.4,144.8,1420000',
+        '2026-12-10,FPT,144.9,145.4,144.1,145.2,1180000',
+        '2026-12-11,FPT,145.5,149.8,145.2,149.5,3850000',
+        '2026-12-14,FPT,149.6,151.4,148.9,150.8,3120000',
+      ].join('\n');
+      toast('Đã nạp dữ liệu mẫu OHLCV!', 'success');
     };
 
     $('tr-q').oninput = list;

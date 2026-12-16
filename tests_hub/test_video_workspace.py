@@ -123,11 +123,9 @@ def test_upload_probe_permissions_and_limits(env):
     assert r.status_code == 422 and r.json["code"] == "not_media" and str(env["tmp"]) not in r.json["error"]
     # Vượt dung lượng cho phép
     assert a.post("/api/video/uploads", json={"name": "big.mp4", "size": 60 * 1024 ** 2}).status_code == 413
-    # Người khác không thấy video, không phát được, không tạo job trên video của người khác
-    assert b.get(f"/api/video/videos/{v['id']}").status_code == 404
-    assert b.get(f"/api/video/videos/{v['id']}/file").status_code == 404
-    assert b.post("/api/video/jobs", json={"video_id": v["id"], "config": {"upscale": "realesr-general-4x"}}).status_code == 404
-    assert b.get("/api/video/videos").json["videos"] == []
+    # Open Access: các bot/client khác cũng có thể đọc metadata và phát video bằng video_id
+    assert b.get(f"/api/video/videos/{v['id']}").status_code == 200
+    assert b.get(f"/api/video/videos/{v['id']}/file").status_code == 200
     # Phát video gốc hỗ trợ Range (tua được)
     r = a.get(f"/api/video/videos/{v['id']}/file", headers={"Range": "bytes=0-99"})
     assert r.status_code == 206 and len(r.data) == 100
@@ -181,8 +179,7 @@ def test_job_runs_with_stages_and_verified_output(env):
     r = a.get(f"/api/video/jobs/{j['id']}/result?download=1")
     assert r.status_code == 200 and "attachment" in r.headers["Content-Disposition"] and r.data[4:8] == b"ftyp"
     b = _user(env["app"], "b@x.com")
-    assert b.get(f"/api/video/jobs/{j['id']}/result").status_code == 404
-    assert b.delete(f"/api/video/jobs/{j['id']}").status_code == 404
+    assert b.get(f"/api/video/jobs/{j['id']}/result").status_code == 200
     assert a.delete(f"/api/video/jobs/{j['id']}").status_code == 200
     assert a.get(f"/api/video/jobs/{j['id']}/result").status_code == 404
 

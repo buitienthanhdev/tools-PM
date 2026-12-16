@@ -138,13 +138,14 @@ def _worker_whisper_inner(job_id, audio_path, opts):
             for i, s in enumerate(result.get("segments", []))
         ]
 
+        full_txt = result.get("text", "").strip()
         jobs[job_id].update(
             {
                 "status": "completed",
                 "progress": 100,
                 "message": "🎉 Hoàn thành bóc băng âm thanh thành công!",
                 "result": {
-                    "text": result.get("text", "").strip(),
+                    "text": full_txt,
                     "language": result.get("language", "unknown"),
                     "segments": segments,
                     "duration": elapsed,
@@ -152,6 +153,16 @@ def _worker_whisper_inner(job_id, audio_path, opts):
                     "task": task,
                 },
             }
+        )
+        from core import context_bus
+
+        context_bus.publish_standalone(
+            tool="whisper.transcribe",
+            module="whisper",
+            summary=f"Whisper ({model_name}) đã bóc băng âm thanh ({len(full_txt)} ký tự)",
+            output_text=full_txt,
+            owner_email=jobs[job_id].get("owner"),
+            source_label="Whisper Speech AI",
         )
     except Exception as e:
         jobs[job_id].update(
@@ -403,6 +414,18 @@ def _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg, step
                 },
             }
         )
+        from core import context_bus
+
+        context_bus.publish_standalone(
+            tool="voxcpm.speak",
+            module="voxcpm",
+            summary=f"VoxCPM đã tạo giọng nói ({audio_dur}s)",
+            output_text=text,
+            owner_email=jobs[job_id].get("owner"),
+            stored_filename=fname,
+            orig_filename=fname,
+            source_label="VoxCPM Voice AI",
+        )
     except Exception as e:
         jobs[job_id].update(
             {
@@ -477,6 +500,22 @@ def api_voxcpm_generate():
         if ext in AUDIO_EXTS:
             tmp = str(UPLOAD_DIR / f"ref_{uuid.uuid4()}{ext}")
             rf.save(tmp)
+            if ext in (".webm", ".ogg", ".m4a", ".mp4"):
+                import subprocess
+
+                wav_tmp = str(UPLOAD_DIR / f"ref_{uuid.uuid4()}.wav")
+                conv = subprocess.run(
+                    ["ffmpeg", "-y", "-i", tmp, "-ac", "1", "-ar", "24000", wav_tmp],
+                    capture_output=True,
+                    timeout=30,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                if conv.returncode == 0 and os.path.isfile(wav_tmp):
+                    try:
+                        os.remove(tmp)
+                    except OSError:
+                        pass
+                    tmp = wav_tmp
             ref_path = tmp
 
     job_id = new_job("Khởi tạo tác vụ VoxCPM...")
@@ -509,3 +548,51 @@ def api_voxcpm_info():
             ],
         }
     )
+
+
+# ── API: Whisper AI Post-Processing (Meeting Summary / Action Items / Translation) ──
+@bp.route("/api/speech/summarize", methods=["POST"])
+def api_speech_summarize():
+    from core import config as hubcfg
+    from core import context_bus, llm
+
+    data = request.get_json(silent=True) or {}
+    text = str(data.get("text") or "").strip()
+    if len(text) < 10:
+        return jsonify({"error": "Nội dung văn bản bóc băng quá ngắn để tóm tắt."}), 400
+    mode = str(data.get("mode") or "meeting_minutes").strip()
+    prompts = {
+        "meeting_minutes": (
+            "Hãy phân tích bản bóc băng cuộc họp/ghi âm sau và trình bày Biên bản chuyên nghiệp bằng tiếng Việt gồm:\n"
+            "1. **Tóm tắt điều hành** (3-5 dòng cốt lõi)\n"
+            "2. **Các nội dung & quyết định chính**\n"
+            "3. **Danh sách đầu việc cần làm (Action Items)**"
+        ),
+        "bullet_summary": "Tóm tắt súc tích các ý chính quan trọng nhất của đoạn bóc băng sau thành gạch đầu dòng rõ ràng bằng tiếng Việt.",
+        "translate_vi": "Dịch chuẩn xác, tự nhiên toàn bộ nội dung bóc băng sau sang tiếng Việt.",
+        "translate_en": "Translate the following transcript accurately and naturally into professional English.",
+    }
+    instruction = prompts.get(mode, prompts["meeting_minutes"])
+    model = llm.resolve_model(hubcfg.model("legal"))
+    try:
+        summary = llm.chat(
+            model,
+            [
+                {"role": "system", "content": "Bạn là chuyên gia biên tập và tổng hợp nội dung âm thanh của ZEROXAI. Chỉ dựa trên văn bản gốc, không bịa thông tin."},
+                {"role": "user", "content": f"{instruction}\n\n=== VĂN BẢN BÓC BĂNG ===\n{text[:18000]}"},
+            ],
+            temperature=0.25,
+            timeout=180,
+            name="whisper-summarize",
+        )
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 503
+
+    context_bus.publish_standalone(
+        tool="whisper.summarize",
+        module="whisper",
+        summary=f"AI tổng hợp bản bóc băng ({mode})",
+        output_text=summary,
+        source_label="Whisper AI Summary",
+    )
+    return jsonify({"ok": True, "mode": mode, "summary": summary})

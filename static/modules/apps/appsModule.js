@@ -6,7 +6,6 @@
 import { moduleRegistry } from '../../js/moduleRegistry.js';
 import { router } from '../../js/router.js';
 import { globalStore } from '../../stores/globalStore.js';
-import { authStore } from '../../stores/authStore.js';
 import { eventBus } from '../../stores/eventBus.js';
 import { moduleIcon, svgIcon } from '../../components/icons.js';
 
@@ -73,7 +72,6 @@ export const appsModule = {
         <div class="sx-apps-grid">
           ${filtered.map((m) => {
             const fav = globalStore.isFavorite(m.id);
-            const allowed = authStore.can(m.id);
             return `
               <article class="sx-app-card">
                 <div class="sx-app-card-top">
@@ -88,8 +86,8 @@ export const appsModule = {
                 <h3>${esc(m.name)}</h3>
                 <p>${esc(m.description || '')}</p>
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;">
-                  <span style="font-size:11.5px;color:${allowed ? 'var(--status-success)' : 'var(--text-muted)'};">
-                    ${allowed ? 'Sẵn sàng' : (authStore.user ? 'Chưa cấp quyền' : 'Cần đăng nhập')}
+                  <span style="font-size:11.5px;color:var(--status-success);">
+                    Miễn phí 100% · Sẵn sàng
                   </span>
                   <button type="button" class="btn btn-primary btn-sm" data-open="${esc(m.route)}">Mở ứng dụng</button>
                 </div>

@@ -11,7 +11,7 @@ DEFAULTS = {
     "num_predict": 4096,
     "max_reference_chars": 40000,  # tổng ký tự tài liệu tham khảo của skill đưa vào ngữ cảnh
     "max_input_chars": 20000,  # dữ liệu người dùng dán vào (giá, danh mục, nhật ký lệnh...)
-    "max_jobs_per_user": 2,
+    "max_jobs_per_user": 0,  # 0 = không giới hạn cho AI / Bot / Người dùng
 }
 
 

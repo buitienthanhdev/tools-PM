@@ -9,7 +9,6 @@ import { moduleRegistry } from '../js/moduleRegistry.js';
 import { router } from '../js/router.js';
 import { globalStore } from '../stores/globalStore.js';
 import { workspaceStore } from '../stores/workspaceStore.js';
-import { authStore } from '../stores/authStore.js';
 import { eventBus } from '../stores/eventBus.js';
 import { jobTracker } from '../services/jobTracker.js';
 import { moduleIcon, svgIcon } from '../components/icons.js';
@@ -65,9 +64,9 @@ export function renderSidebar(containerEl) {
 
     // Section 3: SYSTEM
     const systemNav = [
-      { id: 'login', name: 'Tài khoản', route: '/login', icon: 'login' },
-      ...(authStore.isAdmin() ? [{ id: 'admin', name: 'Quản trị', route: '/admin', icon: 'admin' }] : []),
+      { id: 'ai_hub', name: 'AI & Bot (MCP/API)', route: '/ai-hub', icon: 'ai_hub' },
       { id: 'system', name: 'Tình trạng máy', route: '/system-status', icon: 'activity' },
+      { id: 'admin', name: 'Thống kê & Quản trị', route: '/admin', icon: 'admin' },
     ];
 
     const q = filterText.trim().toLowerCase();

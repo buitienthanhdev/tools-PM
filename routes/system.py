@@ -609,7 +609,7 @@ def _serve_index(allow_304=True):
 @bp.route("/", defaults={"path": ""})
 @bp.route("/<path:path>")
 def serve_spa(path):
-    if path == "api" or path.startswith("api/"):  # API không tồn tại: JSON 404, không trả trang SPA
+    if path in ("api", "v1") or path.startswith(("api/", "v1/")):  # API không tồn tại: JSON 404, không trả trang SPA
         return jsonify({"error": f"API route not found: /{path}"}), 404
     immutable = False
     m = re.match(r"v/([0-9a-f]{10})/(.+)", path)

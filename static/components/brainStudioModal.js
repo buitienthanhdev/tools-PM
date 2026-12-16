@@ -22,6 +22,9 @@ class BrainStudioModal {
     this._memories = [];
     this._skills = [];
     this._automations = [];
+    this._lessons = [];
+    this._exps = [];
+    this._stats = null;
     this._loading = false;
   }
 
@@ -53,6 +56,13 @@ class BrainStudioModal {
       if (this._tab === 'memory') {
         const d = await apiJson('/api/workspace/memory');
         this._memories = d.memories || [];
+      } else if (this._tab === 'brain') {
+        const [st, ls, ex] = await Promise.all([
+          apiJson('/api/brain/stats'), apiJson('/api/brain/lessons'), apiJson('/api/brain/experiences?limit=40'),
+        ]);
+        this._stats = st;
+        this._lessons = ls.lessons || [];
+        this._exps = ex.experiences || [];
       } else if (this._tab === 'skills') {
         const d = await apiJson('/api/workspace/skills');
         this._skills = d.skills || [];
@@ -91,6 +101,57 @@ class BrainStudioModal {
             <button type="button" class="mac-icon-btn" data-del-mem="${esc(m.id)}" title="Xóa ghi nhớ">${svgIcon('trash', 14, 1.8)}</button>
           </div>
         `).join('') : `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px;">Chưa có mục ghi nhớ nào.</div>`}
+      `;
+    }
+
+    if (this._tab === 'brain') {
+      const st = this._stats || {};
+      const pct = st.experiences ? Math.round((100 * st.success) / st.experiences) : 0;
+      const when = (t) => new Date(t * 1000).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+      return `
+        <div style="font-size:12.5px;color:var(--text-secondary);">
+          Mỗi lần ZEROXAI dùng công cụ đều được ghi lại. Khi công cụ lỗi hoặc bạn chấm 👎, AI tự rút <b>bài học</b>; trước mỗi việc mới, các bài học liên quan được nạp vào để làm tốt hơn. Bạn có thể tự dạy, sửa, tắt hoặc xóa bài học.
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <span class="mac-badge">Kinh nghiệm: <b>${st.experiences || 0}</b></span>
+          <span class="mac-badge mac-badge-green">Thành công: <b>${pct}%</b></span>
+          <span class="mac-badge">👍 ${st.thumbs_up || 0} · 👎 ${st.thumbs_down || 0}</span>
+          <span class="mac-badge mac-badge-blue">Bài học: <b>${st.lessons_active || 0}</b>/${st.lessons || 0} · đã dùng ${st.lesson_uses || 0} lần</span>
+        </div>
+        <form id="zsLessonForm" class="zs-form-row">
+          <input class="zs-input" id="zsLessonText" placeholder="Dạy AI một bài học, vd: Báo cáo gửi sếp luôn có bảng số liệu và tối đa 1 trang" required />
+          <input class="zs-input" id="zsLessonTool" placeholder="Công cụ (tùy chọn, vd: genreport.generate)" style="max-width:220px;" />
+          <button type="submit" class="mac-btn mac-btn-primary">Dạy AI</button>
+        </form>
+        <strong style="font-size:13px;">Bài học</strong>
+        ${this._lessons.length ? this._lessons.map((l) => `
+          <div class="zs-card" style="${l.active ? '' : 'opacity:.55;'}">
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:13.5px;color:var(--text-primary);line-height:1.45;" contenteditable="true" data-edit-lesson="${esc(l.id)}" title="Bấm để sửa, rời ô để lưu">${esc(l.text)}</div>
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">
+                ${l.tool ? `${esc(l.tool)} · ` : ''}${l.source === 'manual' ? 'Bạn dạy' : l.source === 'auto:feedback' ? 'Học từ 👎' : 'Tự học từ lỗi'} · điểm ${Number(l.score).toFixed(1)} · dùng ${l.uses} lần${l.has_vector ? '' : ' · chưa có vector'}
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button type="button" class="mac-btn mac-btn-ghost" data-toggle-lesson="${esc(l.id)}" data-next-en="${l.active ? '0' : '1'}" style="font-size:12px;padding:5px 9px;">${l.active ? 'Tắt' : 'Bật'}</button>
+              <button type="button" class="mac-icon-btn" data-del-lesson="${esc(l.id)}" title="Xóa bài học">${svgIcon('trash', 14, 1.8)}</button>
+            </div>
+          </div>
+        `).join('') : `<div style="padding:14px;text-align:center;color:var(--text-muted);font-size:13px;">Chưa có bài học nào — AI sẽ tự học khi có lỗi hoặc khi bạn chấm 👎.</div>`}
+        <strong style="font-size:13px;">Lần chạy gần đây</strong>
+        ${this._exps.map((x) => `
+          <div class="zs-card">
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:12.5px;"><span class="mac-badge ${x.ok ? 'mac-badge-green' : ''}" style="font-size:10.5px;">${x.ok ? 'OK' : 'Lỗi'}</span> <b>${esc(x.tool)}</b> · ${when(x.created_at)} · ${(x.duration_ms / 1000).toFixed(1)}s</div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(x.prompt || x.summary || '')}</div>
+              ${x.error ? `<div style="font-size:11.5px;color:var(--color-danger,#d33);margin-top:2px;">${esc(x.error.slice(0, 200))}</div>` : ''}
+            </div>
+            <div style="display:flex;gap:4px;flex-shrink:0;">
+              <button type="button" class="mac-btn mac-btn-ghost" data-rate-exp="${esc(x.id)}" data-rating="1" style="font-size:13px;padding:4px 8px;${x.rating > 0 ? 'background:var(--bg-surface-secondary);' : ''}">👍</button>
+              <button type="button" class="mac-btn mac-btn-ghost" data-rate-exp="${esc(x.id)}" data-rating="-1" style="font-size:13px;padding:4px 8px;${x.rating < 0 ? 'background:var(--bg-surface-secondary);' : ''}">👎</button>
+            </div>
+          </div>
+        `).join('')}
       `;
     }
 
@@ -184,6 +245,7 @@ class BrainStudioModal {
             <strong style="font-size:14.5px;">ZEROXAI Brain Studio</strong>
             <div class="zs-tabs">
               <button type="button" class="zs-tab ${this._tab === 'memory' ? 'active' : ''}" data-zs-tab="memory">Bộ nhớ (Memory)</button>
+              <button type="button" class="zs-tab ${this._tab === 'brain' ? 'active' : ''}" data-zs-tab="brain">Kinh nghiệm</button>
               <button type="button" class="zs-tab ${this._tab === 'skills' ? 'active' : ''}" data-zs-tab="skills">Skill Studio</button>
               <button type="button" class="zs-tab ${this._tab === 'automations' ? 'active' : ''}" data-zs-tab="automations">Lịch tự động</button>
             </div>
@@ -223,6 +285,59 @@ class BrainStudioModal {
       b.addEventListener('click', async () => {
         await apiJson(`/api/workspace/memory/${encodeURIComponent(b.dataset.delMem)}`, { method: 'DELETE' });
         await this._loadCurrent();
+      });
+    });
+
+    // Brain handlers
+    this._el.querySelector('#zsLessonForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = this._el.querySelector('#zsLessonText')?.value?.trim();
+      const tool = this._el.querySelector('#zsLessonTool')?.value?.trim() || '';
+      if (!text) return;
+      try {
+        await apiJson('/api/brain/lessons', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, tool }) });
+        eventBus.emit('toast:show', { message: 'Đã dạy AI bài học mới', type: 'success' });
+        await this._loadCurrent();
+      } catch (err) {
+        eventBus.emit('toast:show', { message: err.message, type: 'error' });
+      }
+    });
+    this._el.querySelectorAll('[data-edit-lesson]').forEach((el) => {
+      const orig = el.textContent.trim();
+      el.addEventListener('blur', async () => {
+        const text = el.textContent.trim();
+        if (!text || text === orig) return;
+        await apiJson(`/api/brain/lessons/${encodeURIComponent(el.dataset.editLesson)}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+        }).then(() => eventBus.emit('toast:show', { message: 'Đã sửa bài học', type: 'success' }))
+          .catch((err) => eventBus.emit('toast:show', { message: err.message, type: 'error' }));
+      });
+    });
+    this._el.querySelectorAll('[data-toggle-lesson]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await apiJson(`/api/brain/lessons/${encodeURIComponent(b.dataset.toggleLesson)}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active: b.dataset.nextEn === '1' }),
+        });
+        await this._loadCurrent();
+      });
+    });
+    this._el.querySelectorAll('[data-del-lesson]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await apiJson(`/api/brain/lessons/${encodeURIComponent(b.dataset.delLesson)}`, { method: 'DELETE' });
+        await this._loadCurrent();
+      });
+    });
+    this._el.querySelectorAll('[data-rate-exp]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const rating = Number(b.dataset.rating);
+        const note = rating < 0 ? (window.prompt('Chưa tốt ở đâu? (AI sẽ rút bài học từ góp ý này)') || '') : '';
+        try {
+          await apiJson('/api/brain/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ experience_id: b.dataset.rateExp, rating, note }) });
+          eventBus.emit('toast:show', { message: rating > 0 ? 'Cảm ơn! Đã ghi nhận 👍' : 'Đã ghi nhận — AI đang rút bài học', type: 'success' });
+          await this._loadCurrent();
+        } catch (err) {
+          eventBus.emit('toast:show', { message: err.message, type: 'error' });
+        }
       });
     });
 

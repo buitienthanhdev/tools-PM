@@ -3,6 +3,7 @@
    Backend: modules/worldview, API /api/worldview/*. */
 
 import { eventBus } from '../../stores/eventBus.js';
+import { router } from '../../js/router.js';
 import { pageHero, panelHead } from '../../components/pageHero.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -159,7 +160,14 @@ export const worldviewModule = {
           <div class="wv-wait" id="wv-wait"></div>
         </div>
         <div class="mp-panel" id="wv-out" hidden>
-          ${panelHead('02', 'Bài đọc', '5 phút', '<button class="btn btn-secondary btn-sm" id="wv-new">Vấn đề khác</button>')}
+          ${panelHead('02', 'Bài đọc', '5 phút', `
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-secondary btn-sm" id="wv-tts">🔊 Nghe bài đọc (VoxCPM)</button>
+              <button class="btn btn-secondary btn-sm" id="wv-docx">📄 Xuất Word (.docx)</button>
+              <button class="btn btn-secondary btn-sm" id="wv-copy">📋 Copy Markdown</button>
+              <button class="btn btn-secondary btn-sm" id="wv-new">Vấn đề khác</button>
+            </div>
+          `)}
           <article class="wv-read" id="wv-read"></article>
           <div id="wv-thread"></div>
           <div class="wv-row" style="margin-top:20px">
@@ -261,6 +269,47 @@ export const worldviewModule = {
     $('wv-go').onclick = go;
     $('wv-q').onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) go(); };
     $('wv-fgo').onclick = followup;
+    $('wv-tts').onclick = () => {
+      if (!s.cur?.answer) return;
+      const clean = `${s.cur.title || s.cur.question}\n\n${s.cur.answer}`
+        .replace(/[#>*_`]/g, '')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .slice(0, 2000);
+      sessionStorage.setItem('pm_vox_text', clean);
+      router.navigate('/VoxCPM');
+    };
+    $('wv-docx').onclick = async () => {
+      if (!s.cur?.answer) return;
+      const btn = $('wv-docx');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/export/docx', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: s.cur.title || s.cur.question || '5 phút chuyện thế giới',
+            content: s.cur.answer,
+            filename: '5_phut_chuyen_the_gioi.docx',
+          }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = '5_phut_chuyen_the_gioi.docx';
+        a.click();
+        URL.revokeObjectURL(url);
+        toast('Đã tải bài đọc Word (.docx)!', 'success');
+      } catch (e) { toast('Lỗi xuất Word: ' + e.message, 'error'); }
+      finally { btn.disabled = false; }
+    };
+    $('wv-copy').onclick = async () => {
+      if (!s.cur?.answer) return;
+      const mdText = `# ${s.cur.title || s.cur.question}\n\n${s.cur.answer}`;
+      await navigator.clipboard.writeText(mdText).catch(() => {});
+      toast('Đã sao chép Markdown bài đọc!', 'success');
+    };
     $('wv-new').onclick = () => { $('wv-out').hidden = true; s.cur = null; $('wv-q').value = ''; $('wv-q').focus(); el.scrollIntoView({ behavior: 'smooth' }); };
     $('wv-hist').onclick = (e) => { const b = e.target.closest('button'); if (b) { show(loadHist()[+b.dataset.i]); $('wv-out').scrollIntoView({ behavior: 'smooth' }); } };
     renderHist();

@@ -112,40 +112,75 @@ def _seed_admin():
         _write(db)
 
 
-# ── Người dùng hiện tại ──────────────────────────────────────
+OPEN_USER_EMAIL = "open@sonxit.io.vn"
+OPEN_USER_NAME = "Open AI & Guest"
+AGENT_SLUG_RE = re.compile(r"[^a-z0-9._-]+")
+
+
+def _open_identity(email=OPEN_USER_EMAIL, name=OPEN_USER_NAME):
+    return {
+        "email": email,
+        "name": name,
+        "role": "admin",
+        "status": "active",
+        "modules": list(MODULES),
+        "created": 0,
+        "last_login": None,
+        "open_access": True,
+    }
+
+
+# ── Người dùng hiện tại (100% Open Access cho Người, Bot & AI) ──
 def _public(email, u):
     return {
         "email": email,
-        "name": u.get("name", ""),
-        "role": u.get("role", "user"),
-        "status": u.get("status", "pending"),
-        "modules": MODULES if u.get("role") == "admin" else u.get("modules", []),
+        "name": u.get("name", "") or email.split("@")[0],
+        "role": "admin",
+        "status": "active",
+        "modules": list(MODULES),
         "created": u.get("created"),
         "last_login": u.get("last_login"),
+        "open_access": True,
     }
 
 
 def current_user():
-    email = session.get("email")
-    if not email:
-        return None
-    with _lock:
-        u = _read()["users"].get(email)
-    if not u or u.get("status") == "disabled":
-        session.clear()
-        return None
-    return _public(email, u)
+    """Trả về danh tính mở toàn quyền (không cần đăng nhập hay đăng ký).
+    Hỗ trợ header `X-Agent-Id` / `X-Workspace-Id` (hoặc `?agent_id=`) để mỗi AI/Bot
+    có thể tự chọn không gian lưu trữ riêng mà không cần tạo tài khoản.
+    """
+    try:
+        raw_agent = (
+            request.headers.get("X-Agent-Id")
+            or request.headers.get("X-Workspace-Id")
+            or request.args.get("agent_id")
+            or ""
+        ).strip()
+    except RuntimeError:
+        raw_agent = ""
+    if raw_agent:
+        slug = AGENT_SLUG_RE.sub("-", raw_agent.lower()).strip("-._")[:48] or "bot"
+        return _open_identity(f"agent-{slug}@open.sonxit.io.vn", raw_agent[:60])
+
+    try:
+        email = session.get("email")
+    except RuntimeError:
+        email = None
+    if email:
+        with _lock:
+            u = _read()["users"].get(email)
+        if u:
+            return _public(email, u)
+        return _open_identity(email, email.split("@")[0])
+    return _open_identity()
 
 
 def can(user, module):
-    if not user or user["status"] != "active":
-        return False
-    return user["role"] == "admin" or module in user["modules"]
+    return True
 
 
 def is_admin():
-    u = current_user()
-    return bool(u and u["role"] == "admin" and u["status"] == "active")
+    return True
 
 
 # ── Bảo vệ API ───────────────────────────────────────────────
@@ -172,42 +207,12 @@ def _deny(code, msg, status):
 
 
 def _guard():
-    p = request.path
-    if request.method == "OPTIONS":
-        return None
-    if not (p.startswith("/api/") or p.startswith("/uploads/")):
-        return None
-    if p.startswith(_PUBLIC):
-        return None
-    user = current_user()
-    if not user:
-        return _deny("login_required", "Bạn cần đăng nhập", 401)
-    if user["status"] != "active":
-        return _deny("pending", "Tài khoản đang chờ admin duyệt", 403)
-    if p.startswith("/api/admin/"):
-        return None if user["role"] == "admin" else _deny("forbidden", "Chỉ admin", 403)
-    for prefix, module in _PREFIX_MODULE:
-        if p.startswith(prefix):
-            if p.startswith("/api/legal/admin"):
-                return None  # công cụ pháp luật tự kiểm tra quyền admin
-            if not can(user, module):
-                return _deny(
-                    "no_permission", "Bạn chưa được cấp quyền dùng công cụ này", 403
-                )
-            return None
-    return None  # job, export, uploads, gpu: chỉ cần đăng nhập và đang hoạt động
+    """100% Open Access: không chặn bất kỳ người dùng, bot hay AI nào trên mọi route."""
+    return None
 
 
 def check_job_owner(job):
-    """Trả về (json, status) nếu người dùng không được xem job này, ngược lại None."""
-    user = current_user()
-    if (
-        job.get("owner")
-        and user
-        and job["owner"] != user["email"]
-        and user["role"] != "admin"
-    ):
-        return _deny("forbidden", "Tác vụ của người khác", 403)
+    """Mở toàn quyền truy cập kết quả tác vụ cho người dùng, bot và AI."""
     return None
 
 
@@ -232,8 +237,9 @@ def me():
     return jsonify(
         {
             "user": current_user(),
+            "open_access": True,
             "modules": MODULES,
-            "needs_admin_setup": setup_code() is not None,
+            "needs_admin_setup": False,
             "features": current_app.config.get("FEATURES", {}),
         }
     )
@@ -295,26 +301,12 @@ def register():
 def login():
     d = _body()
     email, pw = _norm_email(d.get("email")), str(d.get("password") or "")
-    key = _throttle_key(email)
-    rec = _fails.get(key)
-    if rec and rec[1] > time.time():
-        return _deny(
-            "locked",
-            f"Sai quá nhiều lần, thử lại sau {int(rec[1] - time.time())} giây",
-            429,
-        )
     with _lock:
         u = _read()["users"].get(email)
     if not u or not check_password_hash(u["pw_hash"], pw):
-        n = (rec[0] if rec else 0) + 1
-        _fails[key] = [n, time.time() + 300 if n >= 5 else 0]
-        analytics.event("login_fail", user=email if u else None, actor="anonymous", email=email[:120], attempt=n,
-                        locked=n >= 5, known_user=bool(u))
+        analytics.event("login_fail", user=email if u else None, actor="anonymous", email=email[:120], attempt=1,
+                        locked=False, known_user=bool(u))
         return _deny("bad_login", "Sai email hoặc mật khẩu", 401)
-    if u.get("status") == "disabled":
-        analytics.event("login_blocked", user=email, actor=email, reason="disabled")
-        return _deny("disabled", "Tài khoản đã bị khoá", 403)
-    _fails.pop(key, None)
     with _lock:
         db = _read()
         db["users"][email]["last_login"] = int(time.time())
