@@ -117,12 +117,19 @@ def parse_raw_notes(raw_text):
             remainder = line_s[day_match.end() :].strip()
             if remainder:
                 _add_subtask_from_text(current_day, remainder)
-        elif line_s.startswith("-") and current_day:
-            # Subtask format: "- Task content (%): 40%"
-            sub_text = line_s[1:].strip()
-            _add_subtask_from_text(current_day, sub_text)
-        elif current_day and line_s and not line_s.startswith("#"):
-            # Continuation text
+        elif line_s.startswith("#"):
+            continue
+        else:
+            if current_day is None:
+                # Ghi chú tự do không có tiêu đề "Thứ X" (vd. gọi từ API cho AI): gán vào hôm nay thay vì bỏ qua
+                import datetime as _dt
+                wd = _dt.date.today().weekday()
+                current_day = {"day_idx": 1, "day": "Chủ Nhật" if wd == 6 else f"Thứ {wd + 2}",
+                               "date_str": _dt.date.today().strftime("%d/%m/%Y"), "raw_notes": [], "subtasks": []}
+                days_data.append(current_day)
+            if line_s.startswith("-"):
+                # Subtask format: "- Task content (%): 40%"
+                line_s = line_s[1:].strip()
             _add_subtask_from_text(current_day, line_s)
 
     # Fill up to 6 days if fewer

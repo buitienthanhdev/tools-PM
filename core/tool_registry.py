@@ -170,7 +170,7 @@ def _tool_whisper_transcribe(args: dict, ctx: dict):
     lang = args.get("language") or "vi"
     fid = uuid.uuid4().hex[:10]
     with gpu.task(f"whisper:zeroxai:{fid}", "whisper"):
-        model = speech_route._get_whisper("turbo")
+        model = speech_route.get_whisper("turbo")
         res = model.transcribe(str(src_path), language=None if lang == "auto" else lang, task="transcribe")
     text = (res.get("text") or "").strip()
     out_stored = f"ws_out_{fid}.txt"
