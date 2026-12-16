@@ -735,7 +735,7 @@ def _tool_cv_review(args: dict, ctx: dict):
         "4. **3 câu hỏi phỏng vấn gợi ý**\n\n"
         f"=== NỘI DUNG CV ({cv_file['name']}) ===\n{cv_text[:8000]}"
     )
-    ans = llm.chat(model, [{"role": "user", "content": prompt_eval}], temperature=0.2, timeout=180, name="zeroxai-cv")
+    ans = llm.chat(model, [{"role": "user", "content": prompt_eval}], temperature=0.2, timeout=600, name="zeroxai-cv")
     return {
         "ok": True,
         "summary": f"Reviewing CV đã chấm điểm `{cv_file['name']}`",
@@ -991,4 +991,14 @@ def execute_tool(name: str, args: dict, ctx: dict) -> dict:
     perm = spec.get("permission")
     if perm and not auth.can(ctx.get("user"), perm):
         return {"ok": False, "error": f"Tài khoản của bạn chưa được cấp quyền dùng module `{perm}`."}
-    return spec["handler"](args or {}, ctx)
+    try:
+        return spec["handler"](args or {}, ctx)
+    except Exception as exc:  # lỗi bên trong công cụ: trả {ok:false} có lý do, không văng ra thành 500 "Lỗi máy chủ"
+        import traceback
+
+        traceback.print_exc()
+        from core import llm as _llm
+
+        if isinstance(exc, _llm.LLMError):
+            return {"ok": False, "error": f"AI cục bộ chưa trả lời được: {exc}. GPU có thể đang bận (video/ảnh), thử lại sau ít phút."}
+        return {"ok": False, "error": f"Công cụ `{name}` gặp lỗi: {type(exc).__name__}: {exc}"}
