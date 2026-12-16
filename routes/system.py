@@ -9,6 +9,7 @@ import time
 import traceback
 from pathlib import Path
 
+from werkzeug.exceptions import HTTPException
 from flask import Blueprint, Response, current_app, jsonify, request, send_from_directory
 
 from core import analytics, assets, gpu
@@ -491,7 +492,11 @@ def serve_uploads(filename):
     if image_access is not None:
         return image_access
     as_attachment = request.args.get("download", "0") == "1"
-    return send_from_directory(UPLOAD_DIR, filename, as_attachment=as_attachment)
+    resp = send_from_directory(UPLOAD_DIR, filename, as_attachment=as_attachment)
+    # Tệp người dùng tải lên: không cho máy tìm kiếm lập chỉ mục, không cho proxy/CDN dùng chung bản cache
+    resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+    resp.headers["Cache-Control"] = "private, max-age=3600"
+    return resp
 
 
 # ── Static files: gzip + revalidation cache ──────────────────
@@ -660,11 +665,17 @@ def _is_known_route(path):
 def handle_404(e):
     if request.path.startswith("/api/"):
         return jsonify({"error": f"API route not found: {request.path}"}), 404
+    if request.path.startswith("/uploads/"):  # tệp đã xoá/không có: 404 thật, không trả trang chủ
+        return jsonify({"error": "Không tìm thấy tệp"}), 404
     return _serve_index()
 
 
 @bp.app_errorhandler(Exception)
 def handle_500(e):
+    if isinstance(e, HTTPException):  # 400/401/403/405/413/429…: giữ đúng mã lỗi, không đổi thành 500
+        if request.path.startswith("/api/"):
+            return jsonify({"error": e.description or e.name}), e.code
+        return e
     traceback.print_exc()
     analytics.server_error(e)
     if request.path.startswith("/api/"):

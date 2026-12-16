@@ -191,6 +191,10 @@ def _tool_video_enhance(args: dict, ctx: dict):
     import shutil
     from modules.video_workspace import db as vdb, models as vmodels, pipeline as vpipe, probe as vprobe, settings as vsettings, worker as vworker
 
+    fid_arg = str(args.get("file_id") or "").strip()
+    if fid_arg and not fid_arg.startswith("$") and fid_arg not in {f.get("id") for f in (ctx.get("all_files") or [])}:
+        # file_id sai: báo rõ, không lấy nhầm tệp khác và không lẫn với "chưa đính kèm"
+        return {"ok": False, "error": f"Không tìm thấy tệp có file_id `{fid_arg}` (tệp đã bị xoá hoặc id sai)."}
     vid_file = _resolve_file_from_ctx(ctx, args.get("file_id"), kind="video")
     if not vid_file:
         att_names = [a.get("name", "") for a in (ctx.get("attachments") or [])]
