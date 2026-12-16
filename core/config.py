@@ -16,7 +16,7 @@ DEFAULTS = {
     "auto_approve": True,  # True: đăng ký xong dùng ngay mọi công cụ; False: chờ admin duyệt + cấp quyền
     "ollama_url": "http://127.0.0.1:11434",
     "models": {
-        "genreport": "qwen3.8:27b",
+        "genreport": "gemma4:31b",  # qwen3.8:27b không còn trong Ollama
         "legal": "gemma4:31b",
         "cv": "gemma4:31b",
         "embed": "qwen3-embedding:0.6b",
