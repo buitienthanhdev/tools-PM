@@ -155,6 +155,17 @@ TOOL_JSON_SCHEMAS = {
             **_FILE_INPUT_PROPS,
         },
     },
+    "doc.ask": {
+        "type": "object",
+        "required": ["question"],
+        "properties": {
+            "question": {"type": "string", "description": "Câu hỏi về nội dung tài liệu."},
+            "file_ids": {"type": "array", "items": {"type": "string"}, "description": "Nhiều tài liệu (tối đa 10)."},
+            "top_k": {"type": "integer", "description": "Số đoạn truy xuất, mặc định 5."},
+            "retrieve_only": {"type": "boolean", "description": "Chỉ trả các đoạn tìm được, không gọi LLM."},
+            **_FILE_INPUT_PROPS,
+        },
+    },
     "pdf.toolkit": {
         "type": "object",
         "required": ["operation"],
@@ -313,6 +324,7 @@ FILE_ACCEPTING_TOOLS = {
     "python.run_analysis",
     "pdf.toolkit",
     "subtitle.convert",
+    "doc.ask",
 }
 
 

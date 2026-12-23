@@ -102,7 +102,57 @@ def _tool_subtitle(args: dict, ctx: dict):
             "artifacts": [ctx["register_artifact"](oname, stored, source="Subtitle (ZEROXAI)")]}
 
 
+_RAG_DIR = Path(__file__).resolve().parent.parent / "data" / "doc_rag"
+
+
+def _tool_doc_ask(args: dict, ctx: dict):
+    """Hỏi đáp theo tài liệu: truy xuất đoạn liên quan (RAG) rồi nhờ LLM trả lời có trích dẫn; LLM lỗi thì trả các đoạn tìm được."""
+    import hashlib
+
+    from core import project_rag
+
+    q = str(args.get("question") or ctx.get("prompt") or "").strip()
+    if not q:
+        return {"ok": False, "error": "Thiếu `question`."}
+    ids = args.get("file_ids")
+    ids = [str(i) for i in ids] if isinstance(ids, list) and ids else [args.get("file_id")]
+    files = []
+    for fid in ids[:10]:
+        f, p = _file(ctx, fid)
+        if not f or not p:
+            return {"ok": False, "error": "Không tìm thấy tệp tài liệu. Tải lên qua /api/ai/upload rồi truyền file_id (nhiều tệp: file_ids)."}
+        files.append({"id": f["id"], "name": f["name"], "stored_name": str(p)})  # đường dẫn tuyệt đối: os.path.join bỏ qua UPLOAD_DIR của project_rag
+    pid = "d" + hashlib.sha1("|".join(sorted(f["id"] for f in files)).encode()).hexdigest()[:16]
+    _RAG_DIR.mkdir(parents=True, exist_ok=True)
+    hits = project_rag.search_project(str(_RAG_DIR), pid, files, q, top_k=int(args.get("top_k") or 5))
+    if not hits or not any(h["text"].strip() for h in hits):
+        return {"ok": False, "error": "Không trích được chữ từ tài liệu (tệp ảnh scan? hãy OCR trước)."}
+    cites = [{"file": h["file_name"], "chunk": h["chunk_idx"] + 1, "score": h["score"]} for h in hits]
+    ctx_txt = "\n\n".join(f"[{i + 1}] ({h['file_name']} · đoạn {h['chunk_idx'] + 1})\n{h['text']}" for i, h in enumerate(hits))
+    if not args.get("retrieve_only"):
+        try:
+            from core import llm
+
+            from core import config
+
+            model = ctx.get("model") or config.get().get("models", {}).get("genreport")
+            if model:
+                ans = llm.chat(model, [
+                    {"role": "system", "content": "Trả lời CHỈ dựa trên các đoạn tài liệu. Trích dẫn bằng [số]. Không có thông tin thì nói không tìm thấy trong tài liệu."},
+                    {"role": "user", "content": f"Tài liệu:\n{ctx_txt}\n\nCâu hỏi: {q}"}], temperature=0.1, timeout=300, name="doc-ask")
+                return {"ok": True, "summary": f"Trả lời từ {len(files)} tài liệu", "output_text": ans, "citations": cites}
+        except Exception:
+            pass
+    return {"ok": True, "summary": f"Tìm thấy {len(hits)} đoạn liên quan (chưa có LLM trả lời)", "output_text": ctx_txt, "citations": cites}
+
+
 TOOLS = {
+    "doc.ask": {
+        "module_id": "chat", "permission": None,
+        "description": "Hỏi đáp theo tài liệu (PDF/DOCX/XLSX/TXT...): truy xuất đoạn liên quan và trả lời có trích dẫn.",
+        "params": {"question": "câu hỏi", "file_id": "tệp", "file_ids": ["id1"], "top_k": "số đoạn (mặc định 5)", "retrieve_only": "true để chỉ lấy đoạn"},
+        "handler": _tool_doc_ask,
+    },
     "pdf.toolkit": {
         "module_id": "chat", "permission": None,
         "description": "Công cụ PDF: info, text, merge (ghép), extract/split (tách trang), rotate, compress (nén), to_images (xuất PNG).",

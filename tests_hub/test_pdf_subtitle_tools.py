@@ -103,3 +103,14 @@ def test_subtitle_tool_inline_and_schema(client):
     tools = client.get("/api/ai/tools").get_json()
     names = {t.get("name") for t in (tools.get("tools") if isinstance(tools, dict) else tools)}
     assert {"pdf.toolkit", "subtitle.convert"} <= names or {"pdf_toolkit", "subtitle_convert"} <= names
+
+
+def test_doc_ask_retrieval(client, tmp_path):
+    p = str(tmp_path / "bao_cao.txt")
+    open(p, "w", encoding="utf-8").write("Chính sách bảo hành sơn epoxy là 24 tháng.\n\n" + "Giao hàng trong 3 ngày làm việc. " * 40)
+    fid = _id(_upload(client, p, "bao_cao.txt"))
+    r = client.post("/api/ai/invoke", json={"tool": "doc.ask", "arguments": {"file_id": fid, "question": "bảo hành epoxy bao lâu", "retrieve_only": True}}).get_json()
+    assert r["ok"], r
+    assert "24 tháng" in r["output_text"] and r["citations"][0]["file"] == "bao_cao.txt"
+    r = client.post("/api/ai/invoke", json={"tool": "doc.ask", "arguments": {"file_id": fid}})
+    assert r.status_code >= 400
