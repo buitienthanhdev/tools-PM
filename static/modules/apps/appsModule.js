@@ -35,7 +35,11 @@ export const appsModule = {
     const allTools = moduleRegistry.getAllModules().filter(
       (m) => !['catalog', 'chat', 'projects', 'files', 'apps', 'login', 'admin'].includes(m.id) && !m.hidden
     );
-    const categories = ['All', 'Favorites', ...Array.from(new Set(allTools.map((m) => m.category || 'AI')))];
+    // Thứ tự hạng mục theo modules/categories.json; hạng mục trống không hiện
+    const order = (moduleRegistry.categories || []).map((c) => c.name);
+    const used = Array.from(new Set(allTools.map((m) => m.category || 'AI')));
+    used.sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+    const categories = ['All', 'Favorites', ...used];
     const q = this._query.trim().toLowerCase();
 
     const filtered = allTools.filter((m) => {

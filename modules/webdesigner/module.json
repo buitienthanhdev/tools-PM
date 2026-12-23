@@ -1,0 +1,8 @@
+{
+ "id": "webdesigner",
+ "name": "Web Designer",
+ "category": "design",
+ "route": "/web-designer",
+ "description": "Dựng lại trang web",
+ "builtin": true
+}

@@ -1,0 +1,8 @@
+{
+ "id": "reviewingcv",
+ "name": "Review CV",
+ "category": "hr",
+ "route": "/reviewingcv",
+ "description": "Rà soát hồ sơ CV",
+ "builtin": true
+}

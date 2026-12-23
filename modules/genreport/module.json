@@ -1,0 +1,8 @@
+{
+ "id": "genreport",
+ "name": "GenReport",
+ "category": "office",
+ "route": "/genreport",
+ "description": "Tạo báo cáo .docx",
+ "builtin": true
+}

@@ -481,6 +481,15 @@ def api_health():
         return jsonify({"status": "error", "message": str(e)}), 500
 
 
+# ── Công cụ theo hạng mục (modules/categories.json + modules/*/module.json) ──
+@bp.route("/api/modules")
+def list_modules():
+    from core import module_manifest
+
+    ms = [{k: v for k, v in m.items() if k != "dir"} for m in module_manifest.manifests()]
+    return jsonify({"categories": module_manifest.categories(), "modules": ms})
+
+
 # ── Serve Uploads ─────────────────────────────────────────────
 @bp.route("/uploads/<path:filename>")
 def serve_uploads(filename):

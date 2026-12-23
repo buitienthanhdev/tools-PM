@@ -186,6 +186,31 @@ function bindGlobalKeyboardShortcuts() {
   });
 }
 
+// Hạng mục công cụ: lấy từ modules/categories.json + modules/*/module.json (qua /api/modules).
+// Ghi đè nhãn category của công cụ có sẵn và tự gắn công cụ mới (manifest "autoload": true + "frontend").
+async function applyManifest() {
+  try {
+    const r = await fetch('/api/modules');
+    if (!r.ok) return;
+    const { categories = [], modules = [] } = await r.json();
+    const catName = new Map(categories.map((c) => [c.id, c.name]));
+    moduleRegistry.categories = categories;
+    for (const m of modules) {
+      const label = catName.get(m.category) || 'Khác';
+      const existing = moduleRegistry.getModuleById(m.id);
+      if (existing) { existing.category = label; existing.categoryId = m.category; continue; }
+      if (!m.autoload || !m.frontend?.path) continue;
+      const mod = lazyModule(
+        { id: m.id, name: m.name, route: m.route, icon: m.icon || '🧩', category: label, categoryId: m.category,
+          status: 'active', description: m.description || '' },
+        () => import(/* @vite-ignore */ m.frontend.path).then((x) => x[m.frontend.export]));
+      moduleRegistry.register(mod);
+    }
+  } catch (e) {
+    console.warn('[modules] không đọc được manifest:', e);
+  }
+}
+
 async function boot() {
   console.log('[SONXIT] Booting macOS-inspired AI Workspace...');
 
@@ -219,6 +244,8 @@ async function boot() {
   if (authStore.features.trading) moduleRegistry.register(tradingModule);
   if (authStore.features.worldview) moduleRegistry.register(worldviewModule);
   if (authStore.features.webdesigner) moduleRegistry.register(webdesignerModule);
+
+  await applyManifest();
 
   // Non-blocking background workspace load so shell + Home paint immediately (0 delay)
   workspaceStore.loadAll().catch(() => {});

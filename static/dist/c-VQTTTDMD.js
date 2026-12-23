@@ -1,4 +1,4 @@
-import{a as n,b as v}from"./c-IJWARXYM.js";import{a as u}from"./c-2WLMTMHD.js";import{a as p}from"./c-UYIBINFJ.js";import{a as r,b as l}from"./c-7YCKE3SP.js";var s=e=>String(e!=null?e:"").replace(/[&<>"']/g,i=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[i]),m={id:"apps",name:"Applications",route:"/apps",icon:"\u229E",category:"Workspace",description:"Kh\xE1m ph\xE1 v\xE0 m\u1EDF nhanh to\xE0n b\u1ED9 \u1EE9ng d\u1EE5ng AI trong h\u1EC7 sinh th\xE1i SONXIT",status:"active",_category:"All",_query:"",_view:"grid",_unsub:null,render(e){this.unmount(e),this._unsub=u.on("favorites:changed",()=>this._draw(e)),this._draw(e)},_draw(e){let i=p.getAllModules().filter(t=>!["catalog","chat","projects","files","apps","login","admin"].includes(t.id)&&!t.hidden),g=["All","Favorites",...Array.from(new Set(i.map(t=>t.category||"AI")))],d=this._query.trim().toLowerCase(),c=i.filter(t=>this._category==="Favorites"&&!n.isFavorite(t.id)?!1:!(this._category!=="All"&&this._category!=="Favorites"&&t.category!==this._category||d&&!`${t.name} ${t.category} ${t.description}`.toLowerCase().includes(d)));e.innerHTML=`
+import{a as n,b as h}from"./c-IJWARXYM.js";import{a as g}from"./c-2WLMTMHD.js";import{a as l}from"./c-UYIBINFJ.js";import{a as r,b as d}from"./c-7YCKE3SP.js";var s=e=>String(e!=null?e:"").replace(/[&<>"']/g,i=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[i]),$={id:"apps",name:"Applications",route:"/apps",icon:"\u229E",category:"Workspace",description:"Kh\xE1m ph\xE1 v\xE0 m\u1EDF nhanh to\xE0n b\u1ED9 \u1EE9ng d\u1EE5ng AI trong h\u1EC7 sinh th\xE1i SONXIT",status:"active",_category:"All",_query:"",_view:"grid",_unsub:null,render(e){this.unmount(e),this._unsub=g.on("favorites:changed",()=>this._draw(e)),this._draw(e)},_draw(e){let i=l.getAllModules().filter(t=>!["catalog","chat","projects","files","apps","login","admin"].includes(t.id)&&!t.hidden),c=(l.categories||[]).map(t=>t.name),p=Array.from(new Set(i.map(t=>t.category||"AI")));p.sort((t,a)=>(c.indexOf(t)+1||99)-(c.indexOf(a)+1||99));let y=["All","Favorites",...p],u=this._query.trim().toLowerCase(),v=i.filter(t=>this._category==="Favorites"&&!n.isFavorite(t.id)?!1:!(this._category!=="All"&&this._category!=="Favorites"&&t.category!==this._category||u&&!`${t.name} ${t.category} ${t.description}`.toLowerCase().includes(u)));e.innerHTML=`
       <div class="sx-page-header">
         <div>
           <h1>Applications</h1>
@@ -9,7 +9,7 @@ import{a as n,b as v}from"./c-IJWARXYM.js";import{a as u}from"./c-2WLMTMHD.js";i
       <div class="sx-toolbar">
         <div class="sx-toolbar-group">
           <div class="sx-seg" style="flex-wrap:wrap;">
-            ${g.map(t=>`<button type="button" data-cat="${s(t)}" class="${this._category===t?"active":""}">${s(t)}</button>`).join("")}
+            ${y.map(t=>`<button type="button" data-cat="${s(t)}" class="${this._category===t?"active":""}">${s(t)}</button>`).join("")}
           </div>
         </div>
         <div class="sx-toolbar-group">
@@ -23,10 +23,10 @@ import{a as n,b as v}from"./c-IJWARXYM.js";import{a as u}from"./c-2WLMTMHD.js";i
 
       ${this._view==="grid"?`
         <div class="sx-apps-grid">
-          ${c.map(t=>{let a=n.isFavorite(t.id);return`
+          ${v.map(t=>{let a=n.isFavorite(t.id);return`
               <article class="sx-app-card">
                 <div class="sx-app-card-top">
-                  <span class="sx-app-icon">${l(t,20,1.85)}</span>
+                  <span class="sx-app-icon">${d(t,20,1.85)}</span>
                   <div style="display:flex;align-items:center;gap:6px;">
                     <span class="mac-nav-badge">${s(t.category)}</span>
                     <button type="button" class="mac-icon-btn" data-fav="${s(t.id)}" title="${a?"B\u1ECF y\xEAu th\xEDch":"Th\xEAm y\xEAu th\xEDch"}" style="color:${a?"var(--status-warning)":"var(--text-muted)"};">
@@ -45,10 +45,10 @@ import{a as n,b as v}from"./c-IJWARXYM.js";import{a as u}from"./c-2WLMTMHD.js";i
               </article>`}).join("")}
         </div>`:`
         <div class="sx-card" style="padding:8px;">
-          ${c.map(t=>{let a=n.isFavorite(t.id);return`
+          ${v.map(t=>{let a=n.isFavorite(t.id);return`
               <div class="sx-list-row" style="cursor:default;">
                 <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
-                  <span class="sx-app-icon" style="width:34px;height:34px;flex-shrink:0;">${l(t,17,1.85)}</span>
+                  <span class="sx-app-icon" style="width:34px;height:34px;flex-shrink:0;">${d(t,17,1.85)}</span>
                   <div style="min-width:0;">
                     <div style="font-weight:600;font-size:14px;">${s(t.name)} <span class="mac-nav-badge" style="margin-left:6px;">${s(t.category)}</span></div>
                     <div style="font-size:12.5px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${s(t.description||"")}</div>
@@ -60,4 +60,4 @@ import{a as n,b as v}from"./c-IJWARXYM.js";import{a as u}from"./c-2WLMTMHD.js";i
                 </div>
               </div>`}).join("")}
         </div>`}
-    `,e.querySelectorAll("[data-cat]").forEach(t=>{t.onclick=()=>{this._category=t.dataset.cat,this._draw(e)}}),e.querySelectorAll("[data-view]").forEach(t=>{t.onclick=()=>{this._view=t.dataset.view,this._draw(e)}});let o=e.querySelector("#appsSearch");o==null||o.addEventListener("input",()=>{this._query=o.value;let t=o.selectionStart;this._draw(e);let a=e.querySelector("#appsSearch");a&&(a.focus(),a.setSelectionRange(t,t))}),e.querySelectorAll("[data-fav]").forEach(t=>{t.onclick=()=>n.toggleFavorite(t.dataset.fav)}),e.querySelectorAll("[data-open]").forEach(t=>{t.onclick=()=>v.navigate(t.dataset.open)})},unmount(e){this._unsub&&this._unsub(),this._unsub=null,e&&(e.innerHTML="")}};export{m as appsModule};
+    `,e.querySelectorAll("[data-cat]").forEach(t=>{t.onclick=()=>{this._category=t.dataset.cat,this._draw(e)}}),e.querySelectorAll("[data-view]").forEach(t=>{t.onclick=()=>{this._view=t.dataset.view,this._draw(e)}});let o=e.querySelector("#appsSearch");o==null||o.addEventListener("input",()=>{this._query=o.value;let t=o.selectionStart;this._draw(e);let a=e.querySelector("#appsSearch");a&&(a.focus(),a.setSelectionRange(t,t))}),e.querySelectorAll("[data-fav]").forEach(t=>{t.onclick=()=>n.toggleFavorite(t.dataset.fav)}),e.querySelectorAll("[data-open]").forEach(t=>{t.onclick=()=>h.navigate(t.dataset.open)})},unmount(e){this._unsub&&this._unsub(),this._unsub=null,e&&(e.innerHTML="")}};export{$ as appsModule};

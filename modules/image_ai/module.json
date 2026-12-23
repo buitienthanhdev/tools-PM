@@ -1,0 +1,8 @@
+{
+ "id": "image",
+ "name": "Image Workspace",
+ "category": "image",
+ "route": "/Image",
+ "description": "Chỉnh sửa & nâng cấp ảnh",
+ "builtin": true
+}

@@ -175,6 +175,11 @@ if app.config["FEATURES"]["webdesigner"]:
 
     webdesigner_init(app)
 
+# Công cụ thả vào modules/<tên>/ kèm module.json có "autoload": true (xem modules/README.md)
+from core import module_manifest  # noqa: E402
+
+module_manifest.load_backends(app)
+
 start_cleanup()
 
 if __name__ == "__main__":

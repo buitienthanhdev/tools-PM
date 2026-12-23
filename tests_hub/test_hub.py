@@ -104,13 +104,12 @@ def test_user_flow_open_permissions(app):
     assert user.get("/api/legal/status").status_code == 200
 
 
-def test_login_no_rate_limit_lockout_on_wrong_password(app):
+def test_login_locks_ip_email_after_repeated_failures(app):
     c = client(app)
-    for _ in range(6):
-        assert (
-            post(c, "/api/auth/login", email="nobody@x.com", password="sai").status_code
-            == 401
-        )
+    codes = [post(c, "/api/auth/login", email="nobody@x.com", password="sai").status_code for _ in range(6)]
+    assert codes == [401] * 5 + [429]
+    # khoá theo (IP, email): email khác từ cùng IP không bị ảnh hưởng
+    assert post(c, "/api/auth/login", email="other@x.com", password="sai").status_code == 401
 
 
 def test_cannot_modify_admin(app):

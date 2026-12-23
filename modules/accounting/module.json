@@ -1,0 +1,8 @@
+{
+ "id": "accounting",
+ "name": "Kế toán AI",
+ "category": "finance",
+ "route": "/accounting",
+ "description": "Kế toán, hóa đơn, đối chiếu",
+ "builtin": true
+}

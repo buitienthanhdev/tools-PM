@@ -1,0 +1,62 @@
+[
+ {
+  "id": "office",
+  "name": "Văn phòng",
+  "description": "Word, Excel, PDF, báo cáo, biên bản"
+ },
+ {
+  "id": "image",
+  "name": "Ảnh",
+  "description": "Chỉnh sửa, nâng cấp, tách nền, ảnh 3D"
+ },
+ {
+  "id": "video",
+  "name": "Video",
+  "description": "Nâng cấp, dựng, phụ đề video"
+ },
+ {
+  "id": "audio",
+  "name": "Âm thanh",
+  "description": "Nhận dạng giọng nói, tổng hợp giọng"
+ },
+ {
+  "id": "finance",
+  "name": "Tài chính",
+  "description": "Kế toán, thuế, đầu tư, giao dịch"
+ },
+ {
+  "id": "legal",
+  "name": "Pháp luật",
+  "description": "Tra cứu luật, rà soát hợp đồng"
+ },
+ {
+  "id": "design",
+  "name": "Thiết kế & Web",
+  "description": "Dựng lại trang web, thiết kế giao diện"
+ },
+ {
+  "id": "research",
+  "name": "Nghiên cứu",
+  "description": "Tổng hợp thông tin, phân tích"
+ },
+ {
+  "id": "hr",
+  "name": "Nhân sự",
+  "description": "Tuyển dụng, hồ sơ, CV"
+ },
+ {
+  "id": "geo",
+  "name": "Bản đồ",
+  "description": "Dữ liệu không gian địa lý"
+ },
+ {
+  "id": "platform",
+  "name": "AI & Hệ thống",
+  "description": "Cổng AI/Bot, MCP, tự động hóa"
+ },
+ {
+  "id": "other",
+  "name": "Khác",
+  "description": "Công cụ chưa phân loại"
+ }
+]

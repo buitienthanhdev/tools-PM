@@ -1,0 +1,8 @@
+{
+ "id": "whisper",
+ "name": "Whisper",
+ "category": "audio",
+ "route": "/Whisper",
+ "description": "Bóc băng âm thanh thành văn bản",
+ "builtin": true
+}

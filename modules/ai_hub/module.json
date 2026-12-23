@@ -1,0 +1,8 @@
+{
+ "id": "ai_hub",
+ "name": "AI & Bot Access",
+ "category": "platform",
+ "route": "/ai-hub",
+ "description": "Cổng MCP/API cho AI Agent",
+ "builtin": true
+}
