@@ -73,6 +73,12 @@ def _all(sql, params=()):
         return [dict(r) for r in _db().execute(sql, params).fetchall()]
 
 
+def is_admin(user):
+    """Admin thật hoặc danh tính mở (khách/bot): hệ thống mở cho bot nên không giới hạn quyền xem/sửa bộ nhớ."""
+    u = user or {}
+    return u.get("role") == "admin" or bool(u.get("open_access"))
+
+
 def _owner(user):
     return str((user or {}).get("email") or "guest").strip().lower()
 
@@ -118,7 +124,7 @@ def feedback(exp_id, rating, note="", user=None):
     if not rows:
         return None
     exp = rows[0]
-    if exp["owner"] != _owner(user) and (user or {}).get("role") != "admin":
+    if exp["owner"] != _owner(user) and not is_admin(user):
         return None
     rating = 1 if int(rating) > 0 else -1
     _run("UPDATE experiences SET rating=?, feedback=? WHERE id=?", (rating, str(note or "")[:1000], exp_id))
@@ -195,7 +201,7 @@ def add_lesson(owner, text, tool="", source="manual", signature=None):
 
 def update_lesson(lid, user, **fields):
     rows = _all("SELECT * FROM lessons WHERE id=?", (lid,))
-    if not rows or (rows[0]["owner"] != _owner(user) and (user or {}).get("role") != "admin"):
+    if not rows or (rows[0]["owner"] != _owner(user) and not is_admin(user)):
         return None
     sets, params = [], []
     if "text" in fields and str(fields["text"]).strip():
@@ -217,7 +223,7 @@ def update_lesson(lid, user, **fields):
 
 def delete_lesson(lid, user):
     rows = _all("SELECT owner FROM lessons WHERE id=?", (lid,))
-    if not rows or (rows[0]["owner"] != _owner(user) and (user or {}).get("role") != "admin"):
+    if not rows or (rows[0]["owner"] != _owner(user) and not is_admin(user)):
         return False
     _run("DELETE FROM lessons WHERE id=?", (lid,))
     return True
@@ -320,7 +326,7 @@ def backfill_vectors(max_items=50):
 # ── Truy vấn cho giao diện ───────────────────────────────────
 def list_lessons(user, include_inactive=True):
     where = "" if include_inactive else " AND active=1"
-    if (user or {}).get("role") == "admin":
+    if is_admin(user):
         rows = _all(f"SELECT * FROM lessons WHERE 1=1{where} ORDER BY active DESC, score DESC, updated_at DESC")
     else:
         rows = _all(f"SELECT * FROM lessons WHERE owner IN (?, 'global'){where} ORDER BY active DESC, score DESC, updated_at DESC",
@@ -332,13 +338,13 @@ def list_lessons(user, include_inactive=True):
 
 def list_experiences(user, limit=100, only_failed=False):
     cond = " AND ok=0" if only_failed else ""
-    if (user or {}).get("role") == "admin":
+    if is_admin(user):
         return _all(f"SELECT * FROM experiences WHERE 1=1{cond} ORDER BY created_at DESC LIMIT ?", (limit,))
     return _all(f"SELECT * FROM experiences WHERE owner=?{cond} ORDER BY created_at DESC LIMIT ?", (_owner(user), limit))
 
 
 def stats(user):
-    admin = (user or {}).get("role") == "admin"
+    admin = is_admin(user)
     w, p = ("", ()) if admin else (" WHERE owner=?", (_owner(user),))
     e = _all(f"SELECT COUNT(*) n, SUM(ok) ok, SUM(rating>0) up, SUM(rating<0) down FROM experiences{w}", p)[0]
     lw, lp = ("", ()) if admin else (" WHERE owner IN (?, 'global')", (_owner(user),))

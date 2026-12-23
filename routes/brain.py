@@ -34,7 +34,7 @@ def lessons():
     text = str(d.get("text") or "").strip()
     if not text:
         return jsonify({"ok": False, "error": "Nhập nội dung bài học."}), 400
-    owner = "global" if d.get("global") and u.get("role") == "admin" else brain._owner(u)
+    owner = "global" if d.get("global") and brain.is_admin(u) else brain._owner(u)
     lid = brain.add_lesson(owner, text, tool=str(d.get("tool") or ""), source="manual")
     return jsonify({"ok": True, "id": lid})
 
