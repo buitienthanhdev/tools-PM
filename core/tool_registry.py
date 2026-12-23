@@ -15,7 +15,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
-from core import auth, context_bus, gpu, project_rag
+from core import auth, context_bus, gpu, project_rag, py_container
 from core.jobs import UPLOAD_DIR
 
 
@@ -418,6 +418,13 @@ def _tool_python_analysis(args: dict, ctx: dict):
 
         def _exec_script(py_src: str):
             script.write_text(py_src, encoding="utf-8")
+            if py_container.available():  # cô lập cấp hệ điều hành; lỗi hạ tầng Docker thì rơi về hộp cát tiến trình
+                try:
+                    cp = py_container.run(str(script), tmpdir, timeout=20)
+                    if cp.returncode != 125:  # 125 = docker không chạy được container
+                        return cp
+                except OSError:
+                    pass
             return subprocess.run(
                 [sys.executable, "-I", _PY_RUNNER, str(script), tmpdir],
                 cwd=tmpdir,

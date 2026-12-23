@@ -157,3 +157,27 @@ def test_backup_includes_dbs(tmp_path, monkeypatch):
     m.backup()
     z = zipfile.ZipFile(next((tmp_path / "bk").iterdir()))
     assert "x.db" in z.namelist()
+
+
+def _docker_ready():
+    from core import py_container
+    return py_container.available()
+
+
+@pytest.mark.skipif(not _docker_ready(), reason="cần Docker + image zeroxai-pysandbox")
+def test_container_sandbox_isolation(tmp_path):
+    from core import py_container
+    (tmp_path / "ok.py").write_text("import numpy as np\nprint(float(np.mean([1,2,3,4])))\nopen('out.txt','w').write('x')\n")
+    r = py_container.run(str(tmp_path / "ok.py"), str(tmp_path))
+    assert r.returncode == 0 and "2.5" in r.stdout and (tmp_path / "out.txt").exists()
+    (tmp_path / "net.py").write_text("import socket\n")  # socket bị audit hook/AST chặn; kiểm tra mạng thật bằng lệnh khác
+    (tmp_path / "net2.py").write_text("import urllib.request as u\nu.urlopen('http://1.1.1.1', timeout=3)\n")
+    r = py_container.run(str(tmp_path / "net2.py"), str(tmp_path))
+    assert r.returncode != 0
+    (tmp_path / "rd.py").write_text("print(open('/etc/passwd').read()[:5])\n")
+    r = py_container.run(str(tmp_path / "rd.py"), str(tmp_path))
+    assert r.returncode != 0 or "root" not in r.stdout
+    (tmp_path / "slow.py").write_text("while True: pass\n")
+    import subprocess
+    with pytest.raises(subprocess.TimeoutExpired):
+        py_container.run(str(tmp_path / "slow.py"), str(tmp_path), timeout=3)

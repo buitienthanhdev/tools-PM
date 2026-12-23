@@ -18,6 +18,8 @@ def _install(tmpdir):
     deny_exact = {"os.system", "os.posix_spawn", "os.startfile", "os.fork", "os.forkpty", "os.kill", "os.killpg",
                   "ctypes.dlopen", "ctypes.dlsym", "ctypes.call_function", "ctypes.set_errno", "_winapi.CreateProcess",
                   "subprocess.Popen", "webbrowser.open", "sys.setprofile", "sys.settrace", "mmap.__new__"}
+    if os.environ.get("ZX_CONTAINER") == "1":  # trong container (không mạng, read-only, bỏ capability) numpy/scipy trên Linux cần dlopen
+        deny_exact -= {"ctypes.dlopen", "ctypes.dlsym", "ctypes.call_function", "ctypes.set_errno"}
     deny_prefix = ("socket.", "os.exec", "os.spawn", "winreg.", "msvcrt.", "urllib.Request", "http.client.")
     path_events = {"os.remove", "os.rmdir", "os.rename", "os.mkdir", "os.chmod", "os.symlink", "os.link", "os.truncate",
                    "os.utime", "os.chdir", "os.chown", "shutil.rmtree", "shutil.move", "shutil.copyfile",
