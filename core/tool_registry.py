@@ -206,11 +206,20 @@ def _tool_whisper_transcribe(args: dict, ctx: dict):
     (Path(UPLOAD_DIR) / out_stored).write_text(text, encoding="utf-8")
     out_name = f"{Path(audio_file['name']).stem}_transcript.txt"
     art = ctx["register_artifact"](out_name, out_stored, source="Whisper Speech AI (ZEROXAI)")
+    arts = [art]
+    from core import subtitles
+
+    segs = [{"start": s.get("start", 0), "end": s.get("end", 0), "text": s.get("text", "")} for s in (res.get("segments") or [])]
+    for fmt, conv in (("srt", subtitles.to_srt), ("vtt", subtitles.to_vtt)):
+        if segs:
+            st = f"ws_out_{fid}.{fmt}"
+            (Path(UPLOAD_DIR) / st).write_text(conv(segs), encoding="utf-8")
+            arts.append(ctx["register_artifact"](f"{Path(audio_file['name']).stem}.{fmt}", st, source="Whisper Speech AI (ZEROXAI)"))
     return {
         "ok": True,
         "summary": f"Đã bóc băng {audio_file['name']} ({len(text)} ký tự)",
         "output_text": text,
-        "artifacts": [art],
+        "artifacts": arts,
         "suggested_tool": {"id": "whisper", "name": "Whisper Speech AI", "route": "/Whisper"},
     }
 
@@ -1666,6 +1675,11 @@ def catalog_for_llm(user: dict) -> list:
             continue
         out.append({"name": name, "description": spec["description"], "params": spec["params"]})
     return out
+
+
+from core import doc_tools as _doc_tools  # noqa: E402
+
+TOOLS.update(_doc_tools.TOOLS)
 
 
 def execute_tool(name: str, args: dict, ctx: dict) -> dict:

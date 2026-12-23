@@ -37,9 +37,9 @@ Trạng thái: **P** = production (đã deploy, có test), **B** = beta (chạy 
 | 01 AI Chat + Gateway | Có | cost/fallback, rate limit |
 | 02 File & Artifact Manager | Upload + TTL | registry, version, quyền sở hữu thật |
 | 03 OCR + Parser | Có | API chung cho mọi tool |
-| 04 PDF Toolkit | Thư viện có sẵn | **Chưa có tool** |
+| 04 PDF Toolkit | **Có (2026-12-23)**: `pdf.toolkit` info/text/merge/extract/rotate/compress/to_images | OCR trang scan, mật khẩu PDF, điền form |
 | 05 Document Chat/RAG | Có | UI theo tài liệu |
-| 06 STT + Subtitle | STT có | SRT/VTT, diarization |
+| 06 STT + Subtitle | STT + **SRT/VTT** (Whisper xuất .srt/.vtt, `subtitle.convert`) | diarization, dịch phụ đề |
 | 07 Image Enhancement | Có | — |
 | 08 Video Enhancement | Có | — |
 | 09 Excel AI | Tạo file + python analysis | phân tích có sandbox thật |

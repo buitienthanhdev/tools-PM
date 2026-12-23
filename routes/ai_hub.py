@@ -155,6 +155,28 @@ TOOL_JSON_SCHEMAS = {
             **_FILE_INPUT_PROPS,
         },
     },
+    "pdf.toolkit": {
+        "type": "object",
+        "required": ["operation"],
+        "properties": {
+            "operation": {"type": "string", "enum": ["info", "text", "merge", "extract", "rotate", "compress", "to_images"],
+                          "description": "info: số trang/metadata · text: lấy chữ · merge: ghép (file_ids) · extract: tách trang (pages) · rotate (degrees) · compress: nén · to_images: xuất PNG."},
+            "file_ids": {"type": "array", "items": {"type": "string"}, "description": "Danh sách file_id PDF (cho merge)."},
+            "pages": {"type": "string", "description": "Khoảng trang, vd `1-3,5,8-`."},
+            "degrees": {"type": "integer", "enum": [90, 180, 270], "description": "Góc xoay khi operation=rotate."},
+            "dpi": {"type": "integer", "description": "50–200, khi operation=to_images."},
+            **_FILE_INPUT_PROPS,
+        },
+    },
+    "subtitle.convert": {
+        "type": "object",
+        "properties": {
+            "format": {"type": "string", "enum": ["srt", "vtt"], "default": "srt", "description": "Định dạng đích."},
+            "text": {"type": "string", "description": "Nội dung phụ đề SRT/VTT (hoặc dùng file_id)."},
+            "shift_seconds": {"type": "number", "description": "Dịch mốc thời gian (giây, có thể âm)."},
+            **_FILE_INPUT_PROPS,
+        },
+    },
     "doc.create_word": {
         "type": "object",
         "required": ["content"],
@@ -289,6 +311,8 @@ FILE_ACCEPTING_TOOLS = {
     "accounting.extract",
     "doc.read",
     "python.run_analysis",
+    "pdf.toolkit",
+    "subtitle.convert",
 }
 
 
