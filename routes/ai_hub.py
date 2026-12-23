@@ -675,8 +675,8 @@ def ai_hub_status():
             "free_100_percent": True,
             "auth_required": False,
             "registration_required": False,
-            "rate_limit": "none",
-            "bot_access": "unlimited",
+            "rate_limit": "per-IP sliding window (xem core/ratelimit.py)",
+            "bot_access": "open",
             "cors": "*",
             "tool_count": len(tools),
             "skills_count": len(skills_loader.list_skills(include_disabled=False)),
@@ -904,7 +904,7 @@ def _handle_mcp_rpc(msg: dict) -> dict | None:
                 },
                 "instructions": (
                     "PM Tools Hub (ZEROXAI) là trạm công cụ AI miễn phí 100%, không cần đăng nhập, "
-                    "không giới hạn lượt gọi. Mọi công cụ xử lý tệp đều nhận trực tiếp `file_url` hoặc `file_base64`."
+                    "không giới hạn cứng nhưng có giới hạn tốc độ theo IP (HTTP 429 + Retry-After khi vượt). Mọi công cụ xử lý tệp đều nhận trực tiếp `file_url` hoặc `file_base64`."
                 ),
             },
         }
@@ -1568,7 +1568,7 @@ def _build_openapi_spec() -> dict:
             "version": MCP_SERVER_VERSION,
             "description": (
                 "Trạm cho AI & Bot mượn công cụ miễn phí 100%. Không cần đăng nhập, không cần đăng ký, "
-                "không cần API key, CORS mở toàn bộ (*), không giới hạn tốc độ."
+                "không cần API key, CORS mở (*) cho các đường API của bot/AI, có giới hạn tốc độ theo IP (429)."
             ),
         },
         "servers": [{"url": base, "description": "PM Tools Hub Open Server"}],
@@ -1588,7 +1588,7 @@ def _build_llms_txt(full: bool = False) -> str:
     lines = [
         "# PM Tools Hub (ZEROXAI) — Free 100% Open AI & Bot Tool Station",
         "",
-        "> Nền tảng mở cho phép mọi AI Agent, MCP Client, Bot và người dùng mượn toàn bộ công cụ AI trên GPU hoàn toàn miễn phí (100% Free). Không cần đăng nhập, không cần đăng ký, không cần API Key, không chặn bot, CORS `*`, truy cập không giới hạn.",
+        "> Nền tảng mở cho phép mọi AI Agent, MCP Client, Bot và người dùng mượn toàn bộ công cụ AI trên GPU hoàn toàn miễn phí (100% Free). Không cần đăng nhập, không cần đăng ký, không cần API Key, không chặn bot, CORS `*` cho API bot/AI, giới hạn tốc độ theo IP (HTTP 429 + Retry-After).",
         "",
         "## Quick Connection Endpoints",
         f"- **MCP Server (Streamable HTTP)**: `{base}/mcp`",

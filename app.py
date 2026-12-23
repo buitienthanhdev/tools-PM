@@ -16,7 +16,7 @@ for _stream in (sys.stdout, sys.stderr):
 from flask import Flask, request
 from flask_cors import CORS
 
-from core import analytics, auth
+from core import analytics, auth, ratelimit
 
 # ── Path Setup ───────────────────────────────────────────────
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -50,14 +50,17 @@ except Exception as e:
 # ── Flask App (100% Open AI & Bot Tool Hub — No Auth / No Origin Blocks) ──
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 600 * 1024 * 1024
+# Audit 2026-12-23 S-5: chỉ API dành cho bot/AI công khai mới mở CORS "*"; phần còn lại (cookie phiên, quản trị) chỉ same-origin.
+_OPEN_CORS = r"/(api/ai|mcp|v1|openapi\.json|llms.*\.txt|\.well-known|api/health|api/ping|api/track).*"
 CORS(
     app,
-    resources={r"/*": {"origins": "*"}},
+    resources={_OPEN_CORS: {"origins": "*"}},
     allow_headers="*",
     expose_headers=["Content-Disposition", "Mcp-Session-Id", "X-Agent-Id"],
     methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 )
 auth.init_app(app)
+ratelimit.init_app(app)  # 429 khi một IP gọi quá nhiều (audit 2026-12-23 S-3)
 analytics.init_app(app)  # theo dõi truy cập cho dashboard quản trị (data/analytics/)
 
 

@@ -1,0 +1,46 @@
+# ZEROXAI — Migration Roadmap
+
+Nguyên tắc: không viết lại; giữ Flask modular monolith, tách dần. Mỗi giai đoạn có tiêu chí xong kiểm chứng được. Thời gian là ước lượng cho 1 người, chưa cam kết.
+
+## Giai đoạn 0 — Khoá rủi ro (1 tuần)
+| Việc | Xong khi |
+|---|---|
+| Sandbox hoặc tắt `python.run_analysis` | thử bypass `open/importlib/ctypes` đều thất bại; test tự động |
+| Rate limit, quota, giới hạn hàng đợi | 100 request liên tiếp từ 1 IP bị 429; hàng đợi GPU có trần |
+| Chuyển bí mật, rotate `secret.key` | `data/` không còn khoá; cookie cũ vô hiệu |
+| Bật `_guard` + allowlist công khai | route admin trả 401/403 cho khách |
+| Commit phần code prod chưa commit (ai_hub, Brain) vào repo | `git diff` prod vs dev rỗng |
+
+## Giai đoạn 1 — Nền chung (3–4 tuần)
+1. **Job store bền**: SQLite (hoặc Postgres) thay `jobs.json`; trạng thái, retry, cancel, idempotency key. Video/accounting dùng chung.
+2. **Artifact Registry**: bảng tệp (id, owner, sha256, mime, size, TTL, nguồn job); signed URL thay `/uploads/`.
+3. **Model Gateway nội bộ**: bọc `core/llm.py` thành một cửa: log token/độ trễ/lỗi theo tool+user, chọn model, fallback. LiteLLM chỉ khi cần cloud.
+4. **Netguard dùng chung** cho mọi lần tải URL.
+5. Tách `tool_registry.py` theo nhóm (doc, media, web, agent) — chỉ di chuyển code, không đổi hành vi, chạy 21 file test trước/sau.
+
+## Giai đoạn 2 — Worker tách (3–4 tuần)
+- Chuyển Whisper/VoxCPM/ESRGAN/EasyOCR ra tiến trình worker riêng (hàng đợi SQLite/Redis), Flask chỉ nhận và theo dõi job. Giữ `gpu.py` làm bộ điều phối trong worker.
+- Tiêu chí: worker crash không làm web 5xx; job đang chạy hiện đúng trạng thái sau restart.
+
+## Giai đoạn 3 — Capability mới theo Top 12 (mỗi cái 1–2 tuần)
+Thứ tự: PDF Toolkit (merge/split/compress/OCR) → Subtitle (SRT/VTT) → Document Chat theo tài liệu → Excel AI (sandbox mới) → Workflow Runtime đơn giản (JSON versioned, bước tuần tự + retry) → Multi-Agent task graph.
+
+## Giai đoạn 4 — Quan sát & vận hành (2 tuần)
+Trace LLM (Langfuse tự host hoặc mở rộng `analytics`), dashboard chi phí/độ trễ, backup định kỳ data, load test để chốt SLO, quy trình deploy một nguồn (bỏ sửa trực tiếp prod).
+
+## KEEP / REFACTOR / REPLACE / BUILD
+| Thành phần | Quyết định |
+|---|---|
+| Flask monolith, SPA module thuần, Tool Registry, GPU coordinator, MCP/OpenAPI/`/v1` | **KEEP** |
+| Accounting (tenancy, audit, backup), Legal RAG, Video Workspace | **KEEP** |
+| `tool_registry.py`, `ai_hub.py`, `agent_runtime.py` (quá lớn) | **REFACTOR** |
+| Job in-RAM + JSON, `users.json`, upload TTL | **REPLACE** (SQLite/Postgres, artifact registry) |
+| `python.run_analysis` | **REPLACE** (sandbox thật) |
+| Auth "open" toàn phần | **REPLACE** (3 vùng: công khai/khách/đăng nhập) |
+| Model Gateway, Job queue chung, Artifact Registry, PDF Toolkit, Subtitle, Workflow Runtime | **BUILD** |
+| Temporal, n8n, Kubernetes | **DEFER** (chưa cần ở 1 máy 1 GPU) |
+
+## Rủi ro của chính lộ trình
+- Bật auth sẽ làm hỏng bot/agent đang dùng "open" → thông báo, giữ allowlist tool công khai, cấp token cho bot hiện có.
+- Prod lệch dev: làm bước "commit code prod" trước mọi refactor.
+- Không test trên GPU thật trong CI: giữ cờ `*_GPU_TEST=1` và chạy thủ công trước deploy.

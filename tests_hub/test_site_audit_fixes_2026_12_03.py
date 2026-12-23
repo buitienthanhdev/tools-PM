@@ -78,8 +78,10 @@ def test_public_health_is_full_and_open(clients):
 # ── Open CORS & No Origin Blocking for Bots/AI ──────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("origin", ["http://127.0.0.1:5000", "http://localhost:5000", "https://external-ai.example", "https://sonxit.io.vn"])
 def test_open_cors_allows_any_origin(clients, origin):
-    r = clients["guest"].get("/api/auth/me", headers={"Origin": origin})
+    # Audit 2026-12-23 S-5: CORS mở cho API bot/AI; route cookie/quản trị chỉ same-origin
+    r = clients["guest"].get("/api/ai/status", headers={"Origin": origin})
     assert r.headers.get("Access-Control-Allow-Origin") in ("*", origin)
+    assert clients["guest"].get("/api/auth/me", headers={"Origin": origin}).headers.get("Access-Control-Allow-Origin") is None
 
 
 def test_cross_origin_post_allowed_for_bots(clients):

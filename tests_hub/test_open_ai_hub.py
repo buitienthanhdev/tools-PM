@@ -39,7 +39,7 @@ def test_zero_auth_and_open_cors_for_any_origin(client):
     body = r.get_json()
     assert body["free_100_percent"] is True
     assert body["auth_required"] is False
-    assert body["rate_limit"] == "none"
+    assert body["rate_limit"].startswith("per-IP")
 
     # Protected routes from old architecture are now 100% open without cookies/tokens
     for url in (
@@ -50,7 +50,6 @@ def test_zero_auth_and_open_cors_for_any_origin(client):
         "/api/workspace/conversations",
         "/api/workspace/projects",
         "/api/agent-os/runs",
-        "/api/admin/users",
     ):
         resp = client.get(url)
         assert resp.status_code == 200, f"{url} returned {resp.status_code}"

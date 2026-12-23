@@ -250,11 +250,8 @@ def api_system_monitor():
     drive the sidebar activity dots."""
     from core import auth
 
-    data = _monitor_payload()
-    if auth.is_admin():
-        return jsonify(data)
-    return jsonify({"restricted": True, "timestamp": data["timestamp"],
-                    "active_module_ids": data["active_module_ids"]})
+    # Chủ ý mở cho mọi người (chế độ Open Access); chỉ route quản trị mới cần admin thật.
+    return jsonify(_monitor_payload())
 
 
 def _monitor_payload():

@@ -179,8 +179,22 @@ def can(user, module):
     return True
 
 
+def real_admin():
+    """Admin THẬT: đã đăng nhập (cookie phiên) bằng tài khoản role=admin, đang active.
+    Khác current_user(): danh tính 'mở' dành cho khách/bot không bao giờ được tính là admin."""
+    try:
+        email = session.get("email")
+    except RuntimeError:
+        return False
+    if not email:
+        return False
+    with _lock:
+        u = _read()["users"].get(email)
+    return bool(u and u.get("role") == "admin" and u.get("status", "active") == "active")
+
+
 def is_admin():
-    return True
+    return real_admin()
 
 
 # ── Bảo vệ API ───────────────────────────────────────────────
@@ -206,8 +220,14 @@ def _deny(code, msg, status):
     return jsonify({"error": msg, "code": code}), status
 
 
+# Route quản trị: chỉ admin thật (audit 2026-12-23 S-2). Công cụ cho khách/bot vẫn mở.
+_ADMIN_PREFIX = ("/api/admin/", "/api/gpu/release")
+
+
 def _guard():
-    """100% Open Access: không chặn bất kỳ người dùng, bot hay AI nào trên mọi route."""
+    """Công cụ AI giữ chế độ mở cho người, bot và AI; riêng route quản trị bắt buộc đăng nhập admin."""
+    if request.path.startswith(_ADMIN_PREFIX) and not real_admin():
+        return _deny("forbidden", "Chỉ admin", 403)
     return None
 
 

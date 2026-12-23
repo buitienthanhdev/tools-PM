@@ -1,3 +1,5 @@
+> **Lưu ý (2026-12-23):** tài liệu này mô tả thiết kế mục tiêu. Thực tế Hub chạy chế độ Open Access cho công cụ của bot/khách; chỉ route quản trị cần admin thật. Xem `docs/audit/ZEROXAI_SECURITY_AUDIT.md`.
+
 # ZEROXAI — Security & Governance Review (Phase 0)
 
 ## Boundaries Enforced

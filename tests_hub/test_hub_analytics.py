@@ -80,8 +80,8 @@ def test_tracking_end_to_end(hub):
     anon = hub.test_client()
     anon.post("/api/auth/login", json={"email": "an@x.com", "password": "MAT-KHAU-BI-MAT"}, headers={"CF-Connecting-IP": "198.51.100.9"})
     assert u.post("/api/image/boom", json={"secret_field": "NOI-DUNG-NHAY-CAM"}, headers=hdr).status_code == 500
-    assert anon.get("/api/admin/analytics/overview").status_code == 200
-    assert u.get("/api/admin/analytics/overview").status_code == 200
+    assert anon.get("/api/admin/analytics/overview").status_code == 403  # audit 2026-12-23: cần admin thật
+    assert u.get("/api/admin/analytics/overview").status_code == 403
     anon.get("/wp-login.php", headers={"CF-Connecting-IP": "198.51.100.66"})  # máy quét: SPA trả 200 nhưng vẫn phải ghi
     analytics.flush()
 

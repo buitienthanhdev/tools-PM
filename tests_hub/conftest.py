@@ -1,8 +1,11 @@
 """Fixture dùng chung cho test module kế toán (golden dataset sinh một lần mỗi phiên)."""
 
 import json
+import os
 
 import pytest
+
+os.environ.setdefault("PM_RATE_LIMIT", "0")  # test_security_hardening bật lại khi cần
 
 
 @pytest.fixture(scope="session")
