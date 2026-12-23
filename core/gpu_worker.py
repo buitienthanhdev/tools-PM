@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from core import config
@@ -59,3 +60,54 @@ def transcribe(path: str, model_name: str = "turbo", **decode) -> dict:
     return {"text": res.get("text", ""), "language": res.get("language", "unknown"),
             "segments": [{"id": s.get("id", i), "start": s["start"], "end": s["end"], "text": s["text"]}
                          for i, s in enumerate(res.get("segments", []))]}
+
+
+class Service:
+    """Tiến trình con sống lâu (giữ model trong VRAM giữa các lượt). Gọi `stop()` để nhả VRAM (gpu.register evictor)."""
+
+    def __init__(self, kind: str):
+        self.kind, self._p = kind, None
+        self._lock = threading.Lock()
+
+    def _start(self):
+        self._p = subprocess.Popen([sys.executable, _MAIN, self.kind, "--serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", bufsize=1)
+
+    def stop(self):
+        with self._lock:
+            self._kill()
+
+    def _kill(self):
+        p, self._p = self._p, None
+        if p and p.poll() is None:
+            p.kill()
+            p.wait()
+
+    def call(self, payload: dict, timeout: int = 600):
+        with self._lock:
+            if self._p is None or self._p.poll() is not None:
+                self._start()
+            p = self._p
+            result = {}
+
+            def _read():
+                for ln in p.stdout:
+                    if ln.startswith(_TAG):
+                        result["r"] = json.loads(ln[len(_TAG):])
+                        return
+
+            try:
+                p.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+                p.stdin.flush()
+            except OSError as e:
+                self._kill()
+                raise WorkerError(f"worker `{self.kind}` đã chết: {e}") from e
+            t = threading.Thread(target=_read, daemon=True)
+            t.start()
+            t.join(timeout)
+            if "r" not in result:
+                self._kill()
+                raise WorkerError(f"worker `{self.kind}` không trả lời trong {timeout}s hoặc đã chết")
+            if not result["r"].get("ok"):
+                raise WorkerError(result["r"].get("error", "lỗi không rõ"))
+            return result["r"]["result"]

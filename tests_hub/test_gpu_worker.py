@@ -38,3 +38,16 @@ def test_whisper_worker_roundtrip(tmp_path):
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", wav], check=True)
     r = gpu_worker.run("whisper", {"path": wav, "model": "tiny", "decode": {"language": "vi"}}, timeout=300)
     assert set(r) == {"text", "language", "segments"} and isinstance(r["segments"], list)
+
+
+def test_service_recovers_after_kill():
+    pytest.importorskip("easyocr")
+    import numpy as np
+
+    from modules.accounting.extract import ocr
+
+    img = np.full((60, 200, 3), 255, np.uint8)
+    assert ocr.read_image(img) == [] or isinstance(ocr.read_image(img), list)
+    ocr._svc.stop()  # giả lập worker chết: lượt sau phải tự khởi động lại
+    assert isinstance(ocr.read_image(img), list)
+    ocr._svc.stop()

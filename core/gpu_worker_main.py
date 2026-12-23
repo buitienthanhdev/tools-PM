@@ -22,9 +22,40 @@ def _whisper(p):
 
 KINDS = {"whisper": _whisper}
 
+_ocr = None
+
+
+def _easyocr(p):
+    """Chế độ dịch vụ: giữ Reader trong bộ nhớ giữa các lượt (nạp model ~10s)."""
+    global _ocr
+    import numpy as np
+
+    if _ocr is None:
+        import easyocr
+        import torch
+
+        _ocr = easyocr.Reader(["vi", "en"], gpu=torch.cuda.is_available(), verbose=False)
+    img = np.load(p["npy"])
+    return [[[[float(x), float(y)] for x, y in pts], str(t), float(c)] for pts, t, c in _ocr.readtext(img, detail=1, paragraph=False)]
+
+
+SERVICES = {"easyocr": _easyocr}
+
+
+def serve(kind):
+    for line in sys.stdin:
+        try:
+            out = {"ok": True, "result": SERVICES[kind](json.loads(line))}
+        except BaseException as e:  # noqa: BLE001
+            out = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        sys.stdout.write("\n@@RESULT@@ " + json.dumps(out, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+
 
 def main():
     kind = sys.argv[1]
+    if len(sys.argv) > 2 and sys.argv[2] == "--serve":
+        return serve(kind)
     try:
         out = {"ok": True, "result": KINDS[kind](json.loads(sys.stdin.read()))}
     except BaseException as e:  # noqa: BLE001 — mọi lỗi đều phải báo về cha
