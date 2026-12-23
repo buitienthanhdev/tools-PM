@@ -39,7 +39,24 @@ def _easyocr(p):
     return [[[[float(x), float(y)] for x, y in pts], str(t), float(c)] for pts, t, c in _ocr.readtext(img, detail=1, paragraph=False)]
 
 
-SERVICES = {"easyocr": _easyocr}
+_vox = None
+
+
+def _voxcpm(p):
+    global _vox
+    import numpy as np
+
+    if _vox is None:
+        from core.voxengine import VoxEngine
+
+        _vox = VoxEngine(model_id="openbmb/VoxCPM2", device="auto")
+        _vox.load()
+    sr, wav, seed = _vox.generate_tts_audio(**p["kwargs"])
+    np.save(p["out_npy"], np.asarray(wav))
+    return {"sr": int(sr), "seed": seed}
+
+
+SERVICES = {"easyocr": _easyocr, "voxcpm": _voxcpm}
 
 
 def serve(kind):

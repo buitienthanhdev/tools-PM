@@ -111,3 +111,29 @@ class Service:
             if not result["r"].get("ok"):
                 raise WorkerError(result["r"].get("error", "lỗi không rõ"))
             return result["r"]["result"]
+
+
+class VoxProxy:
+    """Thay cho VoxEngine trong web process: cùng chữ ký generate_tts_audio nhưng chạy ở worker riêng."""
+
+    def __init__(self, svc: "Service"):
+        self._svc = svc
+
+    def load(self):
+        return self
+
+    def generate_tts_audio(self, **kwargs):
+        import tempfile
+
+        import numpy as np
+
+        fd, out = tempfile.mkstemp(suffix=".npy")
+        os.close(fd)
+        try:
+            r = self._svc.call({"kwargs": kwargs, "out_npy": out}, timeout=int(config.get().get("gpu_worker_timeout", 3600)))
+            return r["sr"], np.load(out), r.get("seed")
+        finally:
+            try:
+                os.remove(out)
+            except OSError:
+                pass

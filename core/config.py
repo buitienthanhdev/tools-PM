@@ -25,7 +25,8 @@ DEFAULTS = {
     "legal_min_similarity": 0.35,  # dưới ngưỡng này (cosine) coi như chưa có căn cứ
     "upload_ttl_hours": 24,
     "realesrgan_dir": os.path.join(BASE_DIR, "modules", "image_enhancer", "bin"),
-    "gpu_idle_release_seconds": 300,  # GPU rảnh quá lâu → nhả mọi model khỏi VRAM; 0 = không tự nhả
+    "gpu_max_waiting": 20,  # tối đa tác vụ chờ GPU; vượt → từ chối (0 = không giới hạn)
+    "gpu_idle_release_seconds": 30,  # GPU rảnh quá lâu → nhả mọi model khỏi VRAM; 0 = không tự nhả
 }
 
 _lock = threading.Lock()

@@ -48,6 +48,46 @@ def test_service_recovers_after_kill():
 
     img = np.full((60, 200, 3), 255, np.uint8)
     assert ocr.read_image(img) == [] or isinstance(ocr.read_image(img), list)
-    ocr._svc.stop()  # giả lập worker chết: lượt sau phải tự khởi động lại
+    ocr.ocr_worker.svc.stop()  # giả lập worker chết: lượt sau phải tự khởi động lại
     assert isinstance(ocr.read_image(img), list)
-    ocr._svc.stop()
+    ocr.ocr_worker.svc.stop()
+
+
+def test_idle_release_default_30s():
+    from core import gpu
+    assert gpu._idle_seconds() == 30
+
+
+def test_gpu_queue_cap(monkeypatch):
+    import threading
+    from core import config, gpu
+    monkeypatch.setattr(config, "get", lambda: {**config.DEFAULTS, "gpu_max_waiting": 1} if hasattr(config, "DEFAULTS") else {"gpu_max_waiting": 1})
+    started, stop = threading.Event(), threading.Event()
+
+    def hold():
+        with gpu.task("holder", "x"):
+            started.set()
+            stop.wait(10)
+
+    t = threading.Thread(target=hold); t.start(); started.wait(5)
+    try:
+        # một tác vụ đang chờ → tác vụ thứ hai bị từ chối
+        with gpu._meta:
+            gpu._state["waiting"].append("w1")
+        with pytest.raises(gpu.QueueFull):
+            with gpu.task("w2", "x"):
+                pass
+    finally:
+        with gpu._meta:
+            gpu._state["waiting"].remove("w1")
+        stop.set(); t.join()
+
+
+def test_upload_quota(monkeypatch):
+    import app as hub
+    from core import config, quota
+    monkeypatch.setattr(quota, "limit_bytes", lambda: 1)
+    monkeypatch.setitem(quota._cache, "t", 1e18)
+    monkeypatch.setitem(quota._cache, "size", 10)
+    r = hub.app.test_client().post("/api/ai/upload", json={"file_base64": "QQ==", "filename": "a.txt"})
+    assert r.status_code == 507

@@ -46,11 +46,17 @@ def get_whisper(name="turbo"):
 
 
 # ── VoxCPM Demo Cache ─────────────────────────────────────────
+_vox_svc = gpu_worker.Service("voxcpm")
+
+
 def get_voxcpm():
     global _vox_demo
     with _vox_lock:
         if _vox_demo is None:
             try:
+                if gpu_worker.enabled("voxcpm"):
+                    _vox_demo = gpu_worker.VoxProxy(_vox_svc)  # model nạp lười ở worker ở lượt đầu
+                    return _vox_demo
                 from core.voxengine import VoxEngine
 
                 _vox_demo = VoxEngine(model_id="openbmb/VoxCPM2", device="auto")
@@ -71,6 +77,7 @@ def _evict_vox():
     global _vox_demo
     with _vox_lock:
         _vox_demo = None
+    _vox_svc.stop()
 
 
 gpu.register("whisper", _evict_whisper)
@@ -200,10 +207,8 @@ def detect_and_crop_first_vocal_segment(ref_path):
 
         import whisper
 
-        wmodel = get_whisper("turbo")
-
         print(f"[VAD Crop] Scanning audio for first voice segment: {ref_path}")
-        res = wmodel.transcribe(ref_path, task="transcribe")
+        res = gpu_worker.transcribe(ref_path, "turbo", task="transcribe")
         segments = res.get("segments", [])
 
         start_sec = 0.0

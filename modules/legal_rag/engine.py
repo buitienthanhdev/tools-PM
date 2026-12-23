@@ -70,25 +70,20 @@ def _reset():
 
 
 # ── Đọc file ─────────────────────────────────────────────────
-_ocr_reader = None
-
 
 def _ocr_pdf(data: bytes, progress=None) -> str:
     """OCR cho PDF scan (easyocr vi+en, GPU nếu có)."""
-    global _ocr_reader
     import numpy as np
     import pymupdf
 
-    if _ocr_reader is None:
-        import easyocr
-
-        _ocr_reader = easyocr.Reader(["vi", "en"], gpu=True, verbose=False)
+    from core import gpu, ocr_worker
     doc = pymupdf.open(stream=data, filetype="pdf")
     pages = []
     for i, page in enumerate(doc):
         pix = page.get_pixmap(dpi=200, colorspace=pymupdf.csGRAY)
         img = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w)
-        pages.append("\n".join(_ocr_reader.readtext(img, detail=0, paragraph=False)))
+        with gpu.task("legal-ocr", "easyocr"):
+            pages.append("\n".join(t for _, t, _ in ocr_worker.readtext(img)))
         if progress:
             progress(i + 1, len(doc))
     return "\n".join(pages)

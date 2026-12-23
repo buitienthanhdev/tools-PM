@@ -154,7 +154,7 @@ def chat(
         "model": model,
         "stream": False,
         "think": False,
-        "keep_alive": "30m",  # giữ model trong VRAM, tránh nạp lại ~11s sau mỗi 5 phút nghỉ
+        "keep_alive": "30s",  # rảnh 30s thì Ollama tự nhả VRAM (khớp gpu_idle_release_seconds)
         "messages": messages,
         "options": {
             "temperature": temperature,
@@ -210,7 +210,7 @@ def _chat_stream(
         "model": model,
         "stream": True,
         "think": False,
-        "keep_alive": "30m",
+        "keep_alive": "30s",
         "messages": messages,
         "options": {
             "temperature": temperature,

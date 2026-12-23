@@ -4,7 +4,7 @@
 - Mỗi lúc chỉ một tác vụ nặng chạy, tác vụ khác xếp hàng.
 - Khi đổi "họ" model (whisper / voxcpm / ollama / esrgan / imageai / easyocr / video),
   giải phóng VRAM của các họ khác → công cụ đang chạy dùng trọn GPU.
-- GPU rảnh quá `gpu_idle_release_seconds` (mặc định 5 phút) → nhả mọi model, VRAM về gần 0.
+- GPU rảnh quá `gpu_idle_release_seconds` (mặc định 30 giây) → nhả mọi model, VRAM về gần 0.
   Lần dùng sau nạp lại model (chậm hơn vài giây ở lượt đầu).
 """
 
@@ -57,6 +57,10 @@ def evict_ollama():
 register("ollama", evict_ollama)
 
 
+class QueueFull(Exception):
+    """Hàng đợi GPU đã quá dài — từ chối thay vì để yêu cầu chờ vô hạn."""
+
+
 class Aborted(Exception):
     """Tác vụ bị huỷ khi còn đang xếp hàng chờ GPU."""
 
@@ -89,14 +93,14 @@ def release(reason="manual"):
 
 def _idle_seconds():
     try:
-        return int(config.get().get("gpu_idle_release_seconds", 300))
+        return int(config.get().get("gpu_idle_release_seconds", 30))
     except Exception:
         return 300
 
 
 def _reaper():
     while True:
-        time.sleep(15)
+        time.sleep(5)
         limit = _idle_seconds()
         with _meta:
             idle_since, fam = _state["idle_since"], _state["family"]
@@ -122,6 +126,12 @@ def task(name, family, on_wait=None, should_abort=None):
     should_abort(): trả True để rời hàng đợi (raise Aborted) — kiểm tra mỗi giây trong lúc chờ."""
     _ensure_reaper()
     with _meta:
+        try:
+            cap = int(config.get().get("gpu_max_waiting", 20))
+        except Exception:
+            cap = 20
+        if cap > 0 and len(_state["waiting"]) >= cap:
+            raise QueueFull(f"Hàng đợi GPU đang đầy ({len(_state['waiting'])} tác vụ chờ). Thử lại sau ít phút.")
         _state["waiting"].append(name)
         pos = len(_state["waiting"])
     if on_wait and (_lock.locked() or pos > 1):

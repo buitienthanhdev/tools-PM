@@ -5,7 +5,7 @@ Không gửi ảnh ra ngoài. Kết quả OCR luôn được coi là chưa kiể
 
 import threading
 
-from core import gpu, gpu_worker
+from core import gpu, ocr_worker
 
 from .. import settings
 
@@ -14,17 +14,14 @@ _reader = None
 _lock = threading.Lock()
 
 
-_svc = gpu_worker.Service("easyocr")
-
-
 def _evict():
     global _reader
     with _lock:
         _reader = None
-    _svc.stop()
+    ocr_worker.stop()
 
 
-gpu.register("easyocr", _evict)
+gpu.register("easyocr", _evict)  # ghi đè bằng bản nhả cả _reader dự phòng của module này
 
 
 def available():
@@ -49,33 +46,10 @@ def _get_reader():
         return _reader
 
 
-def _readtext(img):
-    """Worker riêng nếu bật (OOM/crash không sập web); lỗi worker thì rơi về chạy trong tiến trình web."""
-    if gpu_worker.enabled("easyocr"):
-        import os
-        import tempfile
-
-        import numpy as np
-
-        fd, tmp = tempfile.mkstemp(suffix=".npy")
-        os.close(fd)
-        try:
-            np.save(tmp, np.asarray(img))
-            return [(pts, t, c) for pts, t, c in _svc.call({"npy": tmp})]
-        except gpu_worker.WorkerError as e:
-            print(f"[ocr] worker lỗi ({e}); chạy trong tiến trình web")
-        finally:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-    return _get_reader().readtext(img, detail=1, paragraph=False)
-
-
 def read_image(img, scale=1.0):
     """img: ndarray RGB. Trả về các dòng [(text, conf, bbox theo hệ toạ độ gốc/scale)]."""
     with gpu.task("accounting-ocr", "easyocr"):
-        results = _readtext(img)
+        results = ocr_worker.readtext(img)
     boxes = []
     for pts, text, conf in results:
         xs = [p[0] for p in pts]

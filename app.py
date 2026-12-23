@@ -16,7 +16,7 @@ for _stream in (sys.stdout, sys.stderr):
 from flask import Flask, request
 from flask_cors import CORS
 
-from core import analytics, auth, ratelimit
+from core import analytics, auth, quota, ratelimit
 
 # ── Path Setup ───────────────────────────────────────────────
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -60,6 +60,7 @@ CORS(
     methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 )
 auth.init_app(app)
+quota.init_app(app)
 ratelimit.init_app(app)  # 429 khi một IP gọi quá nhiều (audit 2026-12-23 S-3)
 analytics.init_app(app)  # theo dõi truy cập cho dashboard quản trị (data/analytics/)
 
