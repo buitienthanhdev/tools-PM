@@ -1,0 +1,574 @@
+"""ZEROXAI Screen Translator — ứng dụng Windows (tkinter, chạy bằng Python của ZEROXAI).
+
+Nút nổi → kéo chọn vùng trên bất kỳ màn hình nào → chụp đúng điểm ảnh vật lý → gửi tới runtime cục bộ
+http://127.0.0.1:5000/api/screen-translator → popup hoặc lớp dịch tại chỗ. Phím tắt toàn cục: Ctrl+Alt+T.
+
+    python zx_screen_translator.py             # chạy ứng dụng
+    python zx_screen_translator.py --selftest  # tự vẽ chữ tiếng Anh lên màn hình, chụp, dịch, in kết quả (kiểm thử)
+"""
+
+import ctypes
+import json
+import os
+import queue
+import sys
+import threading
+import time
+import tkinter as tk
+import webbrowser
+from ctypes import wintypes
+from tkinter import ttk
+
+import requests
+from PIL import ImageGrab
+
+API = os.environ.get("ZX_ST_API", "http://127.0.0.1:5000") + "/api/screen-translator"
+HUB_PAGE = "http://127.0.0.1:5000/screen-translator"
+STATE_PATH = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "ZEROXAI", "screen_translator_desktop.json")
+LANGS = {"vi": "Tiếng Việt", "en": "English", "zh": "中文", "ja": "日本語", "ko": "한국어", "fr": "Français",
+         "de": "Deutsch", "es": "Español", "th": "ไทย"}
+STAGES = {"CREATED": "Đang chuẩn bị…", "PREPROCESSING": "Đang xử lý ảnh…", "OCR_PROCESSING": "Đang đọc chữ…",
+          "LANGUAGE_DETECTION": "Đang nhận diện ngôn ngữ…", "TRANSLATING": "AI đang dịch…", "RESULT_MAPPING": "Đang ghép kết quả…"}
+MIN_SEL = 12
+INK, MUTED, LINE, BG = "#111827", "#6b7280", "#e5e7eb", "#ffffff"
+FONT = "Segoe UI"
+TRANSPARENT = "#010203"  # màu khoá trong suốt cho lớp dịch tại chỗ
+
+
+# ── Windows: DPI, màn hình ảo, phím tắt, một phiên bản ───────
+def enable_dpi_awareness():
+    """Per-monitor DPI aware: toạ độ chuột/cửa sổ = điểm ảnh vật lý trên mọi màn hình (kể cả khác tỉ lệ)."""
+    try:
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
+    except (AttributeError, OSError):
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except (AttributeError, OSError):
+            ctypes.windll.user32.SetProcessDPIAware()
+
+
+def virtual_screen():
+    """(x, y, w, h) của toàn bộ màn hình ảo; x/y có thể âm khi màn hình phụ nằm bên trái/trên."""
+    m = ctypes.windll.user32.GetSystemMetrics
+    return m(76), m(77), m(78), m(79)
+
+
+def normalize_rect(x0, y0, x1, y1, vs=None):
+    """Hai góc kéo chuột (toạ độ màn hình ảo) → (left, top, right, bottom) đã sắp xếp và kẹp trong màn hình ảo."""
+    vx, vy, vw, vh = vs or virtual_screen()
+    left, right = sorted((x0, x1))
+    top, bottom = sorted((y0, y1))
+    left, top = max(left, vx), max(top, vy)
+    right, bottom = min(right, vx + vw), min(bottom, vy + vh)
+    return left, top, right, bottom
+
+
+def single_instance():
+    h = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\ZEROXAI-ScreenTranslator")
+    return h and ctypes.windll.kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
+
+
+def start_hotkey_thread(callback):
+    """Ctrl+Alt+T toàn cục (RegisterHotKey) trong luồng có vòng lặp thông điệp riêng."""
+
+    def loop():
+        user32 = ctypes.windll.user32
+        if not user32.RegisterHotKey(None, 1, 0x0002 | 0x0001 | 0x4000, ord("T")):  # CTRL|ALT|NOREPEAT
+            print("[desktop] Ctrl+Alt+T đang bị ứng dụng khác dùng; vẫn dùng được nút nổi.")
+            return
+        msg = wintypes.MSG()
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            if msg.message == 0x0312:  # WM_HOTKEY
+                callback()
+
+    threading.Thread(target=loop, daemon=True, name="hotkey").start()
+
+
+def load_state():
+    try:
+        with open(STATE_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(st):
+    os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
+    with open(STATE_PATH, "w", encoding="utf-8") as f:
+        json.dump(st, f, ensure_ascii=False)
+
+
+# ── Runtime cục bộ ───────────────────────────────────────────
+class Runtime:
+    def __init__(self):
+        self.token = None
+        self.s = requests.Session()
+        self.s.trust_env = False  # không đi qua proxy hệ thống: chỉ nói chuyện với 127.0.0.1
+
+    def _pair(self):
+        r = self.s.post(f"{API}/pair", timeout=10)
+        d = r.json()
+        if not d.get("token"):
+            raise RuntimeError(d.get("error") or f"Không ghép nối được (HTTP {r.status_code})")
+        self.token = d["token"]
+
+    def call(self, method, path, retry=True, **kw):
+        if not self.token:
+            self._pair()
+        try:
+            r = self.s.request(method, f"{API}{path}", headers={"X-ST-Token": self.token}, timeout=30, **kw)
+        except requests.ConnectionError:
+            raise RuntimeError("Không kết nối được ZEROXAI trên máy này (127.0.0.1:5000). Hãy mở ZEROXAI rồi thử lại.") from None
+        if r.status_code == 401 and retry:
+            self.token = None
+            return self.call(method, path, retry=False, **kw)
+        d = r.json()
+        if not r.ok or d.get("ok") is False:
+            err = RuntimeError(d.get("error") or f"HTTP {r.status_code}")
+            err.code = d.get("code")
+            raise err
+        return d
+
+    def translate(self, png_bytes, target, on_state, cancelled):
+        job = self.call("POST", "/jobs", files={"image": ("region.png", png_bytes, "image/png")}, data={"target": target})["job"]
+        start = time.monotonic()
+        sent_cancel = False
+        while time.monotonic() - start < 200:
+            time.sleep(0.6)
+            if cancelled() and not sent_cancel:
+                self.call("POST", f"/jobs/{job['id']}/cancel")
+                sent_cancel = True
+            j = self.call("GET", f"/jobs/{job['id']}")["job"]
+            on_state(j["state"])
+            if j["state"] == "COMPLETED":
+                return j["result"]
+            if j["state"] in ("FAILED", "CANCELLED", "TIMEOUT"):
+                err = RuntimeError(j.get("error") or j["state"])
+                err.code = j.get("code") or j["state"].lower()
+                raise err
+        raise RuntimeError("Quá thời gian chờ kết quả.")
+
+
+def capture_png(rect):
+    import io
+
+    img = ImageGrab.grab(bbox=rect, all_screens=True)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue(), img.size
+
+
+# ── Ứng dụng ─────────────────────────────────────────────────
+class App:
+    def __init__(self):
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.scale = self.root.winfo_fpixels("1i") / 96.0
+        self.state = load_state()
+        self.target = self.state.get("target", "vi")
+        self.mode = self.state.get("mode", "popup")
+        self.rt = Runtime()
+        self.ui_q = queue.Queue()
+        self.sel = self.popup = self.overlay = None
+        self.pinned = False
+        self.last = None  # {"rect": (l,t,r,b), "result": {...}}
+        self.cancel_flag = False
+        self.busy = False
+        self._build_fab()
+        self.root.after(50, self._drain)
+
+    def px(self, v):
+        return int(round(v * self.scale))
+
+    def _drain(self):
+        while True:
+            try:
+                fn = self.ui_q.get_nowait()
+            except queue.Empty:
+                break
+            fn()
+        self.root.after(50, self._drain)
+
+    def later(self, fn):
+        self.ui_q.put(fn)
+
+    # Nút nổi
+    def _build_fab(self):
+        s = self.px(46)
+        self.fab = tk.Toplevel(self.root)
+        self.fab.overrideredirect(True)
+        self.fab.attributes("-topmost", True)
+        self.fab.configure(bg=TRANSPARENT)
+        self.fab.attributes("-transparentcolor", TRANSPARENT)
+        c = tk.Canvas(self.fab, width=s, height=s, bg=TRANSPARENT, highlightthickness=0, cursor="hand2")
+        c.pack()
+        self.fab_bg = c.create_oval(1, 1, s - 1, s - 1, fill=INK, outline="")
+        c.create_text(s / 2, s / 2, text="文", fill="white", font=(FONT, -self.px(20), "bold"))
+        vx, vy, vw, vh = virtual_screen()
+        x, y = self.state.get("fab", (vx + vw - s - self.px(24), vy + int(vh * 0.55)))
+        x, y = self._clamp_fab(x, y, s)
+        self.fab.geometry(f"{s}x{s}+{x}+{y}")
+        drag = {}
+
+        def down(e):
+            drag.update(sx=e.x_root, sy=e.y_root, ox=self.fab.winfo_x(), oy=self.fab.winfo_y(), moved=False)
+
+        def move(e):
+            dx, dy = e.x_root - drag["sx"], e.y_root - drag["sy"]
+            if abs(dx) + abs(dy) > 4:
+                drag["moved"] = True
+            if drag["moved"]:
+                nx, ny = self._clamp_fab(drag["ox"] + dx, drag["oy"] + dy, s)
+                self.fab.geometry(f"+{nx}+{ny}")
+
+        def up(_e):
+            if drag.get("moved"):
+                self.state["fab"] = (self.fab.winfo_x(), self.fab.winfo_y())
+                save_state(self.state)
+            else:
+                self.start_select()
+
+        c.bind("<ButtonPress-1>", down)
+        c.bind("<B1-Motion>", move)
+        c.bind("<ButtonRelease-1>", up)
+        c.bind("<Enter>", lambda _e: c.itemconfig(self.fab_bg, fill="#1f2937"))
+        c.bind("<Leave>", lambda _e: c.itemconfig(self.fab_bg, fill=INK))
+        menu = tk.Menu(self.fab, tearoff=0)
+        menu.add_command(label="Dịch vùng màn hình (Ctrl+Alt+T)", command=self.start_select)
+        menu.add_command(label="Cài đặt & model…", command=lambda: webbrowser.open(HUB_PAGE))
+        menu.add_separator()
+        menu.add_command(label="Thoát", command=self.root.destroy)
+        c.bind("<Button-3>", lambda e: menu.tk_popup(e.x_root, e.y_root))
+        self._tooltip(c, "Dịch vùng màn hình · chuột phải: menu")
+
+    def _clamp_fab(self, x, y, s):
+        vx, vy, vw, vh = virtual_screen()
+        return min(max(int(x), vx), vx + vw - s), min(max(int(y), vy), vy + vh - s)
+
+    def _tooltip(self, widget, text):
+        tip = {}
+
+        def show(_e):
+            if tip.get("w"):
+                return
+            w = tk.Toplevel(widget)
+            w.overrideredirect(True)
+            w.attributes("-topmost", True)
+            tk.Label(w, text=text, bg=INK, fg="white", font=(FONT, 9), padx=8, pady=4).pack()
+            w.update_idletasks()
+            x = widget.winfo_rootx() - w.winfo_width() - self.px(8)
+            w.geometry(f"+{max(virtual_screen()[0], x)}+{widget.winfo_rooty() + self.px(10)}")
+            tip["w"] = w
+
+        def hide(_e):
+            if tip.get("w"):
+                tip.pop("w").destroy()
+
+        widget.bind("<Enter>", show, add="+")
+        widget.bind("<Leave>", hide, add="+")
+        widget.bind("<ButtonPress-1>", hide, add="+")
+
+    # Chọn vùng
+    def start_select(self):
+        if self.sel or self.busy:
+            return
+        self.close_popup()
+        self.close_overlay()
+        vx, vy, vw, vh = virtual_screen()
+        self.sel = tk.Toplevel(self.root)
+        self.sel.overrideredirect(True)
+        self.sel.attributes("-topmost", True)
+        self.sel.attributes("-alpha", 0.35)
+        self.sel.geometry(f"{vw}x{vh}+{vx}+{vy}")
+        cv = tk.Canvas(self.sel, bg="black", highlightthickness=0, cursor="crosshair")
+        cv.pack(fill="both", expand=True)
+        cv.create_text(vw / 2, self.px(30), text="Kéo chuột để chọn vùng cần dịch · Esc để huỷ", fill="white",
+                       font=(FONT, -self.px(15)))
+        st = {"a": None, "r": None, "t": None}
+
+        def down(e):
+            st["a"] = (e.x_root, e.y_root)
+
+        def move(e):
+            if not st["a"]:
+                return
+            l, t, r, b = normalize_rect(*st["a"], e.x_root, e.y_root)
+            if st["r"]:
+                cv.delete(st["r"], st["t"])
+            st["r"] = cv.create_rectangle(l - vx, t - vy, r - vx, b - vy, outline="#60a5fa", width=2, fill="white")
+            st["t"] = cv.create_text(l - vx, t - vy - self.px(10), anchor="w", text=f"{r - l} × {b - t}", fill="white",
+                                     font=(FONT, -self.px(12)))
+
+        def up(e):
+            if not st["a"]:
+                return
+            rect = normalize_rect(*st["a"], e.x_root, e.y_root)
+            self.end_select()
+            if rect[2] - rect[0] >= MIN_SEL and rect[3] - rect[1] >= MIN_SEL:
+                self.translate(rect)
+
+        cv.bind("<ButtonPress-1>", down)
+        cv.bind("<B1-Motion>", move)
+        cv.bind("<ButtonRelease-1>", up)
+        self.sel.bind("<Escape>", lambda _e: self.end_select())
+        self.sel.focus_force()
+
+    def end_select(self):
+        if self.sel:
+            self.sel.destroy()
+            self.sel = None
+            self.root.update()
+
+    # Chụp + dịch
+    def translate(self, rect):
+        self.fab.withdraw()  # không để nút nổi/lớp chọn lọt vào ảnh
+        self.root.update()
+        time.sleep(0.15)
+        try:
+            png, _size = capture_png(rect)
+        finally:
+            self.fab.deiconify()
+        self.last = {"rect": rect, "result": None}
+        self.cancel_flag = False
+        self.busy = True
+        self.show_popup(loading="CREATED")
+        target = self.target
+
+        def work():
+            try:
+                res = self.rt.translate(png, target, lambda s: self.later(lambda: self.show_popup(loading=s)),
+                                        lambda: self.cancel_flag)
+                self.later(lambda: self._done(res))
+            except Exception as e:  # noqa: BLE001 — mọi lỗi đều hiện cho người dùng
+                code, msg = getattr(e, "code", None), str(e)
+                self.later(lambda: self._fail(msg, code))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _done(self, res):
+        self.busy = False
+        self.last["result"] = res
+        if self.mode == "overlay" and any(p.get("translatedText") for p in res["paragraphs"]):
+            self.close_popup()
+            self.show_overlay()
+        else:
+            self.show_popup(result=res)
+
+    def _fail(self, msg, code):
+        self.busy = False
+        self.show_popup(error=msg, code=code)
+
+    # Popup
+    def close_popup(self):
+        if self.popup:
+            self.popup.destroy()
+            self.popup = None
+
+    def show_popup(self, loading=None, result=None, error=None, code=None, original=False):
+        if not self.popup:
+            self.popup = tk.Toplevel(self.root)
+            self.popup.title("ZEROXAI Screen Translator")
+            self.popup.configure(bg=BG)
+            self.popup.attributes("-topmost", True)
+            self.popup.protocol("WM_DELETE_WINDOW", self.close_popup)
+            self.popup.bind("<Escape>", lambda _e: self.close_popup())
+            self.popup.bind("<FocusOut>", lambda _e: self.root.after(150, self._maybe_autoclose))
+            l, t, r, b = self.last["rect"]
+            w, h = self.px(400), self.px(320)
+            vx, vy, vw, vh = virtual_screen()
+            x = r + self.px(12) if r + self.px(12) + w <= vx + vw else max(vx, l - w - self.px(12))
+            y = min(max(vy, t), vy + vh - h - self.px(40))
+            self.popup.geometry(f"{w}x{h}+{x}+{y}")
+        for ch in self.popup.winfo_children():
+            ch.destroy()
+        p = self.popup
+        hd = tk.Frame(p, bg=BG)
+        hd.pack(fill="x", padx=self.px(12), pady=(self.px(10), self.px(6)))
+        src = (result or {}).get("sourceLanguage")
+        tk.Label(hd, text=f"{LANGS.get(src, src) if src else 'Tự nhận diện'} →", bg=BG, fg="#374151",
+                 font=(FONT, 10, "bold")).pack(side="left")
+        cb = ttk.Combobox(hd, values=list(LANGS.values()), state="readonly", width=12)
+        cb.set(LANGS.get(self.target, self.target))
+        cb.pack(side="left", padx=self.px(6))
+        cb.bind("<<ComboboxSelected>>", lambda _e: self._set_target(list(LANGS)[cb.current()]))
+        tk.Button(hd, text="✕", relief="flat", bg=BG, command=self.close_popup, cursor="hand2").pack(side="right")
+        tk.Button(hd, text="📌" if not self.pinned else "📍", relief="flat", bg="#e0ebff" if self.pinned else BG,
+                  command=lambda: self._toggle_pin(result, original), cursor="hand2").pack(side="right")
+        tk.Frame(p, bg=LINE, height=1).pack(fill="x")
+        ft = tk.Frame(p, bg=BG)
+        ft.pack(side="bottom", fill="x", padx=self.px(12), pady=self.px(10))
+        tk.Frame(p, bg=LINE, height=1).pack(side="bottom", fill="x")
+
+        def btn(text, cmd, primary=False, state="normal"):
+            tk.Button(ft, text=text, command=cmd, relief="flat", bg=INK if primary else "#f3f4f6",
+                      fg="white" if primary else INK, activebackground="#1f2937" if primary else "#e5e7eb",
+                      padx=self.px(8), pady=self.px(3), font=(FONT, 9), cursor="hand2", state=state).pack(side="left", padx=(0, self.px(6)))
+
+        body = tk.Text(p, wrap="word", relief="flat", bg=BG, fg=INK, font=(FONT, 11), padx=self.px(12),
+                       pady=self.px(10), height=6, spacing3=self.px(6))
+        sb = ttk.Scrollbar(p, command=body.yview)
+        body.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        body.pack(fill="both", expand=True)
+        if loading:
+            body.insert("end", STAGES.get(loading, "Đang xử lý…") + "\n\n")
+            body.insert("end", "Xử lý ngay trên máy này, không gửi dữ liệu ra ngoài.", "muted")
+            btn("Huỷ", self._cancel)
+        elif error:
+            body.insert("end", error, "err")
+            if code in ("model_unavailable", "not_local"):
+                body.insert("end", "\n\nMở ZEROXAI → Screen Translator → Cài đặt để kiểm tra model dịch cục bộ.", "muted")
+            btn("Thử lại", lambda: self.translate(self.last["rect"]), primary=True)
+            btn("Đóng", self.close_popup)
+        else:
+            paras = result["paragraphs"]
+            if not paras:
+                body.insert("end", "Không tìm thấy chữ trong vùng đã chọn.", "muted")
+            for para in paras:
+                body.insert("end", (para["text"] if original or not para.get("translatedText") else para["translatedText"]) + "\n")
+            if result.get("warnings"):
+                body.insert("end", "\n" + "\n".join(result["warnings"]), "warn")
+            has_tr = any(x.get("translatedText") for x in paras)
+            btn("Sao chép bản dịch", lambda: self._copy(False), primary=True, state="normal" if has_tr else "disabled")
+            btn("Sao chép gốc", lambda: self._copy(True))
+            btn("Xem bản dịch" if original else "Xem gốc", lambda: self.show_popup(result=result, original=not original))
+            btn("Dịch lại", lambda: self.translate(self.last["rect"]))
+            btn("Dịch tại chỗ", self._to_overlay, state="normal" if has_tr else "disabled")
+        body.tag_configure("muted", foreground=MUTED, font=(FONT, 9))
+        body.tag_configure("err", foreground="#b91c1c")
+        body.tag_configure("warn", foreground="#9a3412", font=(FONT, 9))
+        body.configure(state="disabled")  # chỉ đọc nhưng vẫn bôi đen/sao chép được
+
+    def _maybe_autoclose(self):
+        if self.popup and not self.pinned and not self.busy:
+            focused = self.root.focus_get()
+            if focused is None or not str(focused).startswith(str(self.popup)):
+                self.close_popup()
+
+    def _toggle_pin(self, result, original):
+        self.pinned = not self.pinned
+        if result:
+            self.show_popup(result=result, original=original)
+
+    def _set_target(self, t):
+        self.target = self.state["target"] = t
+        save_state(self.state)
+        if self.last and self.last.get("result"):
+            self.translate(self.last["rect"])
+
+    def _cancel(self):
+        self.cancel_flag = True
+
+    def _copy(self, original):
+        res = self.last["result"]
+        text = "\n\n".join(p["text"] if original or not p.get("translatedText") else p["translatedText"] for p in res["paragraphs"])
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)
+        self.root.update()
+
+    def _to_overlay(self):
+        self.mode = self.state["mode"] = "overlay"
+        save_state(self.state)
+        self.close_popup()
+        self.show_overlay()
+
+    # Lớp dịch tại chỗ
+    def close_overlay(self):
+        if self.overlay:
+            for w in self.overlay:
+                w.destroy()
+            self.overlay = None
+
+    def show_overlay(self, original=False):
+        self.close_overlay()
+        l, t, r, b = self.last["rect"]
+        res = self.last["result"]
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        win.configure(bg=TRANSPARENT)
+        win.attributes("-transparentcolor", TRANSPARENT)
+        win.geometry(f"{r - l}x{b - t}+{l}+{t}")
+        for p in res["paragraphs"]:
+            bb = p["boundingBox"]
+            text = p["text"] if original or not p.get("translatedText") else p["translatedText"]
+            lines = max(1, len(p["blockIds"]))
+            size = max(10, min(20, int(bb["height"] / lines * 0.75)))
+            lab = tk.Label(win, text=text, bg="#fbfbfd", fg=INK, font=(FONT, -size), justify="left", anchor="nw",
+                           wraplength=max(40, bb["width"]), padx=2, pady=0, bd=0)
+            lab.place(x=bb["x"], y=bb["y"])
+            win.update_idletasks()
+            while size > 10 and lab.winfo_reqheight() > bb["height"] * 1.15:  # co chữ cho vừa khung gốc, tối thiểu 10px
+                size -= 1
+                lab.configure(font=(FONT, -size))
+                win.update_idletasks()
+        bar = tk.Toplevel(self.root)
+        bar.overrideredirect(True)
+        bar.attributes("-topmost", True)
+        bar.configure(bg=INK)
+        for text, cmd in (("Xem bản dịch" if original else "Xem gốc", lambda: self.show_overlay(not original)),
+                          ("Xem dạng popup", self._to_popup), ("Đóng ✕", self.close_overlay)):
+            tk.Button(bar, text=text, command=cmd, relief="flat", bg=INK, fg="white", activebackground="#374151",
+                      activeforeground="white", font=(FONT, 9), padx=self.px(8), cursor="hand2").pack(side="left", padx=2, pady=2)
+        vx, vy, vw, vh = virtual_screen()
+        by = b + self.px(6) if b + self.px(40) < vy + vh else max(vy, t - self.px(36))
+        bar.geometry(f"+{l}+{by}")
+        for w in (win, bar):
+            w.bind("<Escape>", lambda _e: self.close_overlay())
+        bar.focus_force()
+        self.overlay = [win, bar]
+
+    def _to_popup(self):
+        self.mode = self.state["mode"] = "popup"
+        save_state(self.state)
+        self.close_overlay()
+        self.show_popup(result=self.last["result"])
+
+    def run(self):
+        start_hotkey_thread(lambda: self.later(self.start_select))
+        self.root.mainloop()
+
+
+# ── Tự kiểm thử end-to-end ───────────────────────────────────
+def selftest():
+    """Vẽ một cửa sổ có chữ tiếng Anh ở vị trí biết trước, chụp đúng vùng đó bằng đường chụp của ứng dụng,
+    gửi runtime thật và in kết quả. Thoát mã 0 khi có bản dịch tiếng Việt."""
+    enable_dpi_awareness()
+    root = tk.Tk()
+    root.overrideredirect(True)
+    root.attributes("-topmost", True)
+    x, y, w, h = 200, 200, 760, 180
+    root.geometry(f"{w}x{h}+{x}+{y}")
+    root.configure(bg="white")
+    tk.Label(root, text="Save your changes before closing the window.\nThe update costs $19.99 and requires version 2.4.",
+             bg="white", fg="black", font=("Segoe UI", -26), justify="left").place(x=20, y=30)
+    root.update()
+    time.sleep(0.5)
+    png, size = capture_png((x, y, x + w, y + h))
+    root.destroy()
+    print(f"captured {size[0]}x{size[1]} px")
+    rt = Runtime()
+    t0 = time.perf_counter()
+    res = rt.translate(png, "vi", lambda s: print("state", s), lambda: False)
+    print(f"end-to-end {time.perf_counter() - t0:.1f}s metrics={res['processingMetrics']}")
+    print(json.dumps({"source": res["sourceLanguage"], "paragraphs": [{k: p.get(k) for k in ("text", "translatedText", "boundingBox")}
+                                                                       for p in res["paragraphs"]], "warnings": res["warnings"]},
+                     ensure_ascii=False, indent=1))
+    ok = any(p.get("translatedText") for p in res["paragraphs"]) and res["sourceLanguage"] == "en"
+    sys.exit(0 if ok else 1)
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if "--selftest" in sys.argv:
+        selftest()
+        return
+    if not single_instance():
+        print("Screen Translator đang chạy.")
+        return
+    enable_dpi_awareness()
+    App().run()
+
+
+if __name__ == "__main__":
+    main()

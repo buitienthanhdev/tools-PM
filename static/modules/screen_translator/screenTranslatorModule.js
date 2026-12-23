@@ -1,0 +1,418 @@
+/**
+ * ZEROXAI — Screen Translator (trang trong hub, route /screen-translator)
+ * Dịch ảnh chụp màn hình (dán/kéo thả/chọn tệp, chọn vùng trên ảnh), cài đặt model & thuật ngữ,
+ * hướng dẫn cài ứng dụng Windows và tiện ích Chrome/Edge. Mọi lệnh gọi tới /api/screen-translator chỉ chạy
+ * khi trang mở ở 127.0.0.1 (máy chủ chặn truy cập qua tunnel).
+ */
+import { pageHero, panelHead } from '../../components/pageHero.js';
+
+const API = '/api/screen-translator';
+const LANGS = { vi: 'Tiếng Việt', en: 'English', zh: '中文', ja: '日本語', ko: '한국어', fr: 'Français', de: 'Deutsch', es: 'Español', th: 'ไทย' };
+const STAGES = { CREATED: 'Đang chuẩn bị…', PREPROCESSING: 'Đang xử lý ảnh…', OCR_PROCESSING: 'Đang đọc chữ…', LANGUAGE_DETECTION: 'Đang nhận diện ngôn ngữ…', TRANSLATING: 'AI đang dịch…', RESULT_MAPPING: 'Đang ghép kết quả…' };
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const isLocal = () => ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+
+const CSS = `
+.st-wrap{max-width:1180px;margin:0 auto;padding:0 24px 40px}
+.st-tabs{display:flex;gap:4px;margin:4px 0 16px;border-bottom:1px solid var(--border-primary)}
+.st-tabs button{border:0;background:none;padding:10px 14px;font:inherit;font-size:13.5px;color:var(--text-secondary);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.st-tabs button.on{color:var(--text-primary);border-bottom-color:var(--accent-primary);font-weight:600}
+.st-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:16px}
+@media(max-width:1180px){.st-grid{grid-template-columns:1fr}}
+.st-card{background:var(--bg-surface);border:1px solid var(--border-primary);border-radius:12px;padding:16px}
+.st-drop{border:1.5px dashed var(--border-strong);border-radius:10px;min-height:280px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:var(--text-secondary);text-align:center;padding:24px;cursor:pointer}
+.st-drop.over{border-color:var(--accent-primary);background:var(--accent-tint)}
+.st-stage{position:relative;display:inline-block;max-width:100%;user-select:none;cursor:crosshair;line-height:0}
+.st-stage img{max-width:100%;max-height:62vh;display:block;border-radius:6px;border:1px solid var(--border-primary)}
+.st-rect{position:absolute;border:2px solid var(--accent-primary);background:rgba(36,99,235,.08);pointer-events:none}
+.st-ovb{position:absolute;background:rgba(255,255,255,.96);color:#111;border-radius:3px;padding:1px 3px;line-height:1.2;box-shadow:0 0 0 1px rgba(36,99,235,.35);overflow:hidden;word-break:break-word;pointer-events:auto;cursor:default}
+.st-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.st-row label{font-size:12.5px;color:var(--text-secondary)}
+.st-select{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg-input);color:var(--text-primary)}
+.st-seg{display:inline-flex;border:1px solid var(--border-strong);border-radius:8px;overflow:hidden}
+.st-seg button{border:0;background:var(--bg-surface);padding:6px 10px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--text-secondary)}
+.st-seg button.on{background:var(--accent-tint);color:var(--accent-primary);font-weight:600}
+.st-out{font-size:14.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word;max-height:52vh;overflow:auto}
+.st-out p{margin:0 0 10px}
+.st-muted{color:var(--text-muted);font-size:12.5px}
+.st-warn{background:var(--status-warning-tint);color:#8a5a12;border-radius:8px;padding:8px 10px;font-size:12.5px;margin-top:10px}
+.st-err{color:var(--status-error)}
+.st-badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:99px;background:var(--status-success-tint);color:var(--status-success);font-weight:600}
+.st-badge.bad{background:rgba(217,72,72,.1);color:var(--status-error)}
+.st-spin{width:16px;height:16px;border:2px solid var(--border-strong);border-top-color:var(--accent-primary);border-radius:50%;animation:stspin .8s linear infinite;display:inline-block;vertical-align:-3px;margin-right:8px}
+@keyframes stspin{to{transform:rotate(360deg)}}
+.st-table{width:100%;border-collapse:collapse;font-size:13px}
+.st-table td{padding:8px 6px;border-top:1px solid var(--border-subtle);vertical-align:middle}
+.st-ta{width:100%;min-height:110px;font:inherit;font-size:13px;padding:8px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg-input);color:var(--text-primary)}
+.st-code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;background:var(--bg-surface-secondary);padding:2px 6px;border-radius:5px;word-break:break-all}
+.st-steps{margin:8px 0 0 18px;padding:0;font-size:13.5px;line-height:1.8}
+`;
+
+export const screenTranslatorModule = {
+  id: 'screen_translator',
+  name: 'Screen Translator',
+  route: '/screen-translator',
+  icon: '🈯',
+  category: 'Ngôn ngữ & Dịch',
+  description: 'Chọn một vùng màn hình, đọc chữ và dịch ngay trên máy.',
+  status: 'active',
+
+  _s: null,
+
+  render(el) {
+    this.unmount(el);
+    if (!document.getElementById('st-css')) {
+      const st = document.createElement('style');
+      st.id = 'st-css'; st.textContent = CSS; document.head.appendChild(st);
+    }
+    this._s = { el, tab: 'translate', token: null, caps: null, img: null, rect: null, job: null, result: null,
+      showOriginal: false, mode: 'popup', target: 'vi', error: null, code: null, stage: null, poll: null, testing: {} };
+    this._paste = (e) => {
+      const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/'));
+      if (f && this._s.tab === 'translate') { e.preventDefault(); this._setImage(f); }
+    };
+    document.addEventListener('paste', this._paste);
+    this._draw();
+    if (isLocal()) this._init();
+  },
+
+  unmount() {
+    if (this._paste) document.removeEventListener('paste', this._paste);
+    if (this._s?.poll) clearTimeout(this._s.poll);
+    if (this._s?.img?.url) URL.revokeObjectURL(this._s.img.url);
+    this._s = null;
+  },
+
+  async _call(path, opts = {}) {
+    const s = this._s;
+    if (!s.token) {
+      const p = await (await fetch(`${API}/pair`, { method: 'POST' })).json();
+      if (!p.token) throw Object.assign(new Error(p.error || 'Không ghép nối được'), { code: p.code });
+      s.token = p.token;
+    }
+    const r = await fetch(`${API}${path}`, { ...opts, headers: { ...(opts.headers || {}), 'X-ST-Token': s.token } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.ok === false) throw Object.assign(new Error(d.error || `HTTP ${r.status}`), { code: d.code });
+    return d;
+  },
+
+  async _init() {
+    try {
+      const c = await this._call('/capabilities');
+      if (!this._s) return;
+      Object.assign(this._s, { caps: c, target: c.settings.target_lang, mode: c.settings.display_mode });
+    } catch (e) {
+      if (!this._s) return;
+      this._s.error = e.message; this._s.code = e.code;
+    }
+    this._draw();
+  },
+
+  _draw() {
+    const s = this._s;
+    if (!s) return;
+    const hero = pageHero(this, {
+      title: 'Screen Translator',
+      sub: 'Chọn một vùng màn hình hoặc dán ảnh chụp: ZEROXAI đọc chữ và dịch ngay trên máy này. Ảnh và chữ không rời khỏi máy.',
+      word: '譯',
+      meta: ['OCR cục bộ', 'AI dịch cục bộ', 'Không lưu lịch sử'],
+    });
+    if (!isLocal()) {
+      s.el.innerHTML = `${hero}<div class="st-wrap"><div class="st-card">
+        <span class="st-badge bad">Chỉ dùng trên máy chủ</span>
+        <p style="margin:12px 0 0;font-size:14px;line-height:1.6">Screen Translator xử lý ảnh màn hình nên chỉ chạy khi mở trực tiếp trên máy chạy ZEROXAI,
+        tại <span class="st-code">http://127.0.0.1:5000/screen-translator</span>. Truy cập qua Internet bị chặn để ảnh chụp không đi qua mạng.</p></div></div>`;
+      return;
+    }
+    const tabs = [['translate', 'Dịch ảnh'], ['settings', 'Cài đặt & model'], ['apps', 'Ứng dụng Windows & tiện ích trình duyệt']];
+    s.el.innerHTML = `${hero}<div class="st-wrap">
+      <div class="st-tabs">${tabs.map(([k, v]) => `<button data-tab="${k}" class="${s.tab === k ? 'on' : ''}">${v}</button>`).join('')}</div>
+      <div id="stBody"></div></div>`;
+    s.el.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { s.tab = b.dataset.tab; this._draw(); }; });
+    const body = s.el.querySelector('#stBody');
+    if (s.tab === 'translate') this._drawTranslate(body);
+    else if (s.tab === 'settings') this._drawSettings(body);
+    else this._drawApps(body);
+  },
+
+  // ── Dịch ảnh ──────────────────────────────────────────────
+  _drawTranslate(body) {
+    const s = this._s;
+    const tr = s.caps?.translation;
+    const status = !s.caps ? (s.error ? `<span class="st-badge bad">${esc(s.error)}</span>` : '<span class="st-muted">Đang kiểm tra model…</span>')
+      : tr.ok ? `<span class="st-badge">● Cục bộ · ${esc(tr.model)}</span>` : `<span class="st-badge bad">Chưa dịch được: ${esc(tr.error)}</span>`;
+    body.innerHTML = `<div class="st-grid">
+      <div class="st-card">
+        ${panelHead('01', 'Ảnh', 'dán (Ctrl+V), kéo thả hoặc chọn tệp; kéo chuột trên ảnh để dịch một vùng')}
+        <div id="stImgArea" style="margin-top:12px"></div>
+      </div>
+      <div class="st-card">
+        ${panelHead('02', 'Bản dịch', '', status)}
+        <div class="st-row" style="margin:12px 0">
+          <label for="stTarget">Dịch sang</label>
+          <select id="stTarget" class="st-select">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === s.target ? 'selected' : ''}>${v}</option>`).join('')}</select>
+          <span class="st-seg" role="group" aria-label="Cách hiển thị">
+            <button data-mode="popup" class="${s.mode === 'popup' ? 'on' : ''}">Popup</button>
+            <button data-mode="overlay" class="${s.mode === 'overlay' ? 'on' : ''}">Dịch tại chỗ</button>
+          </span>
+        </div>
+        <div id="stOut"></div>
+      </div></div>`;
+    body.querySelector('#stTarget').onchange = (e) => { s.target = e.target.value; };
+    body.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { s.mode = b.dataset.mode; this._draw(); }; });
+    this._drawImage(body.querySelector('#stImgArea'));
+    this._drawOut(body.querySelector('#stOut'));
+  },
+
+  _drawImage(area) {
+    const s = this._s;
+    if (!s.img) {
+      area.innerHTML = `<label class="st-drop" id="stDrop"><input type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden id="stFile">
+        <b style="color:var(--text-primary);font-size:15px">Dán ảnh chụp màn hình (Ctrl+V)</b><span>hoặc kéo thả / bấm để chọn ảnh PNG, JPG, WebP</span>
+        <span class="st-muted">Muốn chọn vùng trực tiếp trên màn hình? Dùng ứng dụng Windows hoặc tiện ích trình duyệt (tab bên cạnh).</span></label>`;
+      const drop = area.querySelector('#stDrop');
+      area.querySelector('#stFile').onchange = (e) => e.target.files[0] && this._setImage(e.target.files[0]);
+      drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+      drop.ondragleave = () => drop.classList.remove('over');
+      drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) this._setImage(f); };
+      return;
+    }
+    const busy = !!s.job;
+    area.innerHTML = `<div class="st-stage" id="stStage"><img src="${s.img.url}" alt="Ảnh cần dịch" draggable="false"></div>
+      <div class="st-row" style="margin-top:12px">
+        <button class="btn btn-primary" id="stGo" ${busy || !s.caps?.translation?.ok ? 'disabled' : ''}>${s.rect ? 'Dịch vùng đã chọn' : 'Dịch toàn bộ ảnh'}</button>
+        ${s.rect ? '<button class="btn btn-secondary" id="stClear">Bỏ chọn vùng</button>' : ''}
+        <button class="btn btn-secondary" id="stNew" ${busy ? 'disabled' : ''}>Ảnh khác</button>
+        <span class="st-muted">${s.img.w} × ${s.img.h} px</span>
+      </div>`;
+    const stage = area.querySelector('#stStage');
+    const img = stage.querySelector('img');
+    const k = () => img.clientWidth / s.img.w; // px hiển thị / px ảnh
+    const box = (r, cls = 'st-rect') => {
+      const d = document.createElement('div'); d.className = cls;
+      Object.assign(d.style, { left: `${r.x * k()}px`, top: `${r.y * k()}px`, width: `${r.w * k()}px`, height: `${r.h * k()}px` });
+      return d;
+    };
+    const paint = () => {
+      stage.querySelectorAll('.st-rect,.st-ovb').forEach((n) => n.remove());
+      if (s.rect) stage.appendChild(box(s.rect));
+      if (s.result && s.mode === 'overlay') {
+        const off = s.result._offset || { x: 0, y: 0 };
+        for (const p of s.result.paragraphs) {
+          const bb = p.boundingBox;
+          const d = box({ x: bb.x + off.x, y: bb.y + off.y, w: Math.max(bb.width, 20), h: bb.height }, 'st-ovb');
+          d.style.height = 'auto'; d.style.minHeight = `${bb.height * k()}px`;
+          const t = s.showOriginal || !p.translatedText ? p.text : p.translatedText;
+          d.textContent = t; d.title = s.showOriginal ? (p.translatedText || '') : p.text;
+          stage.appendChild(d);
+          let fs = Math.max(10, Math.min(20, (bb.height * k()) / Math.max(1, p.blockIds.length) * 0.8));
+          d.style.fontSize = `${fs}px`;
+          while (d.scrollHeight > bb.height * k() + 2 && fs > 10) { fs -= 1; d.style.fontSize = `${fs}px`; }
+        }
+      }
+    };
+    img.onload = paint;
+    if (img.complete) paint();
+    let a = null;
+    stage.onpointerdown = (e) => {
+      if (busy) return;
+      const b = img.getBoundingClientRect();
+      a = { x: (e.clientX - b.left) / k(), y: (e.clientY - b.top) / k() };
+      stage.setPointerCapture(e.pointerId);
+    };
+    stage.onpointermove = (e) => {
+      if (!a) return;
+      const b = img.getBoundingClientRect();
+      const x = Math.min(Math.max(0, (e.clientX - b.left) / k()), s.img.w), y = Math.min(Math.max(0, (e.clientY - b.top) / k()), s.img.h);
+      s.rect = { x: Math.round(Math.min(a.x, x)), y: Math.round(Math.min(a.y, y)), w: Math.round(Math.abs(x - a.x)), h: Math.round(Math.abs(y - a.y)) };
+      paint();
+    };
+    stage.onpointerup = () => {
+      if (!a) return;
+      a = null;
+      if (s.rect && (s.rect.w < 12 || s.rect.h < 12)) s.rect = null;
+      this._draw();
+    };
+    area.querySelector('#stGo').onclick = () => this._translate();
+    area.querySelector('#stClear')?.addEventListener('click', () => { s.rect = null; this._draw(); });
+    area.querySelector('#stNew').onclick = () => { URL.revokeObjectURL(s.img.url); Object.assign(s, { img: null, rect: null, result: null, error: null }); this._draw(); };
+  },
+
+  _drawOut(out) {
+    const s = this._s;
+    if (s.job) {
+      out.innerHTML = `<div style="padding:8px 0"><span class="st-spin"></span>${esc(STAGES[s.stage] || 'Đang xử lý…')}</div>
+        <div class="st-muted">Xử lý ngay trên máy này. Lần đầu có thể mất 20–40 giây để nạp model.</div>
+        <div class="st-row" style="margin-top:12px"><button class="btn btn-secondary" id="stCancel">Huỷ</button></div>`;
+      out.querySelector('#stCancel').onclick = () => this._call(`/jobs/${s.job}/cancel`, { method: 'POST' }).catch(() => {});
+      return;
+    }
+    if (s.error && s.caps) {
+      out.innerHTML = `<div class="st-err">${esc(s.error)}</div>`;
+      return;
+    }
+    if (!s.result) {
+      out.innerHTML = `<div class="st-muted" style="padding:8px 0">${s.img ? 'Bấm "Dịch" để bắt đầu.' : 'Chưa có ảnh.'}</div>`;
+      return;
+    }
+    const r = s.result;
+    const paras = r.paragraphs;
+    const text = (orig) => paras.map((p) => (orig || !p.translatedText ? p.text : p.translatedText)).join('\n\n');
+    const src = r.sourceLanguage ? (LANGS[r.sourceLanguage] || r.sourceLanguage) : 'không rõ';
+    out.innerHTML = `<div class="st-muted" style="margin-bottom:8px">Ngôn ngữ gốc: ${esc(src)} → ${esc(LANGS[r.targetLanguage])} · ${(r.processingMetrics.totalMs / 1000).toFixed(1)} giây</div>
+      ${s.mode === 'overlay' ? '<div class="st-muted" style="margin-bottom:8px">Bản dịch đang hiển thị ngay trên ảnh.</div>' : ''}
+      <div class="st-out">${paras.length ? paras.map((p) => `<p>${esc(s.showOriginal || !p.translatedText ? p.text : p.translatedText)}</p>`).join('') : '<span class="st-muted">Không tìm thấy chữ.</span>'}</div>
+      ${r.warnings.length ? `<div class="st-warn">${r.warnings.map(esc).join('<br>')}</div>` : ''}
+      <div class="st-row" style="margin-top:12px">
+        <button class="btn btn-primary" id="stCopy" ${paras.some((p) => p.translatedText) ? '' : 'disabled'}>Sao chép bản dịch</button>
+        <button class="btn btn-secondary" id="stCopyO">Sao chép gốc</button>
+        <button class="btn btn-secondary" id="stToggle">${s.showOriginal ? 'Xem bản dịch' : 'Xem gốc'}</button>
+        <button class="btn btn-secondary" id="stAgain">Dịch lại</button>
+      </div>`;
+    const copy = (orig, btn) => navigator.clipboard.writeText(text(orig)).then(() => { const t = btn.textContent; btn.textContent = 'Đã sao chép'; setTimeout(() => { btn.textContent = t; }, 1300); });
+    out.querySelector('#stCopy').onclick = (e) => copy(false, e.target);
+    out.querySelector('#stCopyO').onclick = (e) => copy(true, e.target);
+    out.querySelector('#stToggle').onclick = () => { s.showOriginal = !s.showOriginal; this._draw(); };
+    out.querySelector('#stAgain').onclick = () => this._translate();
+  },
+
+  _setImage(file) {
+    const s = this._s;
+    if (!/^image\/(png|jpeg|webp|bmp)$/.test(file.type)) { s.error = 'Chỉ nhận ảnh PNG, JPG, WebP hoặc BMP.'; this._draw(); return; }
+    if (s.img?.url) URL.revokeObjectURL(s.img.url);
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = () => { if (!this._s) return; Object.assign(s, { img: { file, url, w: im.naturalWidth, h: im.naturalHeight }, rect: null, result: null, error: null }); this._draw(); };
+    im.onerror = () => { s.error = 'Không đọc được ảnh.'; this._draw(); };
+    im.src = url;
+  },
+
+  async _crop() {
+    const s = this._s;
+    if (!s.rect) return { blob: s.img.file, offset: { x: 0, y: 0 } };
+    const bmp = await createImageBitmap(s.img.file);
+    const c = document.createElement('canvas');
+    c.width = s.rect.w; c.height = s.rect.h;
+    c.getContext('2d').drawImage(bmp, s.rect.x, s.rect.y, s.rect.w, s.rect.h, 0, 0, s.rect.w, s.rect.h);
+    bmp.close();
+    return { blob: await new Promise((r) => c.toBlob(r, 'image/png')), offset: { x: s.rect.x, y: s.rect.y } };
+  },
+
+  async _translate() {
+    const s = this._s;
+    s.error = null; s.result = null; s.stage = 'CREATED';
+    try {
+      const { blob, offset } = await this._crop();
+      const fd = new FormData();
+      fd.append('image', blob, 'image.png');
+      fd.append('target', s.target);
+      const { job } = await this._call('/jobs', { method: 'POST', body: fd });
+      s.job = job.id;
+      this._draw();
+      const tick = async () => {
+        if (!this._s || s.job !== job.id) return;
+        try {
+          const { job: j } = await this._call(`/jobs/${job.id}`);
+          if (!this._s) return;
+          if (j.state === 'COMPLETED') { s.job = null; s.result = { ...j.result, _offset: offset }; this._draw(); return; }
+          if (['FAILED', 'CANCELLED', 'TIMEOUT'].includes(j.state)) { s.job = null; s.error = j.state === 'CANCELLED' ? 'Đã huỷ.' : (j.error || j.state); this._draw(); return; }
+          if (j.state !== s.stage) { s.stage = j.state; this._draw(); }
+          s.poll = setTimeout(tick, 700);
+        } catch (e) { s.job = null; s.error = e.message; this._draw(); }
+      };
+      s.poll = setTimeout(tick, 600);
+    } catch (e) {
+      s.job = null; s.error = e.message; this._draw();
+    }
+  },
+
+  // ── Cài đặt ───────────────────────────────────────────────
+  _drawSettings(body) {
+    const s = this._s;
+    const c = s.caps;
+    if (!c) { body.innerHTML = `<div class="st-card">${s.error ? `<div class="st-err">${esc(s.error)}</div>` : '<span class="st-spin"></span>Đang tải…'}</div>`; return; }
+    const gl = Object.entries(c.settings.glossary || {}).map(([k, v]) => `${k} = ${v}`).join('\n');
+    body.innerHTML = `<div class="st-grid">
+      <div class="st-card">
+        ${panelHead('01', 'Model cục bộ')}
+        <table class="st-table" style="margin-top:10px">
+          <tr><td>Đọc chữ (OCR)</td><td><b>${esc(c.ocr.engine)}</b> · ${c.ocr.languages.map((l) => LANGS[l] || l).join(', ')}<div class="st-muted">${esc(c.ocr.note)}</div></td></tr>
+          <tr><td>AI dịch</td><td>${c.translation.ok ? `<span class="st-badge">● ${esc(c.translation.model)} · Ollama trên máy này</span>` : `<span class="st-badge bad">${esc(c.translation.error)}</span>`}</td></tr>
+          <tr><td>Quyền riêng tư</td><td>Chỉ chạy cục bộ · không lưu ảnh · không lưu lịch sử dịch</td></tr>
+        </table>
+        ${panelHead('02', 'Ngôn ngữ đích', 'chỉ ngôn ngữ đã kiểm chứng với model hiện tại mới có dấu ✓')}
+        <table class="st-table" style="margin-top:10px">${c.targets.map((t) => `<tr>
+          <td>${esc(t.name)}</td>
+          <td>${t.verified ? `<span class="st-badge">✓ Đã kiểm chứng</span>` : '<span class="st-muted">Chưa kiểm chứng</span>'}</td>
+          <td style="text-align:right"><button class="btn btn-secondary btn-sm" data-test="${t.id}" ${s.testing[t.id] || !c.translation.ok ? 'disabled' : ''}>${s.testing[t.id] ? 'Đang thử…' : 'Chạy kiểm tra'}</button></td></tr>
+          ${s.testing[`${t.id}_out`] ? `<tr><td colspan="3" class="st-muted">${esc(s.testing[`${t.id}_out`])}</td></tr>` : ''}`).join('')}</table>
+      </div>
+      <div class="st-card">
+        ${panelHead('03', 'Mặc định')}
+        <div class="st-row" style="margin:12px 0">
+          <label for="sDef">Dịch sang</label><select id="sDef" class="st-select">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === c.settings.target_lang ? 'selected' : ''}>${v}</option>`).join('')}</select>
+          <label for="sMode">Hiển thị</label><select id="sMode" class="st-select"><option value="popup">Popup</option><option value="overlay" ${c.settings.display_mode === 'overlay' ? 'selected' : ''}>Dịch tại chỗ</option></select>
+        </div>
+        ${panelHead('04', 'Bảng thuật ngữ', 'mỗi dòng: thuật ngữ = bản dịch')}
+        <textarea id="sGloss" class="st-ta" style="margin-top:10px" placeholder="Invoice = Hoá đơn">${esc(gl)}</textarea>
+        <div style="margin-top:12px"><label class="st-muted" for="sKeep">Giữ nguyên, không dịch (phân cách bằng dấu phẩy)</label>
+        <input id="sKeep" class="st-select" style="width:100%;margin-top:6px" value="${esc((c.settings.preserve_terms || []).join(', '))}" placeholder="ZEROXAI, Kubernetes"></div>
+        <div class="st-row" style="margin-top:14px"><button class="btn btn-primary" id="sSave">Lưu cài đặt</button><span id="sMsg" class="st-muted"></span></div>
+      </div></div>`;
+    body.querySelectorAll('[data-test]').forEach((b) => { b.onclick = () => this._selftest(b.dataset.test); });
+    body.querySelector('#sSave').onclick = async () => {
+      const glossary = {};
+      for (const line of body.querySelector('#sGloss').value.split('\n')) {
+        const i = line.indexOf('=');
+        if (i > 0 && line.slice(0, i).trim()) glossary[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+      }
+      const preserve_terms = body.querySelector('#sKeep').value.split(',').map((x) => x.trim()).filter(Boolean);
+      const msg = body.querySelector('#sMsg');
+      try {
+        await this._call('/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target_lang: body.querySelector('#sDef').value, display_mode: body.querySelector('#sMode').value, glossary, preserve_terms }) });
+        msg.textContent = 'Đã lưu.';
+        await this._init();
+      } catch (e) { msg.textContent = e.message; msg.className = 'st-err'; }
+    };
+  },
+
+  async _selftest(t) {
+    const s = this._s;
+    s.testing[t] = true; s.testing[`${t}_out`] = ''; this._draw();
+    try {
+      const r = await this._call('/selftest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: t }) });
+      s.testing[`${t}_out`] = `Mẫu: "${r.sample}" (${(r.ms / 1000).toFixed(1)} giây)`;
+    } catch (e) {
+      if (!this._s) return;
+      s.testing[`${t}_out`] = e.message.startsWith('HTTP') ? 'Kiểm tra không đạt.' : e.message;
+    }
+    if (!this._s) return;
+    s.testing[t] = false;
+    await this._init();
+  },
+
+  // ── Ứng dụng ──────────────────────────────────────────────
+  _drawApps(body) {
+    body.innerHTML = `<div class="st-grid">
+      <div class="st-card">
+        ${panelHead('01', 'Ứng dụng Windows', 'dịch mọi vùng trên mọi màn hình')}
+        <ol class="st-steps">
+          <li>Chạy <span class="st-code">D:\\tools PM\\tools PM\\modules\\screen_translator\\desktop\\ScreenTranslator.vbs</span> (nhấp đúp).</li>
+          <li>Nút tròn <b>文</b> hiện ở mép phải màn hình. Kéo để đổi chỗ; bấm để chọn vùng, hoặc nhấn <b>Ctrl+Alt+T</b>.</li>
+          <li>Kéo chọn vùng chữ, kết quả hiện ở popup hoặc ngay trên vùng đó. Esc để huỷ.</li>
+          <li>Chuột phải vào nút để mở cài đặt hoặc thoát.</li>
+        </ol>
+        <p class="st-muted" style="margin-top:10px">ZEROXAI phải đang chạy trên máy này. Ứng dụng không cần Internet.</p>
+      </div>
+      <div class="st-card">
+        ${panelHead('02', 'Tiện ích Chrome / Edge', 'dịch vùng trên trang web')}
+        <ol class="st-steps">
+          <li>Mở <span class="st-code">chrome://extensions</span> (Edge: <span class="st-code">edge://extensions</span>), bật <b>Chế độ nhà phát triển</b>.</li>
+          <li>Bấm <b>Tải tiện ích đã giải nén</b>, chọn thư mục <span class="st-code">D:\\tools PM\\tools PM\\modules\\screen_translator\\extension</span>.</li>
+          <li>Bấm biểu tượng tiện ích hoặc <b>Alt+Shift+T</b> trên trang cần dịch, rồi kéo chọn vùng.</li>
+        </ol>
+        <p class="st-muted" style="margin-top:10px">Tiện ích chỉ nói chuyện với 127.0.0.1:5000. Không chạy trên trang nội bộ của trình duyệt (chrome://, edge://), cửa hàng tiện ích và trình xem PDF.</p>
+      </div></div>`;
+  },
+};

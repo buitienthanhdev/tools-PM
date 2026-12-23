@@ -20,6 +20,11 @@
   "description": "Nhận dạng giọng nói, tổng hợp giọng"
  },
  {
+  "id": "language",
+  "name": "Ngôn ngữ & Dịch",
+  "description": "Dịch màn hình, dịch tài liệu"
+ },
+ {
   "id": "finance",
   "name": "Tài chính",
   "description": "Kế toán, thuế, đầu tư, giao dịch"

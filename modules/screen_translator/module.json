@@ -1,0 +1,16 @@
+{
+ "id": "screen_translator",
+ "name": "Screen Translator",
+ "category": "language",
+ "route": "/screen-translator",
+ "icon": "🈯",
+ "description": "Chọn một vùng màn hình, đọc chữ và dịch sang tiếng Việt ngay trên máy (OCR + AI cục bộ, không gửi dữ liệu ra ngoài).",
+ "autoload": true,
+ "backend": {
+  "module": "api"
+ },
+ "frontend": {
+  "path": "/modules/screen_translator/screenTranslatorModule.js",
+  "export": "screenTranslatorModule"
+ }
+}
