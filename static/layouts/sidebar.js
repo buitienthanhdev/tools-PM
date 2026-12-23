@@ -1,7 +1,7 @@
 /* ============================================================
    SONXIT — Collapsible macOS Left Sidebar (3 Exact Sections)
    1. WORKSPACE: Home, AI Assistant, Projects, Files & Assets
-   2. APPLICATIONS: All 13 AI tools with live 3-dot working indicator
+   2. APPLICATIONS: công cụ nhóm theo hạng mục (thu gọn được) + chấm 3 điểm khi đang chạy
    3. SYSTEM: Tài khoản, Quản trị, Tình trạng máy
    ============================================================ */
 
@@ -15,20 +15,23 @@ import { moduleIcon, svgIcon } from '../components/icons.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const APP_ORDER = [
-  'whisper',
-  'voxcpm',
-  'image',
-  'genreport',
-  'legal',
-  'spacet',
-  'reviewingcv',
-  'accounting',
-  'video',
-  'trading',
-  'worldview',
-  'webdesigner',
-];
+// Module đã có chỗ riêng ở mục Workspace/System nên không lặp lại trong các nhóm hạng mục
+const NOT_APPS = new Set(['catalog', 'chat', 'studio', 'projects', 'files', 'apps', 'system', 'ai_hub', 'admin', 'login']);
+const COLLAPSED_KEY = 'sx.sidebar.collapsedCats';
+const readCollapsed = () => { try { return new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '[]')); } catch { return new Set(); } };
+const writeCollapsed = (set) => { try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...set])); } catch { /* bỏ qua */ } };
+
+/** Nhóm ứng dụng theo hạng mục (thứ tự theo modules/categories.json); công cụ mới thả vào modules/ tự có mặt. */
+function appGroups(match) {
+  const cats = moduleRegistry.categories || [];
+  const mods = moduleRegistry.getAllModules().filter((m) => !m.hidden && !NOT_APPS.has(m.id) && match(m));
+  const groups = new Map(cats.map((c) => [c.id, { id: c.id, name: c.name, items: [] }]));
+  for (const m of mods) {
+    const g = groups.get(m.categoryId) || groups.get('other') || groups.set('other', { id: 'other', name: 'Khác', items: [] }).get('other');
+    g.items.push(m);
+  }
+  return [...groups.values()].filter((g) => g.items.length);
+}
 
 export function renderSidebar(containerEl) {
   let filterText = '';
@@ -57,10 +60,7 @@ export function renderSidebar(containerEl) {
       { id: 'files', name: 'Files & Assets', route: '/files', icon: 'files', badge: workspaceStore.files.length || '' },
     ];
 
-    // Section 2: APPLICATIONS (exact order of all 13 AI tools)
-    const appMods = APP_ORDER
-      .map((id) => moduleRegistry.getModuleById(id))
-      .filter((m) => m && !m.hidden);
+    // Section 2: APPLICATIONS — nhóm theo hạng mục
 
     // Section 3: SYSTEM
     const systemNav = [
@@ -87,7 +87,9 @@ export function renderSidebar(containerEl) {
     };
 
     const fWorkspace = workspaceNav.filter(match);
-    const fApps = appMods.filter(match);
+    const groups = appGroups(match);
+    const appCount = groups.reduce((n, g) => n + g.items.length, 0);
+    const collapsed = readCollapsed();
     const fSystem = systemNav.filter(match);
 
     containerEl.innerHTML = `
@@ -111,15 +113,24 @@ export function renderSidebar(containerEl) {
               </ul>
             </div>` : ''}
 
-          ${fApps.length ? `
+          ${groups.length ? `
             <div class="mac-nav-group">
               <div class="mac-nav-group-label">
                 <span>Applications</span>
-                <span class="mac-nav-badge">${fApps.length}</span>
+                <span class="mac-nav-badge">${appCount}</span>
               </div>
-              <ul class="mac-nav-list">
-                ${fApps.map((m) => navItem(m, moduleIcon(m, 16, 1.85), workingSet.has(m.id))).join('')}
-              </ul>
+              ${groups.map((g) => {
+                const isOpen = !!q || !collapsed.has(g.id) || g.items.some((m) => m.route.toLowerCase() === activeRoute);
+                return `
+              <button type="button" class="mac-nav-cat" data-cat="${esc(g.id)}" aria-expanded="${isOpen}">
+                <span class="mac-nav-cat-chev">${isOpen ? '▾' : '▸'}</span>
+                <span>${esc(g.name)}</span>
+                <span class="mac-nav-badge">${g.items.length}</span>
+              </button>
+              ${isOpen ? `<ul class="mac-nav-list mac-nav-cat-list">
+                ${g.items.map((m) => navItem(m, moduleIcon(m, 16, 1.85), workingSet.has(m.id))).join('')}
+              </ul>` : ''}`;
+              }).join('')}
             </div>` : ''}
 
           ${fSystem.length ? `
@@ -140,6 +151,16 @@ export function renderSidebar(containerEl) {
 
     containerEl.querySelectorAll('.mac-nav-btn[data-route]').forEach((btn) => {
       btn.addEventListener('click', () => router.navigate(btn.dataset.route));
+    });
+
+    containerEl.querySelectorAll('.mac-nav-cat').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const set = readCollapsed();
+        const id = btn.dataset.cat;
+        if (set.has(id)) set.delete(id); else set.add(id);
+        writeCollapsed(set);
+        build();
+      });
     });
 
     containerEl.querySelector('#sidebarCollapseBtn')?.addEventListener('click', () => {

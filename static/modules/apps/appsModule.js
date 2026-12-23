@@ -49,6 +49,12 @@ export const appsModule = {
       return true;
     });
 
+    // Xếp theo hạng mục; ở tab All chèn tiêu đề từng hạng mục để dễ tìm
+    filtered.sort((a, b) => (order.indexOf(a.category) + 1 || 99) - (order.indexOf(b.category) + 1 || 99));
+    const showHeads = this._category === 'All' && !q;
+    const head = (m, i) => (showHeads && (i === 0 || filtered[i - 1].category !== m.category)
+      ? `<h2 class="sx-apps-cat" style="grid-column:1/-1;font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted);margin:${i ? '14px' : '0'} 0 2px;">${esc(m.category)}</h2>` : '');
+
     containerEl.innerHTML = `
       <div class="sx-page-header">
         <div>
@@ -74,9 +80,9 @@ export const appsModule = {
 
       ${this._view === 'grid' ? `
         <div class="sx-apps-grid">
-          ${filtered.map((m) => {
+          ${filtered.map((m, i) => {
             const fav = globalStore.isFavorite(m.id);
-            return `
+            return `${head(m, i)}
               <article class="sx-app-card">
                 <div class="sx-app-card-top">
                   <span class="sx-app-icon">${moduleIcon(m, 20, 1.85)}</span>
@@ -99,9 +105,9 @@ export const appsModule = {
           }).join('')}
         </div>` : `
         <div class="sx-card" style="padding:8px;">
-          ${filtered.map((m) => {
+          ${filtered.map((m, i) => {
             const fav = globalStore.isFavorite(m.id);
-            return `
+            return `${head(m, i)}
               <div class="sx-list-row" style="cursor:default;">
                 <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
                   <span class="sx-app-icon" style="width:34px;height:34px;flex-shrink:0;">${moduleIcon(m, 17, 1.85)}</span>

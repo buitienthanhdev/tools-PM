@@ -407,6 +407,7 @@
 
 .mac-sidebar.collapsed .mac-sidebar-search-wrap,
 .mac-sidebar.collapsed .mac-nav-group-label,
+.mac-sidebar.collapsed .mac-nav-cat,
 .mac-sidebar.collapsed .mac-nav-label,
 .mac-sidebar.collapsed .mac-nav-badge,
 .mac-sidebar.collapsed .mac-sidebar-footer-text {
@@ -434,6 +435,26 @@
   align-items: center;
   justify-content: space-between;
 }
+
+.mac-nav-cat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 10px;
+  margin-top: 6px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  border-radius: 6px;
+}
+.mac-nav-cat:hover { background: var(--bg-hover, rgba(127,127,127,.1)); }
+.mac-nav-cat .mac-nav-badge { margin-left: auto; }
+.mac-nav-cat-chev { width: 10px; font-size: 10px; color: var(--text-muted); }
 
 .mac-nav-list {
   list-style: none;
