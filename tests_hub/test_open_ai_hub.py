@@ -99,7 +99,7 @@ def test_unified_ai_invoke_and_inline_base64_file(client):
     )
     assert r2.status_code == 200
     d2 = r2.get_json()
-    assert d2["ok"] is True and d2["artifacts"][0]["full_url"].endswith(".xlsx")
+    assert d2["ok"] is True and d2["artifacts"][0]["full_url"].split("?")[0].endswith(".xlsx")
     # Artifact download is open without login
     dl = client.get(d2["artifacts"][0]["url"])
     assert dl.status_code == 200 and len(dl.data) > 100

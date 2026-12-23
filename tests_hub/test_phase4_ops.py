@@ -193,3 +193,20 @@ def test_worker_retries_crash_once(tmp_path, monkeypatch):
         "print('\\n@@RESULT@@ '+json.dumps({'ok':True,'result':{'v':1}}))\n" % str(flag))
     monkeypatch.setattr(gpu_worker, "_MAIN", str(script))
     assert gpu_worker.run("x", {}, timeout=30) == {"v": 1}
+
+
+def test_linksign_rewrites_and_enforces(tmp_path, monkeypatch):
+    import base64
+    import app as hub
+    from core import jobs, linksign
+    from routes import workspace
+    monkeypatch.setattr(workspace, "UPLOAD_DIR", jobs.UPLOAD_DIR)
+    t = linksign.sign_text('{"u":"/uploads/a_1.png","f":"http://h.vn/uploads/b.pdf","s":"/uploads/c.txt?exp=1&sig=x","m":"![x](/uploads/d.png)"}')
+    assert t.count("sig=") == 4 and "/uploads/c.txt?exp=1&sig=x" in t and "d.png?exp=" in t and "http://h.vn/uploads/b.pdf?exp=" in t
+    c = hub.app.test_client()
+    up = c.post("/api/ai/upload", json={"file_base64": base64.b64encode(b"hello").decode(), "filename": "h.txt"}).get_json()
+    f = up.get("file") or up
+    assert "sig=" in f["url"]                              # API trả link đã ký
+    assert c.get(f["url"]).status_code == 200              # link ký tải được
+    assert c.get("/uploads/" + f["stored_name"]).status_code == 403   # link thô bị chặn
+    assert c.get(f["url"].replace("sig=", "sig=0")).status_code == 403  # sai chữ ký

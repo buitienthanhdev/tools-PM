@@ -101,4 +101,4 @@ def verify(stored_name, exp, sig):
 
 
 def signature_required():
-    return bool((config.get().get("uploads") or {}).get("require_signature"))
+    return bool((config.get().get("uploads") or {}).get("require_signature", True))

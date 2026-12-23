@@ -16,7 +16,7 @@ for _stream in (sys.stdout, sys.stderr):
 from flask import Flask, request
 from flask_cors import CORS
 
-from core import analytics, auth, quota, ratelimit
+from core import analytics, auth, linksign, quota, ratelimit
 
 # ── Path Setup ───────────────────────────────────────────────
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -68,6 +68,7 @@ def _llm_owner():
     llm_usage.set_owner(u["email"] if u else None)
 
 
+linksign.init_app(app)  # ký mọi link /uploads/... trong phản hồi JSON/SSE (đi kèm uploads.require_signature)
 quota.init_app(app)
 ratelimit.init_app(app)  # 429 khi một IP gọi quá nhiều (audit 2026-12-23 S-3)
 analytics.init_app(app)  # theo dõi truy cập cho dashboard quản trị (data/analytics/)
