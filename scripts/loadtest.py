@@ -18,7 +18,7 @@ def run(url, threads=10, seconds=5):
         while time.time() < stop:
             t = time.perf_counter()
             try:
-                code = urllib.request.urlopen(url, timeout=30).status
+                code = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "zeroxai-loadtest/1.0"}), timeout=30).status
             except urllib.error.HTTPError as e:
                 code = e.code
             except Exception:
