@@ -181,3 +181,15 @@ def test_container_sandbox_isolation(tmp_path):
     import subprocess
     with pytest.raises(subprocess.TimeoutExpired):
         py_container.run(str(tmp_path / "slow.py"), str(tmp_path), timeout=3)
+
+
+def test_worker_retries_crash_once(tmp_path, monkeypatch):
+    from core import gpu_worker
+    flag = tmp_path / "flag"
+    script = tmp_path / "w.py"
+    script.write_text(
+        "import os,sys,json\nf=%r\n"
+        "if not os.path.exists(f):\n    open(f,'w').write('1'); os._exit(3)\n"
+        "print('\\n@@RESULT@@ '+json.dumps({'ok':True,'result':{'v':1}}))\n" % str(flag))
+    monkeypatch.setattr(gpu_worker, "_MAIN", str(script))
+    assert gpu_worker.run("x", {}, timeout=30) == {"v": 1}

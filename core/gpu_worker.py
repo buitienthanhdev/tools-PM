@@ -27,8 +27,19 @@ def enabled(kind: str) -> bool:
     return bool((config.get().get("gpu_isolation") or {}).get(kind, True))
 
 
-def run(kind: str, payload: dict, timeout: int | None = None) -> dict:
-    """Chạy worker và trả `result`. Ném WorkerError nếu worker báo lỗi/quá hạn/chết."""
+def run(kind: str, payload: dict, timeout: int | None = None, retries: int = 1) -> dict:
+    """Chạy worker và trả `result`. Tiến trình chết bất thường (crash/OOM, không có kết quả) thì thử lại `retries` lần;
+    lỗi do chính tác vụ (tệp hỏng...) hoặc quá hạn thì không thử lại. Ném WorkerError khi thất bại."""
+    for attempt in range(retries + 1):
+        try:
+            return _run_once(kind, payload, timeout)
+        except WorkerError as e:
+            if attempt >= retries or "thoát bất thường" not in str(e):
+                raise
+            print(f"[gpu_worker] {kind} chết bất thường, thử lại ({attempt + 1}/{retries})")
+
+
+def _run_once(kind: str, payload: dict, timeout: int | None = None) -> dict:
     timeout = timeout or int(config.get().get("gpu_worker_timeout", 3600))
     try:
         p = subprocess.Popen([sys.executable, _MAIN, kind], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
