@@ -366,6 +366,8 @@ def _resolve_tool_name(raw_name: str) -> str | None:
 
 
 def _public_tool_list() -> list[dict]:
+    from core import module_manifest
+
     base = _base_url()
     items = []
     for dot_name, spec in tool_registry.TOOLS.items():
@@ -384,6 +386,7 @@ def _public_tool_list() -> list[dict]:
                 "name": dot_name,
                 "mcp_name": mcp_id,
                 "module": spec.get("module_id"),
+                "category": module_manifest.tool_category(dot_name, spec.get("module_id")),
                 "description": spec.get("description", ""),
                 "inputSchema": schema,
                 "invoke_url": f"{base}/api/ai/tools/{mcp_id}",

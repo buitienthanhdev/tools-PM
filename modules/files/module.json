@@ -1,0 +1,8 @@
+{
+ "id": "files",
+ "name": "Tệp",
+ "category": "platform",
+ "route": "/files",
+ "description": "Thư mục tệp",
+ "builtin": true
+}

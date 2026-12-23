@@ -1,0 +1,8 @@
+{
+ "id": "chat",
+ "name": "AI Assistant",
+ "category": "platform",
+ "route": "/chat",
+ "description": "Trò chuyện với ZEROXAI, điều phối công cụ",
+ "builtin": true
+}

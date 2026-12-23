@@ -53,6 +53,19 @@ def manifests():
     return out
 
 
+def tool_category(name, module_id=None):
+    """Hạng mục của một công cụ AI (tool): modules/tool_categories.json → hạng mục của module sở hữu → 'other'.
+    Tool mới chỉ cần thêm một dòng vào tool_categories.json (hoặc thuộc về module đã có manifest)."""
+    cat_ids = {c["id"] for c in categories()}
+    explicit = (_load_json(os.path.join(MODULES_DIR, "tool_categories.json")) or {}).get(name)
+    if explicit in cat_ids:
+        return explicit
+    for m in manifests():
+        if m["id"] == module_id:
+            return m["category"]
+    return _FALLBACK
+
+
 def load_backends(app):
     """Nạp backend của các công cụ autoload. Lỗi một công cụ không làm sập server."""
     import importlib

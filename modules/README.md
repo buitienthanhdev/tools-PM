@@ -22,3 +22,7 @@ Mỗi công cụ là một thư mục `modules/<tên>/` có file `module.json`. 
 - Công cụ có sẵn (`"builtin": true`) chỉ dùng manifest để xếp hạng mục; việc nối dây vẫn ở `app.py` / `static/js/main.js`.
 - Danh sách hạng mục + công cụ: `GET /api/modules`. Trang `/apps` nhóm theo hạng mục này.
 - Khởi động lại server sau khi thêm. Quyền theo công cụ (`auth.MODULES`) chưa đọc từ manifest.
+
+## Công cụ AI (tool) của agent
+
+Hạng mục của từng tool nằm ở `modules/tool_categories.json` (`"tên.tool": "hạng mục"`). Tool không có dòng ở đó sẽ lấy hạng mục của module sở hữu nó, nếu không có thì vào "Khác". Hạng mục xuất hiện trong `GET /api/modules` (`tools`), `/api/workspace/capabilities` và `/api/ai/tools`.

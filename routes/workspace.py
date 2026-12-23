@@ -140,7 +140,10 @@ def api_capabilities():
     if features.get("accounting"):
         caps.append({"id": "accounting", "title": "Phân tích chứng từ kế toán", "subtitle": "Kế toán AI", "route": "/accounting", "icon": "accounting", "prompt": "Đối soát hóa đơn, sao kê và đề xuất định khoản"})
     skills = [{"id": s["id"], "name": s["name"], "description": s["description"], "tools": s["tools"]} for s in skills_loader.list_skills()]
-    tools = [{"name": k, "module_id": v["module_id"], "description": v["description"]} for k, v in tool_registry.TOOLS.items()]
+    from core import module_manifest
+
+    tools = [{"name": k, "module_id": v["module_id"], "category": module_manifest.tool_category(k, v["module_id"]),
+              "description": v["description"]} for k, v in tool_registry.TOOLS.items()]
     data = {
         "capabilities": caps,
         "ollama_models": [LOCKED_CHAT_MODEL],

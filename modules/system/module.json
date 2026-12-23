@@ -1,0 +1,8 @@
+{
+ "id": "system",
+ "name": "Trạng thái hệ thống",
+ "category": "platform",
+ "route": "/system-status",
+ "description": "Giám sát máy chủ, GPU, công cụ",
+ "builtin": true
+}

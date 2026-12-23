@@ -487,7 +487,11 @@ def list_modules():
     from core import module_manifest
 
     ms = [{k: v for k, v in m.items() if k != "dir"} for m in module_manifest.manifests()]
-    return jsonify({"categories": module_manifest.categories(), "modules": ms})
+    from core import tool_registry
+
+    tools = [{"name": k, "category": module_manifest.tool_category(k, v.get("module_id")), "description": v["description"]}
+             for k, v in tool_registry.TOOLS.items()]
+    return jsonify({"categories": module_manifest.categories(), "modules": ms, "tools": tools})
 
 
 # ── Serve Uploads ─────────────────────────────────────────────
