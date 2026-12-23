@@ -19,6 +19,7 @@ param(
     [switch]$SkipVideo      # triển khai nhưng không bật Video Workspace
 )
 $ErrorActionPreference = "Stop"
+$env:PYTHONIOENCODING = "utf-8"  # script Python in tiếng Việt khi chạy qua đường ống (cp1252 làm setup_video_workspace.py lỗi UnicodeEncodeError)
 $Py = Join-Path $Prod ".venv\Scripts\python.exe"
 $Cfg = Join-Path $Prod "data\config.json"
 
