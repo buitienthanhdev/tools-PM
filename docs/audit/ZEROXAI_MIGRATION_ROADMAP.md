@@ -48,3 +48,17 @@ Trace LLM (Langfuse tự host hoặc mở rộng `analytics`), dashboard chi ph�
 - Bật auth sẽ làm hỏng bot/agent đang dùng "open" → thông báo, giữ allowlist tool công khai, cấp token cho bot hiện có.
 - Prod lệch dev: làm bước "commit code prod" trước mọi refactor.
 - Không test trên GPU thật trong CI: giữ cờ `*_GPU_TEST=1` và chạy thủ công trước deploy.
+
+---
+
+## Trạng thái cuối (2026-12-23)
+
+| Mục | Trạng thái |
+|---|---|
+| Giai đoạn 0 (bảo mật) | Xong: sandbox AST + audit hook + container Docker, rate limit, admin gate thật, CORS hẹp, netguard (redirect + DNS rebinding), khoá ký ngoài `data/` (đã xoay) |
+| Giai đoạn 1 | Xong: job SQLite, artifact registry + link ký, llm_usage (theo tool/model/owner), idempotency key, huỷ job, model fallback, tách `office_create.py`/`doc_tools.py`/`excel_tools.py` |
+| Giai đoạn 2 | Xong: Whisper (mỗi lượt 1 tiến trình), EasyOCR + VoxCPM (worker sống lâu), tự nhả VRAM sau 30 giây rảnh, hàng đợi GPU tối đa 20, hạn mức kho tải lên 50 GB. Real-ESRGAN vốn là tiến trình ngoài |
+| Giai đoạn 3 | Xong: `pdf.toolkit`, `subtitle.convert` + SRT/VTT từ Whisper, `doc.ask`, `excel.analyze`. Workflow/Multi-Agent: dùng `/api/ai/pipeline` + `agent_orchestrator` có sẵn |
+| Giai đoạn 4 | Xong: `/api/admin/metrics`, sao lưu `.db` bằng SQLite backup, `scripts/loadtest.py` |
+| Không làm | `uploads.require_signature` (22 chỗ frontend/backend tự ghép `/uploads/...`; cần đợt sửa frontend riêng) |
+| Còn có thể làm | Tiếp tục tách `tool_registry.py` (còn ~1450 dòng); retry tự động theo từng loại job; pandas trong image sandbox nếu cần |
