@@ -81,7 +81,7 @@ if ($Rollback) {
 $ts = Get-Date -Format "yyyyMMdd-HHmmss"
 $bk = Join-Path $Prod "backups\pre-accounting-$ts"
 New-Item -ItemType Directory -Force $bk | Out-Null
-foreach ($f in "users.json", "config.json", "secret.key") { Copy-Item (Join-Path $Prod "data\$f") $bk }
+foreach ($f in "users.json", "config.json", "secret.key") { $src = Join-Path $Prod "data\$f"; if (Test-Path $src) { Copy-Item $src $bk } }
 git -C $Prod rev-parse HEAD | Out-File (Join-Path $bk "HEAD.txt") -Encoding ascii
 git -C $Prod diff | Out-File (Join-Path $bk "uncommitted.diff") -Encoding utf8
 Write-Host "Đã sao lưu vào $bk"
