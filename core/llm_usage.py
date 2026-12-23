@@ -11,7 +11,7 @@ from . import config, sqlite_util
 
 DB_PATH = os.path.join(config.DATA_DIR, "llm_usage.db")
 _SCHEMA = """CREATE TABLE IF NOT EXISTS calls(
-  ts REAL, kind TEXT, name TEXT, model TEXT, ms INTEGER, ok INTEGER, error TEXT, prompt_tokens INTEGER, eval_tokens INTEGER);
+  ts REAL, kind TEXT, name TEXT, model TEXT, ms INTEGER, ok INTEGER, error TEXT, prompt_tokens INTEGER, eval_tokens INTEGER, owner TEXT);
 CREATE INDEX IF NOT EXISTS calls_ts ON calls(ts)"""
 _RETENTION_DAYS = 60
 _tl = threading.local()
@@ -22,7 +22,14 @@ def _db():
     c = sqlite_util.connect(DB_PATH)
     for stmt in _SCHEMA.split(";"):
         c.execute(stmt)
+    if "owner" not in {r[1] for r in c.execute("PRAGMA table_info(calls)")}:  # DB tạo trước khi có cột owner
+        c.execute("ALTER TABLE calls ADD COLUMN owner TEXT")
     return c
+
+
+def set_owner(email):
+    """Gắn người dùng cho các lần gọi LLM tiếp theo của luồng này (app.before_request gọi mỗi yêu cầu)."""
+    _tl.owner = email
 
 
 def note_tokens(data: dict):
@@ -36,8 +43,8 @@ def record(kind, name, model, started, ok, error=None):
     try:
         now = time.time()
         db = _db()
-        db.execute("INSERT INTO calls VALUES(?,?,?,?,?,?,?,?,?)",
-                   (now, kind, name, model, int((now - started) * 1000), 1 if ok else 0, (error or "")[:200], p, e))
+        db.execute("INSERT INTO calls VALUES(?,?,?,?,?,?,?,?,?,?)",
+                   (now, kind, name, model, int((now - started) * 1000), 1 if ok else 0, (error or "")[:200], p, e, getattr(_tl, "owner", None)))
         if now - _last_purge[0] > 3600:
             _last_purge[0] = now
             db.execute("DELETE FROM calls WHERE ts<?", (now - _RETENTION_DAYS * 86400,))
@@ -80,3 +87,11 @@ def summary(days=7):
                             (since,)).fetchall()
     return {"days": days, "by_tool": [dict(zip(keys, r)) for r in rows],
             "recent_errors": [dict(zip(("ts", "name", "model", "error"), r)) for r in recent_err]}
+
+
+def summary_by_owner(days=7):
+    since = time.time() - days * 86400
+    rows = _db().execute("SELECT COALESCE(owner,'(hệ thống/không rõ)'), COUNT(*), SUM(1-ok), SUM(prompt_tokens), SUM(eval_tokens), "
+                         "SUM(ms) FROM calls WHERE ts>=? GROUP BY owner ORDER BY SUM(prompt_tokens+eval_tokens) DESC", (since,)).fetchall()
+    keys = ("owner", "calls", "errors", "prompt_tokens", "eval_tokens", "total_ms")
+    return [dict(zip(keys, r)) for r in rows]

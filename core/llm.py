@@ -133,7 +133,7 @@ def strip_think(text):
 
 
 @llm_usage.tracked("chat")
-def chat(
+def _chat_one(
     model,
     messages,
     *,
@@ -296,6 +296,26 @@ def parse_json_loose(text: str):
             except json.JSONDecodeError:
                 pass
     raise ValueError(f"Invalid JSON: {cleaned[:200]}")
+
+
+def chat(model, messages, *a, **kw):
+    """Gọi model; model chính lỗi (không có/không nạp được/HTTP lỗi/rỗng) thì lần lượt thử `models.fallback` trong config.
+    Không thử lại khi hết thời gian hoặc câu trả lời bị cắt (đổi model không giúp được)."""
+    try:
+        return _chat_one(model, messages, *a, **kw)
+    except LLMError as first:
+        msg = str(first)
+        if "quá" in msg or "cắt giữa chừng" in msg:
+            raise
+        for alt in config.get().get("models", {}).get("fallback") or []:
+            if alt == model:
+                continue
+            try:
+                print(f"[llm] {model} lỗi ({msg[:80]}); thử model dự phòng {alt}")
+                return _chat_one(alt, messages, *a, **kw)
+            except LLMError:
+                continue
+        raise first
 
 
 chat_stream = llm_usage.tracked("chat_stream")(_chat_stream)

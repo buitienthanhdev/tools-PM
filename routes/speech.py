@@ -187,8 +187,15 @@ def _worker_whisper_inner(job_id, audio_path, opts):
 
 
 def worker_whisper(job_id, audio_path, opts):
-    with gpu.task(f"whisper:{job_id}", "whisper", on_wait=_gpu_wait_msg(job_id)):
-        _worker_whisper_inner(job_id, audio_path, opts)
+    try:
+        with gpu.task(f"whisper:{job_id}", "whisper", on_wait=_gpu_wait_msg(job_id)):
+            _worker_whisper_inner(job_id, audio_path, opts)
+    except (gpu.Aborted, gpu.QueueFull) as e:
+        jobs[job_id].update(status="cancelled" if isinstance(e, gpu.Aborted) else "failed", message=str(e) or "Đã huỷ.")
+        try:
+            os.remove(audio_path)
+        except OSError:
+            pass
 
 
 def detect_and_crop_first_vocal_segment(ref_path):
@@ -449,8 +456,11 @@ def _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg, step
 
 
 def worker_voxcpm(job_id, text, control, ref_path, prompt_text, cfg, steps=10):
-    with gpu.task(f"voxcpm:{job_id}", "voxcpm", on_wait=_gpu_wait_msg(job_id)):
-        _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg, steps)
+    try:
+        with gpu.task(f"voxcpm:{job_id}", "voxcpm", on_wait=_gpu_wait_msg(job_id)):
+            _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg, steps)
+    except (gpu.Aborted, gpu.QueueFull) as e:
+        jobs[job_id].update(status="cancelled" if isinstance(e, gpu.Aborted) else "failed", message=str(e) or "Đã huỷ.")
 
 
 # ── API: Whisper Transcribe ───────────────────────────────────

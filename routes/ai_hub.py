@@ -29,6 +29,7 @@ from core import (
     auth,
     context_bus,
     gpu,
+    idempotency,
     llm,
     memory_store,
     skills_loader,
@@ -795,15 +796,21 @@ def ai_hub_invoke():
     arguments = data.get("arguments") if isinstance(data.get("arguments"), dict) else data.get("params")
     if not isinstance(arguments, dict):
         arguments = {k: v for k, v in data.items() if k not in ("tool", "name", "arguments", "params")}
-    res, code = invoke_hub_tool(tool_name, arguments)
+    res, code = _invoke_idempotent(tool_name, arguments)
     return jsonify(res), code
+
+
+def _invoke_idempotent(tool_name, arguments):
+    user = auth.current_user() or {}
+    return idempotency.run(user.get("email"), request.headers.get("Idempotency-Key"), tool_name, arguments,
+                           lambda: invoke_hub_tool(tool_name, arguments))
 
 
 @bp.route("/api/ai/tools/<path:tool_name>", methods=["POST"])
 def ai_hub_invoke_named(tool_name: str):
     data = request.get_json(silent=True) or {}
     arguments = data.get("arguments") if isinstance(data.get("arguments"), dict) else data
-    res, code = invoke_hub_tool(tool_name, arguments)
+    res, code = _invoke_idempotent(tool_name, arguments)
     return jsonify(res), code
 
 

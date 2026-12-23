@@ -6,7 +6,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import auth, config, jobstore
+from . import auth, config, gpu, jobstore
 
 UPLOAD_DIR = Path(config.UPLOAD_DIR)
 jobs = {}
@@ -76,6 +76,19 @@ def new_job(message, **extra):
         **extra,
     }
     return job_id
+
+
+def cancel(job_id):
+    """Huỷ tác vụ: đang xếp hàng GPU thì rời hàng ngay; đã chạy thì đánh dấu và bỏ kết quả. -> True nếu có tác vụ để huỷ."""
+    j = jobs.get(job_id)
+    if not j or j.get("status") in ("completed", "failed", "cancelled"):
+        return False
+    j.update(cancel_requested=True, status="cancelled", message="Đã huỷ theo yêu cầu.")
+    return True
+
+
+# gpu.task dò tên "<họ>:<job_id>" để rời hàng đợi khi job bị huỷ
+gpu.is_cancelled = lambda name: bool(jobs.get(str(name).rsplit(":", 1)[-1], {}).get("cancel_requested"))
 
 
 def gpu_wait_msg(job_id):

@@ -2,14 +2,41 @@
 
 - is_public_url(): phân giải TẤT CẢ địa chỉ của host, chỉ chấp nhận IP công khai (global).
 - fetch(): GET có kiểm tra lại từng bước redirect, giới hạn dung lượng; ném Blocked khi vi phạm.
-Giới hạn còn lại: kiểm tra rồi mới kết nối nên DNS rebinding cực nhanh vẫn có khe hở (cần egress proxy để bịt hẳn).
+Chống DNS rebinding: trong fetch(), lúc kết nối thật mỗi IP được kiểm tra lại và socket nối thẳng tới IP đã kiểm tra.
 """
 
 import ipaddress
 import socket
+import threading
 from urllib.parse import urljoin, urlsplit
 
 import requests
+import urllib3.util.connection as _u3conn
+
+_tl = threading.local()
+_orig_create_connection = _u3conn.create_connection
+
+
+def _guarded_create_connection(address, *a, **kw):
+    """Chỉ áp dụng trong luồng đang fetch(): tự phân giải, loại IP không công khai, nối thẳng tới IP đã kiểm tra."""
+    if not getattr(_tl, "on", False):
+        return _orig_create_connection(address, *a, **kw)
+    host, port = address
+    host = host.strip("[]")
+    last = None
+    for fam, _t, _p, _c, sa in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
+        ip = ipaddress.ip_address(sa[0].split("%")[0])
+        if not ip.is_global or ip.is_multicast:
+            last = Blocked("Địa chỉ phân giải tới mạng nội bộ (SSRF/DNS rebinding).")
+            continue
+        try:
+            return _orig_create_connection((str(ip), port), *a, **kw)
+        except OSError as e:
+            last = e
+    raise last or OSError("không phân giải được")
+
+
+_u3conn.create_connection = _guarded_create_connection
 
 
 class Blocked(ValueError):
@@ -43,7 +70,11 @@ def fetch(url, *, timeout=30, max_bytes=200 * 1024 * 1024, redirects=4, headers=
     for _ in range(redirects + 1):
         if not is_public_url(url):
             raise Blocked("Địa chỉ không hợp lệ hoặc trỏ tới mạng nội bộ (SSRF).")
-        r = requests.get(url, stream=True, timeout=timeout, allow_redirects=False, headers=headers or {})
+        _tl.on = True
+        try:
+            r = requests.get(url, stream=True, timeout=timeout, allow_redirects=False, headers=headers or {})
+        finally:
+            _tl.on = False
         try:
             if r.is_redirect:
                 url = urljoin(url, r.headers.get("Location", ""))

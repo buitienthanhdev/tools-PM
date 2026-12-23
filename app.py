@@ -60,6 +60,14 @@ CORS(
     methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 )
 auth.init_app(app)
+@app.before_request
+def _llm_owner():
+    from core import llm_usage
+
+    u = auth.current_user()
+    llm_usage.set_owner(u["email"] if u else None)
+
+
 quota.init_app(app)
 ratelimit.init_app(app)  # 429 khi một IP gọi quá nhiều (audit 2026-12-23 S-3)
 analytics.init_app(app)  # theo dõi truy cập cho dashboard quản trị (data/analytics/)

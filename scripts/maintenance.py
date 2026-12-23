@@ -44,6 +44,22 @@ def backup():
             p = os.path.join(DATA, f)
             if os.path.exists(p):
                 z.write(p, f)
+        import sqlite3
+        import tempfile
+
+        for f in sorted(os.listdir(DATA)) if os.path.isdir(DATA) else []:
+            if f.endswith(".db"):  # sao lưu nhất quán bằng SQLite backup API (WAL an toàn khi server đang chạy)
+                tmp = os.path.join(tempfile.gettempdir(), f"bk_{f}")
+                src, dst = sqlite3.connect(os.path.join(DATA, f)), sqlite3.connect(tmp)
+                try:
+                    src.backup(dst)
+                finally:
+                    dst.close(); src.close()
+                z.write(tmp, f)
+                os.remove(tmp)
+        sec = os.environ.get("PM_SECRET_PATH") or os.path.join(os.environ.get("LOCALAPPDATA", ""), "ZEROXAI", "secret.key")
+        if os.path.exists(sec):
+            z.write(sec, "secret.key")
         kb = os.path.join(DATA, "legal", "kb.json")
         if os.path.exists(kb):
             z.write(kb, "legal/kb.json")

@@ -24,7 +24,20 @@ MODULES = ["whisper", "voxcpm", "image", "genreport", "legal", "spacet", "review
 # Công cụ xử lý dữ liệu nhạy cảm: không tự cấp khi auto_approve, admin phải cấp riêng
 SENSITIVE_MODULES = {"accounting", "video", "webdesigner"}  # không tự cấp khi đăng ký (video chiếm GPU; webdesigner mở URL bất kỳ bằng trình duyệt máy chủ)
 USERS_PATH = os.path.join(config.DATA_DIR, "users.json")
-SECRET_PATH = os.path.join(config.DATA_DIR, "secret.key")
+_LEGACY_SECRET = os.path.join(config.DATA_DIR, "secret.key")
+
+
+def _default_secret_path():
+    """Khoá ký phiên/link nằm NGOÀI thư mục data/ (tool Python & upload không với tới). Đổi bằng PM_SECRET_PATH."""
+    if os.environ.get("PM_SECRET_PATH"):
+        return os.environ["PM_SECRET_PATH"]
+    base = os.environ.get("LOCALAPPDATA")
+    if os.environ.get("PM_DATA_DIR") or not base:
+        return _LEGACY_SECRET  # môi trường test/tuỳ biến: giữ cạnh dữ liệu
+    return os.path.join(base, "ZEROXAI", "secret.key")
+
+
+SECRET_PATH = _default_secret_path()
 SETUP_CODE_PATH = os.path.join(config.DATA_DIR, "admin_setup_code.txt")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -54,9 +67,16 @@ def secret_key():
         with open(SECRET_PATH, encoding="utf-8") as f:
             return f.read().strip()
     except FileNotFoundError:
-        key = secrets.token_hex(32)
+        key = secrets.token_hex(32)  # khoá mới (xoay khoá): phiên đăng nhập và link ký cũ hết hiệu lực
+        os.makedirs(os.path.dirname(SECRET_PATH) or ".", exist_ok=True)
         with open(SECRET_PATH, "w", encoding="utf-8") as f:
             f.write(key)
+        if os.path.abspath(SECRET_PATH) != os.path.abspath(_LEGACY_SECRET) and os.path.isfile(_LEGACY_SECRET):
+            try:
+                os.remove(_LEGACY_SECRET)  # bản cũ nằm trong data/ coi như đã lộ
+                print(f"[auth] Đã chuyển khoá ký sang {SECRET_PATH} và xoá {_LEGACY_SECRET} (mọi người cần đăng nhập lại)")
+            except OSError:
+                pass
         return key
 
 

@@ -22,6 +22,18 @@ def api_job(job_id):
     return jsonify({k: v for k, v in jobs[job_id].items() if k != "owner"})
 
 
+@bp.route("/api/job/<job_id>/cancel", methods=["POST"])
+def api_job_cancel(job_id):
+    if job_id not in jobs:
+        return jsonify({"error": "Tác vụ không tồn tại"}), 404
+    denied = auth.check_job_owner(jobs[job_id])
+    if denied:
+        return denied
+    from core import jobs as _jobs
+
+    return jsonify({"ok": _jobs.cancel(job_id), "status": jobs[job_id].get("status")})
+
+
 @bp.route("/api/job/<job_id>/stream")
 def api_job_stream(job_id):
     if job_id in jobs:

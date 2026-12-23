@@ -20,6 +20,7 @@ _lock = threading.Lock()
 _meta = threading.Lock()
 _state = {"owner": None, "family": None, "since": None, "waiting": [], "idle_since": None, "released_at": None, "history": []}
 _evictors = {}  # family -> callable
+is_cancelled = None  # core.jobs gán: name -> True nếu tác vụ đã bị huỷ
 
 
 def register(family, evict_fn):
@@ -140,7 +141,7 @@ def task(name, family, on_wait=None, should_abort=None):
         except Exception:
             pass
     while not _lock.acquire(timeout=1):
-        if should_abort and should_abort():
+        if (should_abort and should_abort()) or (is_cancelled and is_cancelled(name)):
             with _meta:
                 if name in _state["waiting"]:
                     _state["waiting"].remove(name)

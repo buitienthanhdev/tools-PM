@@ -419,7 +419,7 @@ def admin_llm_usage():
         days = max(1, min(90, int(request.args.get("days", 7))))
     except ValueError:
         days = 7
-    return jsonify(llm_usage.summary(days))
+    return jsonify({**llm_usage.summary(days), "by_owner": llm_usage.summary_by_owner(days)})
 
 
 @bp.route("/api/admin/artifacts")
@@ -427,3 +427,28 @@ def admin_artifacts():
     from core import artifacts
 
     return jsonify({"items": artifacts.list_for(request.args.get("owner") or "", 200)})
+
+
+@bp.route("/api/admin/metrics")
+def admin_metrics():
+    """Số liệu dạng Prometheus text: GPU, tác vụ, kho tải lên, LLM 1 giờ qua."""
+    import sqlite3
+    import time as _t
+
+    from core import gpu, llm_usage, quota
+    from core.jobs import jobs
+
+    g = gpu.status()
+    lines = [f"zeroxai_gpu_busy {int(g['busy'])}", f"zeroxai_gpu_waiting {g['waiting']}"]
+    by = {}
+    for j in list(jobs.values()):
+        by[j.get("status", "?")] = by.get(j.get("status", "?"), 0) + 1
+    lines += [f'zeroxai_jobs{{status="{k}"}} {v}' for k, v in sorted(by.items())]
+    lines += [f"zeroxai_uploads_bytes {quota.used_bytes()}", f"zeroxai_uploads_limit_bytes {quota.limit_bytes()}"]
+    try:
+        c = llm_usage._db()
+        n, e = c.execute("SELECT COUNT(*), COALESCE(SUM(1-ok),0) FROM calls WHERE ts>=?", (_t.time() - 3600,)).fetchone()
+        lines += [f"zeroxai_llm_calls_1h {n}", f"zeroxai_llm_errors_1h {e}"]
+    except sqlite3.Error:
+        pass
+    return Response("\n".join(lines) + "\n", mimetype="text/plain")
