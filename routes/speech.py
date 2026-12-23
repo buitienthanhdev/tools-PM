@@ -9,7 +9,7 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 
-from core import gpu
+from core import gpu, gpu_worker
 from core.jobs import UPLOAD_DIR, jobs, new_job
 from core.jobs import gpu_wait_msg as _gpu_wait_msg
 
@@ -95,8 +95,6 @@ def _worker_whisper_inner(job_id, audio_path, opts):
                 "message": f"[2/4] Nạp mô hình OpenAI Whisper ({model_name})...",
             }
         )
-        model = get_whisper(model_name)
-
         jobs[job_id].update(
             {
                 "progress": 45,
@@ -119,7 +117,7 @@ def _worker_whisper_inner(job_id, audio_path, opts):
             decode_opts["language"] = lang
 
         t0 = time.time()
-        result = model.transcribe(audio_path, **decode_opts)
+        result = gpu_worker.transcribe(audio_path, model_name, **decode_opts)
         elapsed = round(time.time() - t0, 2)
 
         jobs[job_id].update(

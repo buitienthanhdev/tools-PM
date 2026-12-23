@@ -187,8 +187,6 @@ def _tool_image_process(args: dict, ctx: dict):
 
 # ── Tool 2: Whisper Speech-to-Text ────────────────────────────
 def _tool_whisper_transcribe(args: dict, ctx: dict):
-    from routes import speech as speech_route
-
     audio_file = _resolve_file_from_ctx(ctx, args.get("file_id"), kind="audio")
     if not audio_file:
         return {"ok": False, "error": "Không tìm thấy tệp âm thanh/video để bóc băng."}
@@ -199,8 +197,9 @@ def _tool_whisper_transcribe(args: dict, ctx: dict):
     lang = args.get("language") or "vi"
     fid = uuid.uuid4().hex[:10]
     with gpu.task(f"whisper:zeroxai:{fid}", "whisper"):
-        model = speech_route.get_whisper("turbo")
-        res = model.transcribe(str(src_path), language=None if lang == "auto" else lang, task="transcribe")
+        from core import gpu_worker
+
+        res = gpu_worker.transcribe(str(src_path), "turbo", language=None if lang == "auto" else lang, task="transcribe")
     text = (res.get("text") or "").strip()
     out_stored = f"ws_out_{fid}.txt"
     (Path(UPLOAD_DIR) / out_stored).write_text(text, encoding="utf-8")
