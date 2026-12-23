@@ -14,7 +14,10 @@ class PdfError(ValueError):
 
 
 def _open(path):
-    import fitz
+    try:
+        import pymupdf as fitz
+    except ImportError:
+        import fitz
 
     try:
         doc = fitz.open(path)
@@ -63,7 +66,10 @@ def info(path):
 
 
 def merge(paths, out):
-    import fitz
+    try:
+        import pymupdf as fitz
+    except ImportError:
+        import fitz
 
     if len(paths) < 2:
         raise PdfError("Cần ít nhất 2 tệp PDF để ghép.")
@@ -84,7 +90,10 @@ def merge(paths, out):
 
 
 def extract(path, pages, out):
-    import fitz
+    try:
+        import pymupdf as fitz
+    except ImportError:
+        import fitz
 
     src = _open(path)
     try:

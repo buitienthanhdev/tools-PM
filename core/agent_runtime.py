@@ -10,14 +10,13 @@ Executes real multi-agent project workflows with:
 
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import json
-import os
 from pathlib import Path
 import re
 import threading
 import time
 import uuid
 
-from core import auth, context_bus, llm, memory_store, project_rag, tool_registry
+from core import context_bus, llm, memory_store, project_rag, tool_registry
 from core.event_bus import RunEventBus
 from core.hybrid_workspaces import BrowserWorkspaceEngine, CodeWorkspaceEngine, VisualCanvasEngine
 

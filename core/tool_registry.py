@@ -732,7 +732,10 @@ def _tool_doc_read(args: dict, ctx: dict):
     # Fallback for scanned PDFs (no embedded text): render first 4 pages with PyMuPDF and read via Vision AI
     if len(text.strip()) < 40 and doc_file["name"].lower().endswith(".pdf"):
         try:
-            import fitz
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz
 
             vmodel = llm.pick_vision_model(ctx.get("model"))
             if vmodel:

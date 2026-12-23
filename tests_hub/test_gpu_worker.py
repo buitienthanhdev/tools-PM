@@ -85,7 +85,7 @@ def test_gpu_queue_cap(monkeypatch):
 
 def test_upload_quota(monkeypatch):
     import app as hub
-    from core import config, quota
+    from core import quota
     monkeypatch.setattr(quota, "limit_bytes", lambda: 1)
     monkeypatch.setitem(quota._cache, "t", 1e18)
     monkeypatch.setitem(quota._cache, "size", 10)

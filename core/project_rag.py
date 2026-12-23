@@ -57,7 +57,10 @@ def extract_full_text(filepath: str, max_chars: int = 80000) -> str:
             return "\n".join(parts)[:max_chars].strip()
         if ext == ".pdf":
             try:
-                import fitz
+                try:
+                    import pymupdf as fitz
+                except ImportError:
+                    import fitz
 
                 with fitz.open(filepath) as pdf:
                     parts = [page.get_text() for page in pdf]

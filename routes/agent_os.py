@@ -14,7 +14,7 @@ import time
 
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 
-from core import auth, config
+from core import auth
 from core.agent_runtime import runtime_manager
 from routes import workspace as ws
 

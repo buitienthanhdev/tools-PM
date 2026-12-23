@@ -121,7 +121,6 @@ def test_system_monitor_endpoint(authed_client):
 
 
 def test_project_context_injection_and_ejection(authed_client, flask_app):
-    from routes import workspace
 
     # 1. Create project + upload a project file
     p = authed_client.post("/api/workspace/projects", json={"name": "Alpha", "description": "Secret spec"}).get_json()["project"]
@@ -214,7 +213,6 @@ def test_document_excel_python_and_ssrf_tools(tmp_path):
 
 def test_project_rag_search(authed_client, tmp_path):
     from core import project_rag
-    from routes import workspace
 
     p = authed_client.post("/api/workspace/projects", json={"name": "RAG Demo"}).get_json()["project"]
     f = authed_client.post(

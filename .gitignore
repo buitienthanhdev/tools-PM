@@ -60,3 +60,10 @@ data/brain/
 data/workspace/
 data/webdesigner/jobs/
 data/worldview/home/
+
+# SQLite runtime data (WAL/SHM) and caches
+data/*.db
+data/*.db-shm
+data/*.db-wal
+data/jobs.json.migrated
+data/doc_rag/

@@ -142,7 +142,7 @@ def test_netguard_fetch_revalidates_redirect(monkeypatch):
 
 
 def test_jobstore_roundtrip_and_migration(tmp_path, monkeypatch):
-    from core import jobstore, sqlite_util
+    from core import jobstore
     monkeypatch.setattr(jobstore, "DB_PATH", str(tmp_path / "jobs.db"))
     monkeypatch.setattr(jobstore, "LEGACY_JSON", str(tmp_path / "jobs.json"))
     import json
@@ -191,7 +191,7 @@ def test_artifact_registry_and_signed_urls(tmp_path, monkeypatch):
 
 
 def test_uploads_require_signature_when_enabled(hub_app, monkeypatch):
-    from core import artifacts, config, jobs
+    from core import artifacts, config
     from routes import system
     monkeypatch.setitem(config.get(), "uploads", {"require_signature": True})
     d = system.UPLOAD_DIR

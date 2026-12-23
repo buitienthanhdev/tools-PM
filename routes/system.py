@@ -248,7 +248,6 @@ def api_system_monitor():
     """Task Manager telemetry. Requires login (core.auth guard). Hardware, models, queue details and uptime are
     for admins only (audit 2026-12-03 S-1: they used to be public); other users get the active module ids that
     drive the sidebar activity dots."""
-    from core import auth
 
     # Chủ ý mở cho mọi người (chế độ Open Access); chỉ route quản trị mới cần admin thật.
     return jsonify(_monitor_payload())
