@@ -165,13 +165,17 @@
 
   // ── Popup ─────────────────────────────────────────────────
   function cardPos() {
+    // Ưu tiên: bên phải vùng chọn → bên trái → bên dưới → bên trên; không che vùng đang dịch nếu còn chỗ
     const { doc, rect } = last;
-    const w = Math.min(380, innerWidth - 24);
-    let x = doc.x + rect.w + 12;
-    if (x + w > scrollX + innerWidth - 12) x = Math.max(scrollX + 12, doc.x - w - 12);
-    if (x < scrollX + 12) x = scrollX + 12;
-    const y = Math.min(Math.max(scrollY + 12, doc.y), scrollY + innerHeight - 200);
-    return { x, y };
+    const w = Math.min(380, innerWidth - 24), h = 240, gap = 12;
+    const vx0 = scrollX + gap, vx1 = scrollX + innerWidth - gap, vy0 = scrollY + gap, vy1 = scrollY + innerHeight - gap;
+    const clampX = (x) => Math.min(Math.max(vx0, x), vx1 - w);
+    const clampY = (y) => Math.min(Math.max(vy0, y), Math.max(vy0, vy1 - h));
+    if (doc.x + rect.w + gap + w <= vx1) return { x: doc.x + rect.w + gap, y: clampY(doc.y) };
+    if (doc.x - gap - w >= vx0) return { x: doc.x - gap - w, y: clampY(doc.y) };
+    if (doc.y + rect.h + gap + h <= vy1) return { x: clampX(doc.x), y: doc.y + rect.h + gap };
+    if (doc.y - gap - h >= vy0) return { x: clampX(doc.x), y: doc.y - gap - h };
+    return { x: clampX(doc.x), y: clampY(doc.y) };
   }
   function closeCard() { card?.remove(); card = null; }
 
