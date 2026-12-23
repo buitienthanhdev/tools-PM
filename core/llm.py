@@ -7,7 +7,7 @@ import re
 
 import requests
 
-from . import config, gpu
+from . import config, gpu, llm_usage
 
 
 class LLMError(RuntimeError):
@@ -102,6 +102,7 @@ def status(model):
     return {"ok": True, "model": model}
 
 
+@llm_usage.tracked("embed")
 def embed(model, texts, *, name="embed", batch=16, timeout=300):
     """Vector hoá danh sách văn bản bằng Ollama; trả về ndarray (n, dim) đã chuẩn hoá L2."""
     import numpy as np
@@ -131,6 +132,7 @@ def strip_think(text):
     return re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip()
 
 
+@llm_usage.tracked("chat")
 def chat(
     model,
     messages,
@@ -178,6 +180,7 @@ def chat(
     if r.status_code != 200:
         raise LLMError(f"Ollama lỗi HTTP {r.status_code}: {r.text[:200]}")
     data = r.json()
+    llm_usage.note_tokens(data)
     text = strip_think((data.get("message") or {}).get("content", ""))
     if not text:
         raise LLMError("Model không trả về nội dung")
@@ -186,7 +189,7 @@ def chat(
     return text
 
 
-def chat_stream(
+def _chat_stream(
     model,
     messages,
     *,
@@ -256,6 +259,7 @@ def chat_stream(
                             if on_token:
                                 on_token(piece)
                     if obj.get("done"):
+                        llm_usage.note_tokens(obj)
                         break
             finally:
                 r.close()
@@ -292,6 +296,9 @@ def parse_json_loose(text: str):
             except json.JSONDecodeError:
                 pass
     raise ValueError(f"Invalid JSON: {cleaned[:200]}")
+
+
+chat_stream = llm_usage.tracked("chat_stream")(_chat_stream)
 
 
 def chat_json(model, messages, *, retries=1, **kw):

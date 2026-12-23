@@ -11,7 +11,11 @@ Nguyên tắc: không viết lại; giữ Flask modular monolith, tách dần. M
 | Bật `_guard` + allowlist công khai | route admin trả 401/403 cho khách |
 | Commit phần code prod chưa commit (ai_hub, Brain) vào repo | `git diff` prod vs dev rỗng |
 
-## Giai đoạn 1 — Nền chung (3–4 tuần)
+## Giai đoạn 1 — Nền chung (3–4 tuần) — ĐÃ LÀM PHẦN LỚN 2026-12-23 (aaap-dev, chưa deploy)
+Xong: job store SQLite (`core/jobstore.py`, chỉ ghi job đổi, nhập `jobs.json` cũ một lần) · artifact registry + link ký (`core/artifacts.py`, `uploads.require_signature` mặc định TẮT) · nhật ký gọi LLM (`core/llm_usage.py`, `/api/admin/llm/usage`) · `core/netguard.py` dùng chung (sửa lỗi SSRF của `file_url`) · tách sandbox khỏi `tool_registry.py`.
+Chưa làm: retry/cancel/idempotency cho job, fallback model, tách tiếp `tool_registry.py` theo nhóm, cost theo user.
+
+(Kế hoạch gốc:)
 1. **Job store bền**: SQLite (hoặc Postgres) thay `jobs.json`; trạng thái, retry, cancel, idempotency key. Video/accounting dùng chung.
 2. **Artifact Registry**: bảng tệp (id, owner, sha256, mime, size, TTL, nguồn job); signed URL thay `/uploads/`.
 3. **Model Gateway nội bộ**: bọc `core/llm.py` thành một cửa: log token/độ trễ/lỗi theo tool+user, chọn model, fallback. LiteLLM chỉ khi cần cloud.

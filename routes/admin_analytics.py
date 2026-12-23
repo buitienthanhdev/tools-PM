@@ -408,3 +408,22 @@ def system():
         "analytics": {"db_bytes": os.path.getsize(A.DB_PATH) if os.path.exists(A.DB_PATH) else 0, "queue": A._q.qsize(),
                       "dropped": A.dropped, "retention_days": (config.get().get("analytics") or {}).get("retention_days", 90)},
     })
+
+
+@bp.route("/api/admin/llm/usage")
+def admin_llm_usage():
+    """Tổng hợp gọi LLM theo tool/model (số lần, lỗi, độ trễ, token) — model gateway nội bộ."""
+    from core import llm_usage
+
+    try:
+        days = max(1, min(90, int(request.args.get("days", 7))))
+    except ValueError:
+        days = 7
+    return jsonify(llm_usage.summary(days))
+
+
+@bp.route("/api/admin/artifacts")
+def admin_artifacts():
+    from core import artifacts
+
+    return jsonify({"items": artifacts.list_for(request.args.get("owner") or "", 200)})

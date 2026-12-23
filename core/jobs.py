@@ -1,16 +1,14 @@
 """Tác vụ nền dùng chung: danh sách job, chủ sở hữu, dọn file tạm."""
 
 import json
-import os
 import threading
 import time
 import uuid
 from pathlib import Path
 
-from . import auth, config
+from . import auth, config, jobstore
 
 UPLOAD_DIR = Path(config.UPLOAD_DIR)
-JOBS_FILE = Path(config.DATA_DIR) / "jobs.json"
 jobs = {}
 
 
@@ -18,8 +16,9 @@ def _load_jobs():
     """Nạp lại tác vụ sau khi server khởi động lại: kết quả đã xong vẫn xem được,
     tác vụ đang chạy dở được báo rõ lý do thay vì biến mất (404)."""
     try:
-        saved = json.loads(JOBS_FILE.read_text(encoding="utf-8"))
-    except Exception:
+        saved = jobstore.load_all()
+    except Exception as e:
+        print(f"[jobs] không nạp được: {e}")
         return
     for jid, j in saved.items():
         if j.get("status") not in ("completed", "failed"):
@@ -31,26 +30,36 @@ def _load_jobs():
         jobs.setdefault(jid, j)
 
 
+_saved = {}  # id -> chuỗi JSON lần lưu gần nhất (chỉ ghi job đã đổi)
+
+
 def _save_jobs():
     try:
-        tmp = JOBS_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(dict(jobs), ensure_ascii=False, default=str), encoding="utf-8")
-        os.replace(tmp, JOBS_FILE)
+        changed, current = {}, {}
+        for jid, j in list(jobs.items()):
+            snap = json.dumps(j, ensure_ascii=False, default=str, sort_keys=True)
+            current[jid] = snap
+            if _saved.get(jid) != snap:
+                changed[jid] = j
+        if changed:
+            jobstore.save_many(changed)
+        gone = [i for i in _saved if i not in current]
+        if gone:
+            jobstore.delete_many(gone)
+        _saved.clear()
+        _saved.update(current)
     except Exception as e:
         print(f"[jobs] không lưu được: {e}")
 
 
 def _persist_loop():
-    last = None
     while True:
         time.sleep(3)
-        state = [(k, j.get("status"), j.get("progress")) for k, j in list(jobs.items())]
-        if state != last:
-            _save_jobs()
-            last = state
+        _save_jobs()
 
 
 _load_jobs()
+_saved.update({jid: None for jid in jobs})  # để phát hiện job đã bị dọn mà vẫn còn trong DB
 
 
 def new_job(message, **extra):
@@ -83,6 +92,9 @@ def _cleanup_loop():
             for f in UPLOAD_DIR.iterdir():
                 if f.is_file() and now - f.stat().st_mtime > ttl:
                     f.unlink(missing_ok=True)
+            from . import artifacts
+
+            artifacts.mark_missing(str(UPLOAD_DIR))
             for jid in [
                 k for k, j in jobs.items() if now - j.get("created_at", now) > ttl
             ]:

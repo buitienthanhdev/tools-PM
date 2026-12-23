@@ -35,7 +35,6 @@ from core import (
     tool_registry,
 )
 from core import jobs as hub_jobs
-from core.hybrid_workspaces import _is_safe_public_url
 from routes import workspace as ws
 
 bp = Blueprint("ai_hub", __name__)
@@ -375,34 +374,19 @@ def _ingest_inline_file(args: dict) -> dict:
         return _save_bytes_to_workspace(raw, fname, source="AI Base64 Input")
 
     if args.get("file_url"):
-        import requests
+        from core import netguard
 
         url = str(args["file_url"]).strip()
-        if not _is_safe_public_url(url):
-            raise ValueError("file_url không hợp lệ hoặc trỏ tới mạng nội bộ bị chặn (SSRF protection).")
-        r = requests.get(
-            url,
-            headers={"User-Agent": "PMToolsHub-AI-Fetcher/2.0"},
-            timeout=45,
-            stream=True,
-        )
-        r.raise_for_status()
-        chunks = []
-        total = 0
-        max_bytes = 200 * 1024 * 1024
-        for chunk in r.iter_content(65536):
-            if chunk:
-                total += len(chunk)
-                if total > max_bytes:
-                    raise ValueError("Tệp từ file_url vượt quá 200 MB.")
-                chunks.append(chunk)
-        raw = b"".join(chunks)
+        try:
+            raw, ctype, url = netguard.fetch(url, timeout=45, headers={"User-Agent": "PMToolsHub-AI-Fetcher/2.0"})
+        except netguard.Blocked as e:
+            raise ValueError(f"file_url bị chặn: {e}") from None
+
         fname = str(args.get("filename") or "").strip()
         if not fname:
             parsed_path = urllib.parse.urlparse(url).path
             fname = Path(parsed_path).name or "remote_file"
             if "." not in fname:
-                ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip()
                 ext = mimetypes.guess_extension(ctype) or ".bin"
                 fname = f"{fname}{ext}"
         return _save_bytes_to_workspace(raw, fname, source="AI URL Input")

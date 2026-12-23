@@ -11,7 +11,9 @@ Phạm vi: đọc code `aaap-dev`. **Không tấn công thử site đang chạy.
 | S-4 | Giảm | Mã sandbox không còn đọc được `data/`; chưa chuyển `secret.key`/API key ra khỏi `data/`. Nếu từng có người khai thác S-1 trên prod, cần xoay khoá. |
 | S-5 | Xong | CORS `*` chỉ cho `/api/ai`, `/mcp`, `/v1`, `openapi.json`, `llms*.txt`, `.well-known`, health/ping/track. |
 | S-6 | Một phần | `web.fetch_page` kiểm tra lại từng redirect. Còn DNS rebinding (resolve rồi kết nối lại). |
-| S-7..S-9 | Chưa làm | |
+| S-6b | **Xong (lỗi mới tìm thấy)** | Guard SSRF của `file_url` trong `routes/ai_hub.py` không có tác dụng: hàm trả tuple `(bool, lý do)` nên `if not ...` luôn sai → bot tải được `http://127.0.0.1:...`; thêm redirect không kiểm tra. Nay dùng `core/netguard.py` (mọi IP phải công khai, kiểm tra từng redirect, giới hạn 200 MB). |
+| S-7 | Có công cụ, chưa bật | `artifacts.sign()/verify()`; bật bằng `uploads.require_signature` sau khi frontend dùng link ký. |
+| S-8, S-9 | Chưa làm | |
 
 Test: `tests_hub/test_security_hardening.py` (16 test) + toàn bộ suite 269 pass / 7 skip.
 

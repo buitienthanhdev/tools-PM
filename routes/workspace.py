@@ -13,7 +13,7 @@ from pathlib import Path
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 from werkzeug.utils import secure_filename
 
-from core import agent_orchestrator, auth, automation_runner, config, llm, memory_store, skills_loader, tool_registry
+from core import agent_orchestrator, artifacts, auth, automation_runner, config, llm, memory_store, skills_loader, tool_registry
 from core.jobs import UPLOAD_DIR
 
 bp = Blueprint("workspace", __name__, url_prefix="/api/workspace")
@@ -91,6 +91,7 @@ def _register_workspace_artifact(udir: str, user: dict, orig_name: str, stored_n
     }
     if extra:
         item.update(extra)
+    artifacts.register(stored_name, orig_name, item["owner"], source, upload_dir=UPLOAD_DIR)
     fp_store = os.path.join(udir, "files.json")
     with _lock:
         try:

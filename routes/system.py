@@ -485,6 +485,10 @@ def api_health():
 # ── Serve Uploads ─────────────────────────────────────────────
 @bp.route("/uploads/<path:filename>")
 def serve_uploads(filename):
+    from core import artifacts
+
+    if artifacts.signature_required() and not artifacts.verify(filename, request.args.get("exp"), request.args.get("sig")):
+        return jsonify({"error": "Link tải thiếu hoặc sai chữ ký / đã hết hạn", "code": "bad_signature"}), 403
     image_access = image.authorize_image_upload(filename)
     if image_access is not None:
         return image_access
