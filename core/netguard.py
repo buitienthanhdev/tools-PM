@@ -72,7 +72,9 @@ def fetch(url, *, timeout=30, max_bytes=200 * 1024 * 1024, redirects=4, headers=
             raise Blocked("Địa chỉ không hợp lệ hoặc trỏ tới mạng nội bộ (SSRF).")
         _tl.on = True
         try:
-            r = requests.get(url, stream=True, timeout=timeout, allow_redirects=False, headers=headers or {})
+            # proxies=None: không đi qua HTTP(S)_PROXY của môi trường (sẽ vòng qua kiểm tra IP)
+            r = requests.get(url, stream=True, timeout=timeout, allow_redirects=False, headers=headers or {},
+                             proxies={"http": None, "https": None})
         finally:
             _tl.on = False
         try:
@@ -80,7 +82,11 @@ def fetch(url, *, timeout=30, max_bytes=200 * 1024 * 1024, redirects=4, headers=
                 url = urljoin(url, r.headers.get("Location", ""))
                 continue
             r.raise_for_status()
-            if int(r.headers.get("Content-Length") or 0) > max_bytes:
+            try:
+                clen = int(r.headers.get("Content-Length") or 0)
+            except ValueError:
+                clen = 0
+            if clen > max_bytes:
                 raise Blocked(f"Tệp vượt quá {max_bytes // (1024 * 1024)} MB.")
             buf = bytearray()
             for chunk in r.iter_content(65536):

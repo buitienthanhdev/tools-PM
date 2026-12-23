@@ -43,7 +43,9 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 bp = Blueprint("auth", __name__, url_prefix="/api")
 _lock = threading.RLock()
-_fails = {}  # (ip, email) -> [số lần sai, khoá đến]
+_fails = {}  # (ip, email) -> [số lần sai, khoá đến, lần sai gần nhất]
+MAX_FAILS, LOCK_SECONDS = 5, 300
+_DUMMY_HASH = generate_password_hash("dummy-password-for-timing")
 
 
 # ── Lưu trữ ──────────────────────────────────────────────────
@@ -141,7 +143,7 @@ def _open_identity(email=OPEN_USER_EMAIL, name=OPEN_USER_NAME):
     return {
         "email": email,
         "name": name,
-        "role": "admin",
+        "role": "user",  # khách/bot không bao giờ là admin (brain.py dùng role để mở dữ liệu của mọi người)
         "status": "active",
         "modules": list(MODULES),
         "created": 0,
@@ -155,7 +157,7 @@ def _public(email, u):
     return {
         "email": email,
         "name": u.get("name", "") or email.split("@")[0],
-        "role": "admin",
+        "role": "admin" if u.get("role") == "admin" and u.get("status", "active") == "active" else "user",
         "status": "active",
         "modules": list(MODULES),
         "created": u.get("created"),
@@ -341,12 +343,29 @@ def register():
 def login():
     d = _body()
     email, pw = _norm_email(d.get("email")), str(d.get("password") or "")
+    key, now = _throttle_key(email), time.time()
     with _lock:
         u = _read()["users"].get(email)
-    if not u or not check_password_hash(u["pw_hash"], pw):
-        analytics.event("login_fail", user=email if u else None, actor="anonymous", email=email[:120], attempt=1,
-                        locked=False, known_user=bool(u))
+        rec = _fails.get(key)
+        if rec and rec[1] > now:
+            return _deny("locked", f"Sai quá nhiều lần, thử lại sau {int(rec[1] - now) + 1} giây", 429)
+        if len(_fails) > 5000:  # dọn bản ghi đã hết khoá để không phình bộ nhớ
+            for k in [k for k, v in _fails.items() if now - v[2] > LOCK_SECONDS]:
+                _fails.pop(k, None)
+    ok = check_password_hash(u["pw_hash"] if u else _DUMMY_HASH, pw) and bool(u)  # luôn băm: không lộ email tồn tại qua thời gian
+    if ok and u.get("status", "active") != "active":
+        return _deny("inactive", "Tài khoản chưa được duyệt hoặc đã bị khoá", 403)
+    if not ok:
+        with _lock:
+            rec = _fails.get(key)
+            n = (rec[0] if rec and now - rec[2] < LOCK_SECONDS else 0) + 1  # rec = [số lần, khoá đến, lần sai gần nhất]
+            locked = n >= MAX_FAILS
+            _fails[key] = [n, now + LOCK_SECONDS if locked else 0, now]
+        analytics.event("login_fail", user=email if u else None, actor="anonymous", email=email[:120], attempt=n,
+                        locked=locked, known_user=bool(u))
         return _deny("bad_login", "Sai email hoặc mật khẩu", 401)
+    with _lock:
+        _fails.pop(key, None)
     with _lock:
         db = _read()
         db["users"][email]["last_login"] = int(time.time())
@@ -368,16 +387,19 @@ def logout():
 
 @bp.route("/auth/password", methods=["POST"])
 def change_password():
-    user = current_user()
-    if not user:
+    email = session.get("email")
+    if not email:
         return _deny("login_required", "Bạn cần đăng nhập", 401)
+    user = {"email": email}
     d = _body()
     new = str(d.get("new_password") or "")
     if len(new) < 8:
         return _deny("weak_password", "Mật khẩu mới tối thiểu 8 ký tự", 400)
     with _lock:
         db = _read()
-        u = db["users"][user["email"]]
+        u = db["users"].get(user["email"])
+        if not u:
+            return _deny("login_required", "Bạn cần đăng nhập", 401)
         if not check_password_hash(u["pw_hash"], str(d.get("old_password") or "")):
             return _deny("bad_login", "Mật khẩu cũ không đúng", 403)
         u["pw_hash"] = generate_password_hash(new)

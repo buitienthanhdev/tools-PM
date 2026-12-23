@@ -55,12 +55,59 @@ def _install(tmpdir):
     sys.addaudithook(hook)
 
 
+MEM_LIMIT = 1024 * 1024 * 1024  # 1 GB bộ nhớ, 64 MB tệp ghi (Linux)
+FILE_LIMIT = 64 * 1024 * 1024
+
+
+def _limit_resources():
+    """Giới hạn RAM (và dung lượng ghi trên Linux) trước khi cài audit hook (hook sẽ cấm ctypes)."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateJobObjectW.restype = wintypes.HANDLE
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+            k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            job = k32.CreateJobObjectW(None, None)
+
+            class _Basic(ctypes.Structure):
+                _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("LimitFlags", wintypes.DWORD),
+                            ("MinWS", ctypes.c_size_t), ("MaxWS", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                            ("Affinity", ctypes.c_size_t), ("Prio", wintypes.DWORD), ("Sched", wintypes.DWORD)]
+
+            class _IO(ctypes.Structure):
+                _fields_ = [(n, ctypes.c_uint64) for n in ("r", "w", "o", "ro", "wo", "oo")]
+
+            class _Ext(ctypes.Structure):
+                _fields_ = [("Basic", _Basic), ("IO", _IO), ("ProcessMemoryLimit", ctypes.c_size_t),
+                            ("JobMemoryLimit", ctypes.c_size_t), ("Peak", ctypes.c_size_t), ("Peak2", ctypes.c_size_t)]
+
+            info = _Ext()
+            # 0x100 PROCESS_MEMORY | 0x2000 KILL_ON_JOB_CLOSE | 0x8 ACTIVE_PROCESS (1 tiến trình, chặn sinh thêm)
+            info.Basic.LimitFlags = 0x100 | 0x2000 | 0x8
+            info.Basic.ActiveProcessLimit = 1
+            info.ProcessMemoryLimit = MEM_LIMIT
+            if k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
+                k32.AssignProcessToJobObject(job, k32.GetCurrentProcess())
+        else:
+            import resource
+
+            resource.setrlimit(resource.RLIMIT_AS, (MEM_LIMIT, MEM_LIMIT))
+            resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_LIMIT, FILE_LIMIT))
+    except Exception as e:  # không có giới hạn vẫn chạy (còn timeout + audit hook), nhưng báo ra stderr
+        print(f"[sandbox] không đặt được giới hạn tài nguyên: {e}", file=sys.stderr)
+
+
 def main():
     code_path, tmpdir = sys.argv[1], sys.argv[2]
     with open(code_path, encoding="utf-8") as f:
         src = f.read()
     compiled = compile(src, "analysis.py", "exec")
     import builtins as _b  # noqa: F401  (nạp trước để hook không phải import muộn)
+    _limit_resources()
     _install(tmpdir)
     exec(compiled, {"__name__": "__main__", "__builtins__": __builtins__})
 
