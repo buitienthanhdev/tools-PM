@@ -114,3 +114,27 @@ def test_doc_ask_retrieval(client, tmp_path):
     assert "24 tháng" in r["output_text"] and r["citations"][0]["file"] == "bao_cao.txt"
     r = client.post("/api/ai/invoke", json={"tool": "doc.ask", "arguments": {"file_id": fid}})
     assert r.status_code >= 400
+
+
+def test_excel_analyze(client, tmp_path):
+    import openpyxl
+    p = str(tmp_path / "ban.xlsx")
+    wb = openpyxl.Workbook(); ws = wb.active
+    ws.append(["Khu vực", "Sản phẩm", "Doanh thu"])
+    for r in [("Bắc", "A", 100), ("Bắc", "B", 50), ("Nam", "A", 300), ("Nam", "B", "20")]:
+        ws.append(r)
+    wb.save(p)
+    fid = _id(_upload(client, p, "ban.xlsx"))
+
+    def call(**a):
+        return client.post("/api/ai/invoke", json={"tool": "excel.analyze", "arguments": {"file_id": fid, **a}}).get_json()
+
+    assert call(operation="info")["columns"] == ["Khu vực", "Sản phẩm", "Doanh thu"]
+    assert call(operation="stats")["stats"]["Doanh thu"]["sum"] == 470
+    r = call(operation="query", group_by="Khu vực", agg=[{"col": "Doanh thu", "fn": "sum"}], sort={"col": "sum(Doanh thu)", "desc": True}, export=True)
+    assert r["ok"] and r["rows"][0] == {"Khu vực": "Nam", "sum(Doanh thu)": 320.0}
+    assert r["artifacts"][0]["name"].endswith("_query.xlsx")
+    r = call(operation="query", where=[{"col": "Doanh thu", "op": ">", "value": 60}])
+    assert len(r["rows"]) == 2
+    assert call(operation="query", where=[{"col": "Khu vực", "op": "==", "value": "Bắc"}])["rows"].__len__() == 2
+    assert call(operation="query", group_by="Không có").get("ok") is not True

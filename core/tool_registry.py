@@ -1678,8 +1678,10 @@ def catalog_for_llm(user: dict) -> list:
 
 
 from core import doc_tools as _doc_tools  # noqa: E402
+from core import excel_tools as _excel_tools  # noqa: E402
 
 TOOLS.update(_doc_tools.TOOLS)
+TOOLS.update(_excel_tools.TOOLS)
 
 
 def execute_tool(name: str, args: dict, ctx: dict) -> dict:

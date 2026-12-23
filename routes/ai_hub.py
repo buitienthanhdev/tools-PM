@@ -166,6 +166,21 @@ TOOL_JSON_SCHEMAS = {
             **_FILE_INPUT_PROPS,
         },
     },
+    "excel.analyze": {
+        "type": "object",
+        "required": ["operation"],
+        "properties": {
+            "operation": {"type": "string", "enum": ["info", "preview", "stats", "query"]},
+            "sheet": {"type": "string"},
+            "where": {"type": "array", "items": {"type": "object", "properties": {"col": {"type": "string"}, "op": {"type": "string", "enum": ["==", "!=", ">", ">=", "<", "<=", "contains"]}, "value": {}}}},
+            "group_by": {"description": "Tên cột hoặc danh sách cột."},
+            "agg": {"type": "array", "items": {"type": "object", "properties": {"col": {"type": "string"}, "fn": {"type": "string", "enum": ["sum", "mean", "min", "max", "count", "median"]}}}},
+            "sort": {"type": "object", "properties": {"col": {"type": "string"}, "desc": {"type": "boolean"}}},
+            "limit": {"type": "integer"},
+            "export": {"type": "boolean", "description": "Xuất kết quả query ra .xlsx."},
+            **_FILE_INPUT_PROPS,
+        },
+    },
     "pdf.toolkit": {
         "type": "object",
         "required": ["operation"],
@@ -325,6 +340,7 @@ FILE_ACCEPTING_TOOLS = {
     "pdf.toolkit",
     "subtitle.convert",
     "doc.ask",
+    "excel.analyze",
 }
 
 
