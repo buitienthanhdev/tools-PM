@@ -1,5 +1,6 @@
 """/api/games/caro/* — cờ caro online 2 người, phòng giữ trong bộ nhớ (mất khi khởi động lại server).
 
+Chơi với máy: ghế còn lại là máy (caro_ai), nước của máy tính trong luồng riêng ngoài khoá rồi áp vào phòng.
 Không cần đăng nhập: mỗi ghế có token ngẫu nhiên (trình duyệt giữ trong localStorage). Người thứ ba trở đi là
 khán giả. Cập nhật thời gian thực bằng long-poll: GET .../rooms/<mã>?v=<phiên bản> chờ tối đa ~20 giây đến khi
 phòng đổi; số kết nối chờ có giới hạn để không chiếm hết luồng của waitress (vượt thì trả ngay, client tự hỏi lại).
@@ -12,7 +13,7 @@ import time
 
 from flask import Blueprint, jsonify, request
 
-from . import caro
+from . import caro, caro_ai
 
 bp = Blueprint("games", __name__, url_prefix="/api/games")
 
@@ -21,6 +22,7 @@ ROOM_IDLE = 45 * 60  # phòng không ai hỏi tới quá 45 phút thì xoá
 ONLINE_GRACE = 12  # giây không thấy hỏi phòng → coi là mất kết nối
 WAIT_MAX = 20
 TIMERS = (0, 15, 30, 60, 120)
+BOT_DELAY = 0.45  # máy "nghĩ" tối thiểu chừng này để người chơi kịp thấy nước của mình
 _waiters = threading.BoundedSemaphore(24)
 _lock = threading.Lock()
 _cond = threading.Condition(_lock)
@@ -49,14 +51,75 @@ def _sweep(now):
         del _rooms[c]
 
 
-def _seat(token, name):
-    return {"token": token, "name": name, "score": 0, "seen": time.time()}
+def _seat(token, name, bot=None):
+    return {"token": token, "name": name, "score": 0, "seen": time.time(), "bot": bot}
 
 
 def _bump(r):
     r["version"] += 1
     r["touched"] = time.time()
     _cond.notify_all()
+    _maybe_bot(r)
+
+
+# ── Máy chơi ─────────────────────────────────────────────────
+def _bot_color(r):
+    for c in ("X", "O"):
+        s = r["players"][c]
+        if s and s.get("bot"):
+            return c
+    return None
+
+
+def _maybe_bot(r):
+    """Gọi khi giữ _lock: tới lượt máy thì cho máy nghĩ trong luồng riêng (không giữ khoá khi tính)."""
+    col = _bot_color(r)
+    if not col or r.get("bot_busy") or r["status"] not in ("playing", "choose") or _actor(r) != col:
+        return
+    r["bot_busy"] = True
+    threading.Thread(target=_bot_turn, args=(r, r["version"]), daemon=True).start()
+
+
+def _bot_turn(r, version):
+    done = False
+    try:
+        time.sleep(BOT_DELAY)
+        with _lock:
+            if r["version"] != version or _rooms.get(r["code"]) is not r:
+                return
+            col = _bot_color(r)
+            level, status, board = r["players"][col]["bot"], r["status"], dict(r["board"])
+            n, rule, opening, piece = r["size"], r["rule"], r["opening"], _turn(r)
+        pick = q = None
+        if status == "choose":
+            pick = caro_ai.choose_swap(board, n)
+        else:
+            q = caro_ai.choose_move(board, n, rule, opening, piece, level)
+        with _lock:
+            if r["version"] != version or _rooms.get(r["code"]) is not r:
+                return
+            if status == "choose":
+                _swap_choice(r, pick)
+            elif q is None:
+                _finish(r, None, "full")
+            elif _apply_move(r, *q):
+                _finish(r, caro.other(col), "resign")  # không thể xảy ra: nước máy chọn luôn hợp lệ
+            r["bot_busy"] = False
+            done = True
+            _bump(r)
+    except Exception as e:  # máy lỗi thì nhận thua, không để ván treo
+        print(f"[games] máy lỗi: {type(e).__name__}: {e}")
+        with _lock:
+            r["bot_busy"] = False
+            done = True
+            if r["status"] in ("playing", "choose") and _bot_color(r):
+                _finish(r, caro.other(_bot_color(r)), "resign")
+                _bump(r)
+    finally:
+        if not done:
+            with _lock:
+                r["bot_busy"] = False
+                _maybe_bot(r)  # phòng đổi trong lúc máy nghĩ (vd. người chơi xin đi lại): nghĩ lại nếu vẫn tới lượt máy
 
 
 def _new_game(r):
@@ -111,14 +174,15 @@ def _view(r, token):
     players = {}
     for col in ("X", "O"):
         s = r["players"][col]
-        players[col] = s and {"name": s["name"], "score": s["score"], "online": now - s["seen"] < ONLINE_GRACE}
+        players[col] = s and {"name": s["name"], "score": s["score"], "bot": s.get("bot"),
+                              "online": bool(s.get("bot")) or now - s["seen"] < ONLINE_GRACE}
     deadline = (r["last_at"] + r["timer"]) if r["timer"] and r["status"] == "playing" and r["moves"] else None
     return {
         "ok": True, "code": r["code"], "version": r["version"], "rule": r["rule"], "size": r["size"],
         "opening": r["opening"], "timer": r["timer"], "public": r["public"], "status": r["status"],
         "players": players, "you": you, "turn": _turn(r), "actor": _actor(r), "moves": r["moves"],
         "winner": r["winner"], "reason": r["reason"], "line": r["line"], "pending": r["pending"],
-        "forbidden": r["forbidden"], "game_no": r["game_no"],
+        "forbidden": r["forbidden"], "game_no": r["game_no"], "ai": r.get("ai"),
         "remaining": max(0.0, deadline - now) if deadline else None,
         "spectators": sum(1 for t in r["watchers"].values() if now - t < ONLINE_GRACE),
     }
@@ -148,6 +212,7 @@ def create_room():
     side = d.get("side") if d.get("side") in ("X", "O", "random") else "random"
     if side == "random":
         side = random.choice("XO")
+    ai = d.get("ai") if d.get("ai") in caro_ai.LEVELS else None
     now = time.time()
     with _lock:
         _sweep(now)
@@ -155,11 +220,14 @@ def create_room():
             return _err("Máy chủ đang có quá nhiều phòng, thử lại sau ít phút.", 503)
         token = secrets.token_urlsafe(18)
         r = {"code": _code(), "rule": rule, "size": size, "opening": opening, "timer": timer,
-             "public": bool(d.get("public", True)), "players": {"X": None, "O": None}, "watchers": {},
-             "version": 0, "touched": now, "game_no": 1}
+             "public": bool(d.get("public", True)) and not ai, "players": {"X": None, "O": None}, "watchers": {},
+             "version": 0, "touched": now, "game_no": 1, "ai": ai}
         r["players"][side] = _seat(token, _name(d.get("name"), "Người chơi 1"))
+        if ai:
+            r["players"][caro.other(side)] = _seat(secrets.token_urlsafe(18), f"Máy · {caro_ai.LEVEL_NAMES[ai]}", bot=ai)
         _new_game(r)
         _rooms[r["code"]] = r
+        _bump(r)  # máy cầm X thì đi trước ngay
         return jsonify({"ok": True, "code": r["code"], "token": token, "you": side})
 
 
@@ -254,28 +322,56 @@ def move(code):
             return _err("Giao điểm này đã có quân.")
         if r["moves"] and isinstance(d.get("n"), int) and d["n"] != len(r["moves"]):
             return _err("Bàn cờ vừa thay đổi, hãy xem lại.")
-        msg = caro.opening_error(r["opening"], n, len(r["moves"]), x, y)
+        msg = _apply_move(r, x, y)
         if msg:
             return _err(msg)
-        piece = _turn(r)
-        if r["rule"] == "renju" and piece == "X":
-            why = caro.forbidden(r["board"], n, x, y)
-            if why:
-                return _err(f"Nước cấm của X theo luật Renju ({why}).")
-        r["board"][(x, y)] = piece
-        r["moves"].append([x, y])
-        r["last_at"] = time.time()
-        r["pending"] = {}
-        line = caro.winning_line(r["board"], n, r["rule"], x, y)
-        if line:
-            _finish(r, piece, "five", [list(c) for c in line])
-        elif len(r["moves"]) >= n * n:
-            _finish(r, None, "full")
-        elif r["opening"] == "swap" and len(r["moves"]) == 3:
-            r["status"] = "choose"
-        _refresh_forbidden(r)
         _bump(r)
         return jsonify({"ok": True})
+
+
+def _apply_move(r, x, y):
+    """Đặt quân của lượt hiện tại ở (x, y): trả lý do không hợp lệ, hoặc None nếu đã đặt."""
+    n = r["size"]
+    msg = caro.opening_error(r["opening"], n, len(r["moves"]), x, y)
+    if msg:
+        return msg
+    piece = _turn(r)
+    if r["rule"] == "renju" and piece == "X":
+        why = caro.forbidden(r["board"], n, x, y)
+        if why:
+            return f"Nước cấm của X theo luật Renju ({why})."
+    r["board"][(x, y)] = piece
+    r["moves"].append([x, y])
+    r["last_at"] = time.time()
+    r["pending"] = {}
+    line = caro.winning_line(r["board"], n, r["rule"], x, y)
+    if line:
+        _finish(r, piece, "five", [list(c) for c in line])
+    elif len(r["moves"]) >= n * n:
+        _finish(r, None, "full")
+    elif r["opening"] == "swap" and len(r["moves"]) == 3:
+        r["status"] = "choose"
+    _refresh_forbidden(r)
+    return None
+
+
+def _swap_choice(r, pick):
+    if pick == "X":  # người chọn lấy X: đổi ghế, người đặt 3 quân đầu thành O và đi nước 4
+        r["players"]["X"], r["players"]["O"] = r["players"]["O"], r["players"]["X"]
+    r["status"] = "playing"
+    r["last_at"] = time.time()
+    _refresh_forbidden(r)
+
+
+def _take_back(r, col):
+    """Bỏ nước cho tới khi lại tới lượt col (1 hoặc 2 nước)."""
+    while r["moves"]:
+        x, y = r["moves"].pop()
+        r["board"].pop((x, y), None)
+        if _turn(r) == col:
+            break
+    r["last_at"] = time.time()
+    _refresh_forbidden(r)
 
 
 @bp.route("/caro/rooms/<code>/action", methods=["POST"])
@@ -288,6 +384,7 @@ def action(code):
         act = d.get("action")
         opp = caro.other(col)
         pend = r["pending"]
+        vs_bot = bool(r["players"][opp] and r["players"][opp].get("bot"))
 
         if act == "rename":
             r["players"][col]["name"] = _name(d.get("name"), r["players"][col]["name"])
@@ -295,7 +392,7 @@ def action(code):
             if r["status"] == "playing" and r["moves"] and r["players"][opp]:
                 _finish(r, opp, "left")
             r["players"][col] = None
-            if not any(r["players"].values()):
+            if vs_bot or not any(r["players"].values()):
                 del _rooms[r["code"]]
                 _cond.notify_all()
                 return jsonify({"ok": True})
@@ -304,11 +401,7 @@ def action(code):
         elif act == "swap_choice":
             if r["status"] != "choose" or col != "O":
                 return _err("Không phải lúc chọn màu.")
-            if d.get("pick") == "X":  # người chọn lấy X: đổi ghế, người đặt 3 quân đầu thành O và đi nước 4
-                r["players"]["X"], r["players"]["O"] = r["players"]["O"], r["players"]["X"]
-            r["status"] = "playing"
-            r["last_at"] = time.time()
-            _refresh_forbidden(r)
+            _swap_choice(r, d.get("pick"))
         elif act == "resign":
             if r["status"] not in ("playing", "choose") or not r["players"][opp]:
                 return _err("Không có ván nào đang diễn ra.")
@@ -318,7 +411,13 @@ def action(code):
                 return _err("Chưa thể làm việc này lúc này.")
             if act == "undo" and r["opening"] == "swap" and len(r["moves"]) <= 3:
                 return _err("Không xin đi lại trong lúc khai cuộc Swap.")
-            pend[act] = col
+            if vs_bot and act == "undo":  # máy luôn cho đi lại
+                _take_back(r, col)
+            elif vs_bot:
+                _bump(r)
+                return jsonify({"ok": True, "note": "Máy từ chối hoà, đánh tiếp nhé!"})
+            else:
+                pend[act] = col
         elif act in ("undo_reply", "draw_reply"):
             kind = act[:-6]
             if pend.get(kind) != opp:
@@ -328,21 +427,14 @@ def action(code):
                 if kind == "draw":
                     _finish(r, None, "draw")
                 else:
-                    # bỏ nước cho tới khi lại tới lượt người xin (1 hoặc 2 nước)
-                    while r["moves"]:
-                        x, y = r["moves"].pop()
-                        r["board"].pop((x, y), None)
-                        if _turn(r) == opp:
-                            break
-                    r["last_at"] = time.time()
-                    _refresh_forbidden(r)
+                    _take_back(r, opp)
         elif act == "rematch":
             if r["status"] != "finished":
                 return _err("Ván hiện tại chưa kết thúc.")
             pend.setdefault("rematch", [])
             if col not in pend["rematch"]:
                 pend["rematch"].append(col)
-            if not r["players"][opp] or len(pend["rematch"]) == 2:
+            if not r["players"][opp] or vs_bot or len(pend["rematch"]) == 2:
                 # ván mới: hai người đổi màu, người đi trước luân phiên
                 if r["players"][opp]:
                     r["players"]["X"], r["players"]["O"] = r["players"]["O"], r["players"]["X"]

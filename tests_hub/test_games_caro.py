@@ -209,3 +209,94 @@ def test_long_poll_returns_on_change(client):
     t0 = time.time()
     s = client.get(f"/api/games/caro/rooms/{code}?v={v}").get_json()
     assert s["version"] > v and time.time() - t0 < 5
+
+
+# ── Máy chơi ─────────────────────────────────────────────────
+from modules.games import caro_ai  # noqa: E402
+
+
+@pytest.mark.parametrize("level", caro_ai.LEVELS)
+def test_ai_takes_the_win(level):
+    b = board_of(row(3, 7, 4), [(3, 9), (4, 9), (5, 9)])
+    assert caro_ai.choose_move(b, 15, "freestyle", "free", "X", level) in ((2, 7), (7, 7))
+
+
+@pytest.mark.parametrize("level", ("normal", "hard"))
+def test_ai_blocks_four(level):
+    b = board_of([(0, 0), (14, 14), (0, 14)], row(3, 7, 4))
+    assert caro_ai.choose_move(b, 15, "freestyle", "free", "X", level) in ((2, 7), (7, 7))
+
+
+@pytest.mark.parametrize("level", ("normal", "hard"))
+def test_ai_blocks_open_three(level):
+    b = board_of([(0, 0), (14, 14)], row(5, 7, 3))  # O _OOO_ mở hai đầu: phải chặn ngay
+    q = caro_ai.choose_move(b, 15, "freestyle", "free", "X", level)
+    assert q in ((4, 7), (8, 7), (3, 7), (9, 7))
+
+
+def test_ai_respects_renju_and_opening():
+    b = board_of([(6, 7), (5, 7), (7, 6), (7, 5)], [(0, 0), (0, 2), (14, 0), (14, 14)])
+    for _ in range(5):
+        assert caro_ai.choose_move(b, 15, "renju", "free", "X", "hard") != (7, 7)
+    assert caro_ai.choose_move({}, 15, "freestyle", "pro", "X", "hard") == (7, 7)
+    q = caro_ai.choose_move(board_of([(7, 7)], [(8, 7)]), 15, "freestyle", "pro", "X", "hard")
+    assert max(abs(q[0] - 7), abs(q[1] - 7)) >= 3
+
+
+def _ai_game(n, rule, lx, lo, seed):
+    import random as _r
+    rng, b = _r.Random(seed), {}
+    for i in range(n * n):
+        p = "X" if i % 2 == 0 else "O"
+        q = caro_ai.choose_move(b, n, rule, "free", p, lx if p == "X" else lo, rng)
+        if q is None:
+            return None
+        b[q] = p
+        if caro.winning_line(b, n, rule, *q):
+            return p
+    return None
+
+
+def test_hard_beats_easy():
+    wins = sum(_ai_game(15, "freestyle", "hard", "easy", s) == "X" for s in range(3))
+    wins += sum(_ai_game(15, "freestyle", "easy", "hard", s) == "O" for s in range(3))
+    assert wins >= 5
+
+
+def wait_for(fn, timeout=8):
+    t = time.time()
+    while time.time() - t < timeout:
+        v = fn()
+        if v:
+            return v
+        time.sleep(0.05)
+    raise AssertionError("hết giờ chờ")
+
+
+def test_play_against_ai(client):
+    r = client.post("/api/games/caro/rooms", json={"name": "An", "side": "O", "ai": "hard", "public": True}).get_json()
+    code, tok = r["code"], r["token"]
+    assert client.get("/api/games/caro/rooms").get_json()["rooms"] == []  # phòng chơi với máy không công khai
+    s = wait_for(lambda: (st := state(client, code, tok))["moves"] and st)  # máy cầm X đi trước
+    assert s["ai"] == "hard" and s["players"]["X"]["bot"] == "hard" and s["actor"] == "O"
+    x, y = s["moves"][0]
+    assert play(client, code, tok, x + 1, y).status_code == 200
+    s = wait_for(lambda: len((st := state(client, code, tok))["moves"]) == 3 and st)
+    act = lambda **k: client.post(f"/api/games/caro/rooms/{code}/action", json={"token": tok, **k}).get_json()
+    assert act(action="draw")["note"]  # máy từ chối hoà
+    act(action="undo")  # máy cho đi lại ngay: bỏ nước của máy và của mình
+    s = state(client, code, tok)
+    assert len(s["moves"]) == 1 and s["actor"] == "O" and s["status"] == "playing"
+    act(action="resign")
+    act(action="rematch")  # máy đồng ý ngay, hai bên đổi màu
+    s = state(client, code, tok)
+    assert s["status"] == "playing" and s["you"] == "X" and s["game_no"] == 2
+
+
+def test_ai_swap_choice(client):
+    r = client.post("/api/games/caro/rooms", json={"side": "X", "ai": "normal", "opening": "swap"}).get_json()
+    code, tok = r["code"], r["token"]
+    for q in ((7, 7), (8, 8), (6, 8)):
+        assert play(client, code, tok, *q).status_code == 200
+    s = wait_for(lambda: (st := state(client, code, tok))["status"] == "playing" and st)
+    assert s["actor"] == "O"

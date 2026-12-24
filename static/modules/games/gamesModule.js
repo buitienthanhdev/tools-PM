@@ -2,7 +2,7 @@
  * Khu Game (route /games). Trò đầu tiên: Cờ Caro online 2 người, quân đặt trên giao điểm (góc ô) của giấy kẻ ô.
  *   /games              → danh sách trò chơi
  *   /games?g=caro       → sảnh caro (tạo phòng, vào phòng, phòng đang mở)
- *   /games?room=MÃ      → phòng chơi (gửi link này cho bạn để mời)
+ *   /games?room=MÃ      → phòng chơi (gửi link này cho bạn để mời; chơi với máy cũng là một phòng, máy giữ ghế còn lại)
  * Máy chủ: /api/games/caro/* (modules/games/api.py), cập nhật bằng long-poll.
  */
 import { pageHero, panelHead } from '../../components/pageHero.js';
@@ -23,6 +23,7 @@ const OPENINGS = {
   longpro: ['Long Pro', 'Nước đầu ở tâm; X thứ hai cách tâm từ 4 giao điểm.'],
   swap: ['Swap', 'Người cầm X đặt 3 quân đầu, đối thủ chọn cầm X hay O.'],
 };
+const OPPONENTS = [['human', 'Người (online)'], ['easy', 'Máy · Dễ'], ['normal', 'Máy · Vừa'], ['hard', 'Máy · Khó']];
 const TIMERS = { 0: 'Không giới hạn', 15: '15 giây', 30: '30 giây', 60: '60 giây', 120: '2 phút' };
 const REASONS = { five: 'xếp đủ 5 quân', timeout: 'đối thủ hết giờ', resign: 'đối thủ đầu hàng', left: 'đối thủ rời phòng',
   draw: 'hai bên đồng ý hoà', full: 'bàn cờ đã kín' };
@@ -164,7 +165,7 @@ export const gamesModule = {
     })}<div class="gz-wrap"><div class="gz-games">
       <button class="gz-card gz-game" data-g="caro">
         <img src="${ASSET}/caro-icon.png" alt="">
-        <div><b>Cờ Caro</b><div class="gz-muted">Online 2 người trên giấy kẻ ô. Tự do, chuẩn, chặn 2 đầu, Renju; khai cuộc Pro, Swap.</div></div>
+        <div><b>Cờ Caro</b><div class="gz-muted">Online 2 người hoặc chơi với máy (3 mức) trên giấy kẻ ô. Tự do, chuẩn, chặn 2 đầu, Renju; khai cuộc Pro, Swap.</div></div>
       </button>
     </div></div>`;
     s.el.querySelector('[data-g="caro"]').onclick = () => this._go('?g=caro');
@@ -173,7 +174,8 @@ export const gamesModule = {
   // ── Sảnh caro ──────────────────────────────────────────────
   _lobby() {
     const s = this._s;
-    const o = s.opt ||= { rule: 'freestyle', size: 19, opening: 'free', timer: 0, side: 'X', public: true };
+    const o = s.opt ||= { vs: 'human', rule: 'freestyle', size: 19, opening: 'free', timer: 0, side: 'X', public: true };
+    const ai = o.vs !== 'human';
     const opts = (key, map) => Object.entries(map).map(([k, [t, d]]) =>
       `<button class="gz-opt ${o[key] === k ? 'on' : ''}" data-k="${key}" data-v="${k}"><b>${t}</b><span>${d}</span></button>`).join('');
     const chips = (key, list) => list.map(([v, t]) =>
@@ -181,10 +183,11 @@ export const gamesModule = {
     s.el.innerHTML = `${pageHero(this, {
       title: 'Cờ <span class="thin">Caro</span>',
       sub: 'Đánh vào góc ô (giao điểm) như trên giấy kẻ ô. Tạo phòng rồi gửi link cho bạn, hoặc vào một phòng đang chờ.',
-      word: 'X·O', meta: ['Online 2 người', 'Xin đi lại · Cầu hoà', 'Tính điểm nhiều ván'],
+      word: 'X·O', meta: ['Online 2 người', 'Chơi với máy 3 mức', 'Xin đi lại · Cầu hoà', 'Tính điểm nhiều ván'],
     })}<div class="gz-wrap"><div class="gz-grid">
       <div class="gz-card">
-        ${panelHead('01', 'Tạo phòng', 'chọn luật rồi mời bạn')}
+        ${panelHead('01', 'Tạo phòng', ai ? 'chọn luật rồi đấu với máy' : 'chọn luật rồi mời bạn')}
+        <div class="gz-field"><label>Đối thủ</label><div class="gz-chips">${chips('vs', OPPONENTS)}</div></div>
         <div class="gz-field"><label>Tên của bạn</label><input class="gz-input" id="gzName" maxlength="24" placeholder="Ví dụ: Minh" value="${esc(ls.get('caro.name', ''))}"></div>
         <div class="gz-field"><label>Luật thắng</label><div class="gz-opts">${opts('rule', RULES)}</div></div>
         <div class="gz-field"><label>Khai cuộc</label><div class="gz-opts">${opts('opening', OPENINGS)}</div></div>
@@ -192,9 +195,9 @@ export const gamesModule = {
           ? '<span class="gz-muted">Renju luôn dùng bàn 15×15</span>' : chips('size', [[15, '15×15'], [19, '19×19'], [25, '25×25']])}</div></div>
         <div class="gz-field"><label>Thời gian mỗi nước</label><div class="gz-chips">${chips('timer', Object.entries(TIMERS))}</div></div>
         <div class="gz-field"><label>Bạn cầm</label><div class="gz-chips">${chips('side', [['X', 'X (đi trước)'], ['O', 'O'], ['random', 'Ngẫu nhiên']])}</div></div>
-        <div class="gz-field gz-row"><label style="display:flex;gap:8px;align-items:center;text-transform:none;font-weight:400;font-size:13.5px;color:inherit;margin:0">
+        <div class="gz-field gz-row" ${ai ? 'style="display:none"' : ''}><label style="display:flex;gap:8px;align-items:center;text-transform:none;font-weight:400;font-size:13.5px;color:inherit;margin:0">
           <input type="checkbox" id="gzPublic" ${o.public ? 'checked' : ''}> Hiện phòng trong danh sách phòng đang mở</label></div>
-        <button class="btn btn-primary" id="gzCreate">Tạo phòng</button>
+        <button class="btn btn-primary" id="gzCreate">${ai ? 'Bắt đầu chơi với máy' : 'Tạo phòng'}</button>
         <div class="gz-err" id="gzErr"></div>
       </div>
       <div style="display:flex;flex-direction:column;gap:16px">
@@ -229,7 +232,7 @@ export const gamesModule = {
       err('');
       o.public = s.el.querySelector('#gzPublic').checked;
       try {
-        const r = await this._post('/rooms', { ...o, name: name() || 'Người chơi 1' });
+        const r = await this._post('/rooms', { ...o, ai: ai ? o.vs : null, name: name() || 'Người chơi 1' });
         ls.set(`caro.tok.${r.code}`, r.token);
         this._go(`?room=${r.code}`);
       } catch (e) { err(e.message); }
@@ -418,8 +421,10 @@ export const gamesModule = {
   async _act(action, extra = {}) {
     const room = this._s?.room;
     if (!room) return;
-    try { await this._post(`/rooms/${room.code}/action`, { token: room.token, action, ...extra }); }
-    catch (e) { this._flash(e.message); }
+    try {
+      const j = await this._post(`/rooms/${room.code}/action`, { token: room.token, action, ...extra });
+      if (j.note) this._flash(j.note);
+    } catch (e) { this._flash(e.message); }
   },
 
   _flash(msg) {
@@ -434,7 +439,7 @@ export const gamesModule = {
   _statusText(st) {
     const name = (c) => esc(st.players[c]?.name || c);
     if (st.status === 'waiting') return 'Đang chờ đối thủ vào phòng… Gửi link mời hoặc mã phòng cho bạn.';
-    if (st.status === 'choose') return st.you === 'O' ? 'Khai cuộc Swap: chọn màu bạn muốn cầm.' : `Đang chờ ${name('O')} chọn màu…`;
+    if (st.status === 'choose') return st.you === 'O' ? 'Khai cuộc Swap: chọn màu bạn muốn cầm.' : st.players.O?.bot ? 'Máy đang chọn màu…' : `Đang chờ ${name('O')} chọn màu…`;
     if (st.status === 'finished') {
       if (!st.winner) return `Hoà — ${REASONS[st.reason] || ''}.`;
       const why = st.reason === 'five' ? REASONS.five : REASONS[st.reason];
@@ -442,7 +447,9 @@ export const gamesModule = {
       return `${name(st.winner)} (${st.winner}) thắng — ${why}.`;
     }
     const swapNote = st.opening === 'swap' && st.moves.length < 3 ? ` (khai cuộc: đặt quân ${st.turn} thứ ${st.moves.length + 1}/3)` : '';
-    if (st.you) return st.actor === st.you ? `Tới lượt bạn${swapNote}.` : `Đang chờ ${name(st.actor)} đi…`;
+    if (st.you && st.actor === st.you) return `Tới lượt bạn${swapNote}.`;
+    if (st.players[st.actor]?.bot) return 'Máy đang nghĩ…';
+    if (st.you) return `Đang chờ ${name(st.actor)} đi…`;
     return `Lượt của ${name(st.actor)} (${st.turn}).`;
   },
 
@@ -450,6 +457,7 @@ export const gamesModule = {
     const s = this._s, room = s?.room, st = room?.state;
     if (!st) return;
     const box = s.el.querySelector('#crSide');
+    s.el.querySelector('#crCopy').style.display = st.ai ? 'none' : '';
     s.el.querySelector('#crTags').innerHTML = [RULES[st.rule][0], `${st.size}×${st.size}`, st.opening !== 'free' && `Khai cuộc ${OPENINGS[st.opening][0]}`,
       st.timer && `${st.timer}s/nước`, st.spectators && `👁 ${st.spectators}`].filter(Boolean).map((t) => `<span class="cr-tag">${t}</span>`).join('');
     const player = (c) => {
@@ -457,7 +465,7 @@ export const gamesModule = {
       return `<div class="cr-player ${st.status === 'playing' && st.actor === c ? 'turn' : ''}">
         <img src="${ASSET}/${c.toLowerCase()}.png" alt="${c}">
         <div class="nm"><b>${p ? esc(p.name) : '<span class="gz-muted">Đang trống</span>'}${st.you === c ? ' <span class="gz-muted">(bạn)</span>' : ''}</b>
-          <span class="gz-muted">${p ? `<i class="cr-dot ${p.online ? 'on' : ''}"></i>${p.online ? 'Đang kết nối' : 'Mất kết nối'}` : 'Chờ người vào'}</span>
+          <span class="gz-muted">${p ? (p.bot ? '🤖 Máy' : `<i class="cr-dot ${p.online ? 'on' : ''}"></i>${p.online ? 'Đang kết nối' : 'Mất kết nối'}`) : 'Chờ người vào'}</span>
           <span class="cr-clock" data-clock="${c}"></span></div>
         <div class="cr-score">${p ? p.score : ''}</div></div>`;
     };
@@ -481,7 +489,7 @@ export const gamesModule = {
       ${asks.map(([k, t]) => `<div class="cr-ask">${t}<div class="cr-actions" style="margin-top:8px">
         <button class="btn btn-primary" data-reply="${k}" data-ok="1">Đồng ý</button><button class="btn btn-secondary" data-reply="${k}">Từ chối</button></div></div>`).join('')}
       ${st.you ? `<div class="cr-actions">
-        <button class="btn btn-secondary" data-a="undo" ${st.status !== 'playing' || !st.moves.length || pend.undo ? 'disabled' : ''}>↶ Xin đi lại</button>
+        <button class="btn btn-secondary" data-a="undo" ${st.status !== 'playing' || !st.moves.length || pend.undo ? 'disabled' : ''}>↶ ${st.ai ? 'Đi lại' : 'Xin đi lại'}</button>
         <button class="btn btn-secondary" data-a="draw" ${st.status !== 'playing' || !st.moves.length || pend.draw ? 'disabled' : ''}>🤝 Cầu hoà</button>
         <button class="btn btn-secondary" data-a="resign" ${!playing || !st.players[opp] ? 'disabled' : ''}>🏳 Đầu hàng</button>
         <button class="btn btn-primary" data-a="rematch" ${st.status !== 'finished' || rem.includes(st.you) ? 'disabled' : ''}>Ván mới</button>
@@ -497,7 +505,7 @@ export const gamesModule = {
         const a = b.dataset.a;
         if (a === 'resign' && !confirm('Đầu hàng ván này?')) return;
         if (a === 'leave') {
-          if (st.status === 'playing' && st.moves.length && !confirm('Rời phòng khi đang chơi sẽ bị tính thua. Rời phòng?')) return;
+          if (!st.ai && st.status === 'playing' && st.moves.length && !confirm('Rời phòng khi đang chơi sẽ bị tính thua. Rời phòng?')) return;
           await this._act('leave');
           ls.set(`caro.tok.${room.code}`, null);
           this._go('?g=caro');
