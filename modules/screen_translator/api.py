@@ -1,8 +1,7 @@
-"""/api/screen-translator/* — chỉ phục vụ yêu cầu xuất phát từ chính máy này.
+"""/api/screen-translator/* — mở cho mọi người (cả qua sonxit.io.vn). OCR và dịch chạy trên máy chủ ZEROXAI.
 
-Bảo vệ (xem docs/screen-translator/SECURITY_AND_PRIVACY.md):
-1. Chỉ loopback: remote_addr là 127.0.0.1/::1, Host là localhost/127.0.0.1, và KHÔNG có header của Cloudflare
-   Tunnel (CF-Connecting-IP, CF-Ray, X-Forwarded-For) → truy cập qua sonxit.io.vn bị 403.
+Bảo vệ:
+1. Đổi cài đặt chung (/settings, /selftest) chỉ từ chính máy chủ (loopback, không qua tunnel) hoặc admin.
 2. Nguồn gọi: không có Origin (ứng dụng desktop), cùng origin (trang hub mở ở 127.0.0.1), hoặc tiện ích
    trình duyệt có ID trong danh sách cho phép.
 3. Token ngẫu nhiên (header X-ST-Token) cho mọi thao tác, lấy qua /pair (cũng chỉ cho 3 nguồn trên).
@@ -102,15 +101,19 @@ def _deny(code, msg, status):
     return jsonify({"ok": False, "code": code, "error": msg}), status
 
 
+# Cài đặt chung của máy chủ (thuật ngữ, ngôn ngữ mặc định, đánh dấu kiểm chứng): chỉ đổi từ chính máy chủ hoặc admin
+_SHARED_WRITE = ("screen_translator.update_settings", "screen_translator.selftest")
+
+
 @bp.before_request
 def _guard():
     if request.method == "OPTIONS":
         return None
-    if not is_local_request():
-        return _deny("local_only", "Screen Translator chỉ chạy trên chính máy chủ (mở bằng http://127.0.0.1:5000).", 403)
+    if request.endpoint in _SHARED_WRITE and not (is_local_request() or auth.is_admin()):
+        return _deny("admin_only", "Chỉ quản trị viên mới đổi được cài đặt chung.", 403)
     if caller_kind() is None:
         return _deny("bad_origin", "Nguồn gọi không được phép.", 403)
-    if request.endpoint in ("screen_translator.pair", "screen_translator.health"):
+    if request.endpoint in ("screen_translator.pair", "screen_translator.health", "screen_translator.download"):
         return None
     if not secrets.compare_digest(request.headers.get("X-ST-Token", ""), token()):
         return _deny("bad_token", "Thiếu hoặc sai token ghép nối.", 401)
@@ -181,7 +184,7 @@ def _run(job, data, target, settings):
 # ── Route ────────────────────────────────────────────────────
 @bp.route("/health")
 def health():
-    return jsonify({"ok": True, "local": True})
+    return jsonify({"ok": True, "local": is_local_request()})
 
 
 @bp.route("/pair", methods=["POST"])
@@ -206,7 +209,7 @@ def capabilities():
         "translation": llm,
         "targets": [{"id": t, "name": engine.LANG_NAMES[t], "verified": t in verified,
                      "verified_at": (verified.get(t) or {}).get("at")} for t in TARGETS],
-        "local_only": True,
+        "can_edit_settings": is_local_request() or auth.is_admin(),
         "settings": {k: s[k] for k in ("target_lang", "display_mode", "glossary", "preserve_terms")},
     })
 
@@ -313,6 +316,36 @@ def cancel_job(jid):
         return _deny("not_found", "Không có tác vụ này.", 404)
     _set(job, cancel=True)
     return jsonify({"ok": True})
+
+
+_PKG_DIR = os.path.dirname(os.path.abspath(__file__))
+_DOWNLOADS = {"extension": ("extension", "zeroxai-screen-translator-extension.zip"),
+              "desktop": ("desktop", "zeroxai-screen-translator-windows.zip")}
+
+
+@bp.route("/download/<kind>")
+def download(kind):
+    """Gói thư mục tiện ích / ứng dụng Windows thành zip để người dùng khác tải về."""
+    if kind not in _DOWNLOADS:
+        return _deny("not_found", "Không có gói này.", 404)
+    import io
+    import zipfile
+
+    sub, name = _DOWNLOADS[kind]
+    root = os.path.join(_PKG_DIR, sub)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for d, dirs, files in os.walk(root):
+            dirs[:] = [x for x in dirs if x != "__pycache__"]
+            for fn in files:
+                if fn.endswith(".pyc"):
+                    continue
+                p = os.path.join(d, fn)
+                z.write(p, os.path.join(sub, os.path.relpath(p, root)))
+    from flask import send_file
+
+    buf.seek(0)
+    return send_file(buf, mimetype="application/zip", as_attachment=True, download_name=name)
 
 
 def init_app(app):

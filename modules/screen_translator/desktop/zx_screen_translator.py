@@ -22,8 +22,25 @@ from tkinter import ttk
 import requests
 from PIL import ImageGrab
 
-API = os.environ.get("ZX_ST_API", "http://127.0.0.1:5000") + "/api/screen-translator"
-HUB_PAGE = "http://127.0.0.1:5000/screen-translator"
+PUBLIC_BASE = "https://sonxit.io.vn"
+
+
+def _pick_base():
+    """ZX_ST_API nếu có; không thì ZEROXAI trên máy này nếu đang chạy; không thì máy chủ công khai."""
+    if os.environ.get("ZX_ST_API"):
+        return os.environ["ZX_ST_API"].rstrip("/")
+    try:
+        if requests.get("http://127.0.0.1:5000/api/screen-translator/health", timeout=1,
+                        proxies={"http": None, "https": None}).ok:
+            return "http://127.0.0.1:5000"
+    except requests.RequestException:
+        pass
+    return PUBLIC_BASE
+
+
+BASE = _pick_base()
+API = BASE + "/api/screen-translator"
+HUB_PAGE = BASE + "/screen-translator"
 STATE_PATH = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "ZEROXAI", "screen_translator_desktop.json")
 LANGS = {"vi": "Tiếng Việt", "en": "English", "zh": "中文", "ja": "日本語", "ko": "한국어", "fr": "Français",
          "de": "Deutsch", "es": "Español", "th": "ไทย"}
@@ -118,7 +135,7 @@ class Runtime:
         try:
             r = self.s.request(method, f"{API}{path}", headers={"X-ST-Token": self.token}, timeout=30, **kw)
         except requests.ConnectionError:
-            raise RuntimeError("Không kết nối được ZEROXAI trên máy này (127.0.0.1:5000). Hãy mở ZEROXAI rồi thử lại.") from None
+            raise RuntimeError(f"Không kết nối được ZEROXAI ({BASE}). Kiểm tra mạng rồi thử lại.") from None
         if r.status_code == 401 and retry:
             self.token = None
             return self.call(method, path, retry=False, **kw)

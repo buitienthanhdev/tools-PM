@@ -1,8 +1,7 @@
 /**
  * ZEROXAI — Screen Translator (trang trong hub, route /screen-translator)
  * Dịch ảnh chụp màn hình (dán/kéo thả/chọn tệp, chọn vùng trên ảnh), cài đặt model & thuật ngữ,
- * hướng dẫn cài ứng dụng Windows và tiện ích Chrome/Edge. Mọi lệnh gọi tới /api/screen-translator chỉ chạy
- * khi trang mở ở 127.0.0.1 (máy chủ chặn truy cập qua tunnel).
+ * hướng dẫn cài ứng dụng Windows và tiện ích Chrome/Edge. Mở cho mọi người; đổi cài đặt chung chỉ từ máy chủ hoặc admin.
  */
 import { pageHero, panelHead } from '../../components/pageHero.js';
 
@@ -10,7 +9,6 @@ const API = '/api/screen-translator';
 const LANGS = { vi: 'Tiếng Việt', en: 'English', zh: '中文', ja: '日本語', ko: '한국어', fr: 'Français', de: 'Deutsch', es: 'Español', th: 'ไทย' };
 const STAGES = { CREATED: 'Đang chuẩn bị…', PREPROCESSING: 'Đang xử lý ảnh…', OCR_PROCESSING: 'Đang đọc chữ…', LANGUAGE_DETECTION: 'Đang nhận diện ngôn ngữ…', TRANSLATING: 'AI đang dịch…', RESULT_MAPPING: 'Đang ghép kết quả…' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const isLocal = () => ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
 
 const CSS = `
 .st-wrap{max-width:1180px;margin:0 auto;padding:0 24px 40px}
@@ -73,7 +71,7 @@ export const screenTranslatorModule = {
     };
     document.addEventListener('paste', this._paste);
     this._draw();
-    if (isLocal()) this._init();
+    this._init();
   },
 
   unmount() {
@@ -113,17 +111,10 @@ export const screenTranslatorModule = {
     if (!s) return;
     const hero = pageHero(this, {
       title: 'Screen Translator',
-      sub: 'Chọn một vùng màn hình hoặc dán ảnh chụp: ZEROXAI đọc chữ và dịch ngay trên máy này. Ảnh và chữ không rời khỏi máy.',
+      sub: 'Chọn một vùng màn hình hoặc dán ảnh chụp: máy chủ ZEROXAI đọc chữ và dịch bằng AI riêng, không qua dịch vụ đám mây nào.',
       word: '譯',
-      meta: ['OCR cục bộ', 'AI dịch cục bộ', 'Không lưu lịch sử'],
+      meta: ['OCR trên máy chủ', 'AI dịch riêng', 'Không lưu ảnh và lịch sử'],
     });
-    if (!isLocal()) {
-      s.el.innerHTML = `${hero}<div class="st-wrap"><div class="st-card">
-        <span class="st-badge bad">Chỉ dùng trên máy chủ</span>
-        <p style="margin:12px 0 0;font-size:14px;line-height:1.6">Screen Translator xử lý ảnh màn hình nên chỉ chạy khi mở trực tiếp trên máy chạy ZEROXAI,
-        tại <span class="st-code">http://127.0.0.1:5000/screen-translator</span>. Truy cập qua Internet bị chặn để ảnh chụp không đi qua mạng.</p></div></div>`;
-      return;
-    }
     const tabs = [['translate', 'Dịch ảnh'], ['settings', 'Cài đặt & model'], ['apps', 'Ứng dụng Windows & tiện ích trình duyệt']];
     s.el.innerHTML = `${hero}<div class="st-wrap">
       <div class="st-tabs">${tabs.map(([k, v]) => `<button data-tab="${k}" class="${s.tab === k ? 'on' : ''}">${v}</button>`).join('')}</div>
@@ -242,7 +233,7 @@ export const screenTranslatorModule = {
     const s = this._s;
     if (s.job) {
       out.innerHTML = `<div style="padding:8px 0"><span class="st-spin"></span>${esc(STAGES[s.stage] || 'Đang xử lý…')}</div>
-        <div class="st-muted">Xử lý ngay trên máy này. Lần đầu có thể mất 20–40 giây để nạp model.</div>
+        <div class="st-muted">Xử lý trên máy chủ ZEROXAI. Lần đầu có thể mất 20–40 giây để nạp model.</div>
         <div class="st-row" style="margin-top:12px"><button class="btn btn-secondary" id="stCancel">Huỷ</button></div>`;
       out.querySelector('#stCancel').onclick = () => this._call(`/jobs/${s.job}/cancel`, { method: 'POST' }).catch(() => {});
       return;
@@ -334,17 +325,17 @@ export const screenTranslatorModule = {
     const gl = Object.entries(c.settings.glossary || {}).map(([k, v]) => `${k} = ${v}`).join('\n');
     body.innerHTML = `<div class="st-grid">
       <div class="st-card">
-        ${panelHead('01', 'Model cục bộ')}
+        ${panelHead('01', 'Model')}
         <table class="st-table" style="margin-top:10px">
           <tr><td>Đọc chữ (OCR)</td><td><b>${esc(c.ocr.engine)}</b> · ${c.ocr.languages.map((l) => LANGS[l] || l).join(', ')}<div class="st-muted">${esc(c.ocr.note)}</div></td></tr>
-          <tr><td>AI dịch</td><td>${c.translation.ok ? `<span class="st-badge">● ${esc(c.translation.model)} · Ollama trên máy này</span>` : `<span class="st-badge bad">${esc(c.translation.error)}</span>`}</td></tr>
-          <tr><td>Quyền riêng tư</td><td>Chỉ chạy cục bộ · không lưu ảnh · không lưu lịch sử dịch</td></tr>
+          <tr><td>AI dịch</td><td>${c.translation.ok ? `<span class="st-badge">● ${esc(c.translation.model)} · Ollama trên máy chủ ZEROXAI</span>` : `<span class="st-badge bad">${esc(c.translation.error)}</span>`}</td></tr>
+          <tr><td>Quyền riêng tư</td><td>Không gửi sang dịch vụ đám mây · không lưu ảnh · không lưu lịch sử dịch</td></tr>
         </table>
         ${panelHead('02', 'Ngôn ngữ đích', 'chỉ ngôn ngữ đã kiểm chứng với model hiện tại mới có dấu ✓')}
         <table class="st-table" style="margin-top:10px">${c.targets.map((t) => `<tr>
           <td>${esc(t.name)}</td>
           <td>${t.verified ? `<span class="st-badge">✓ Đã kiểm chứng</span>` : '<span class="st-muted">Chưa kiểm chứng</span>'}</td>
-          <td style="text-align:right"><button class="btn btn-secondary btn-sm" data-test="${t.id}" ${s.testing[t.id] || !c.translation.ok ? 'disabled' : ''}>${s.testing[t.id] ? 'Đang thử…' : 'Chạy kiểm tra'}</button></td></tr>
+          <td style="text-align:right"><button class="btn btn-secondary btn-sm" data-test="${t.id}" ${s.testing[t.id] || !c.translation.ok || !c.can_edit_settings ? 'disabled' : ''}>${s.testing[t.id] ? 'Đang thử…' : 'Chạy kiểm tra'}</button></td></tr>
           ${s.testing[`${t.id}_out`] ? `<tr><td colspan="3" class="st-muted">${esc(s.testing[`${t.id}_out`])}</td></tr>` : ''}`).join('')}</table>
       </div>
       <div class="st-card">
@@ -357,7 +348,7 @@ export const screenTranslatorModule = {
         <textarea id="sGloss" class="st-ta" style="margin-top:10px" placeholder="Invoice = Hoá đơn">${esc(gl)}</textarea>
         <div style="margin-top:12px"><label class="st-muted" for="sKeep">Giữ nguyên, không dịch (phân cách bằng dấu phẩy)</label>
         <input id="sKeep" class="st-select" style="width:100%;margin-top:6px" value="${esc((c.settings.preserve_terms || []).join(', '))}" placeholder="ZEROXAI, Kubernetes"></div>
-        <div class="st-row" style="margin-top:14px"><button class="btn btn-primary" id="sSave">Lưu cài đặt</button><span id="sMsg" class="st-muted"></span></div>
+        <div class="st-row" style="margin-top:14px"><button class="btn btn-primary" id="sSave" ${c.can_edit_settings ? '' : 'disabled'}>Lưu cài đặt</button><span id="sMsg" class="st-muted">${c.can_edit_settings ? '' : 'Cài đặt chung, chỉ quản trị viên đổi được.'}</span></div>
       </div></div>`;
     body.querySelectorAll('[data-test]').forEach((b) => { b.onclick = () => this._selftest(b.dataset.test); });
     body.querySelector('#sSave').onclick = async () => {
@@ -398,21 +389,23 @@ export const screenTranslatorModule = {
       <div class="st-card">
         ${panelHead('01', 'Ứng dụng Windows', 'dịch mọi vùng trên mọi màn hình')}
         <ol class="st-steps">
-          <li>Chạy <span class="st-code">D:\\tools PM\\tools PM\\modules\\screen_translator\\desktop\\ScreenTranslator.vbs</span> (nhấp đúp).</li>
+          <li><a href="${API}/download/desktop">Tải ứng dụng (zip)</a>, giải nén. Máy cần Python 3 kèm <span class="st-code">pip install requests pillow</span>.</li>
+          <li>Nhấp đúp <span class="st-code">ScreenTranslator.vbs</span> (hoặc <span class="st-code">python zx_screen_translator.py</span>).</li>
           <li>Nút tròn <b>文</b> hiện ở mép phải màn hình. Kéo để đổi chỗ; bấm để chọn vùng, hoặc nhấn <b>Ctrl+Alt+T</b>.</li>
           <li>Kéo chọn vùng chữ, kết quả hiện ở popup hoặc ngay trên vùng đó. Esc để huỷ.</li>
           <li>Chuột phải vào nút để mở cài đặt hoặc thoát.</li>
         </ol>
-        <p class="st-muted" style="margin-top:10px">ZEROXAI phải đang chạy trên máy này. Ứng dụng không cần Internet.</p>
+        <p class="st-muted" style="margin-top:10px">Ứng dụng tự dùng ZEROXAI trên máy nếu có, không thì dùng sonxit.io.vn (cần Internet).</p>
       </div>
       <div class="st-card">
         ${panelHead('02', 'Tiện ích Chrome / Edge', 'dịch vùng trên trang web')}
         <ol class="st-steps">
           <li>Mở <span class="st-code">chrome://extensions</span> (Edge: <span class="st-code">edge://extensions</span>), bật <b>Chế độ nhà phát triển</b>.</li>
-          <li>Bấm <b>Tải tiện ích đã giải nén</b>, chọn thư mục <span class="st-code">D:\\tools PM\\tools PM\\modules\\screen_translator\\extension</span>.</li>
+          <li><a href="${API}/download/extension">Tải tiện ích (zip)</a>, giải nén.</li>
+          <li>Bấm <b>Tải tiện ích đã giải nén</b>, chọn thư mục <span class="st-code">extension</span> vừa giải nén.</li>
           <li>Bấm biểu tượng tiện ích hoặc <b>Alt+Shift+T</b> trên trang cần dịch, rồi kéo chọn vùng.</li>
         </ol>
-        <p class="st-muted" style="margin-top:10px">Tiện ích chỉ nói chuyện với 127.0.0.1:5000. Không chạy trên trang nội bộ của trình duyệt (chrome://, edge://), cửa hàng tiện ích và trình xem PDF.</p>
+        <p class="st-muted" style="margin-top:10px">Mặc định tiện ích dùng sonxit.io.vn; đổi sang ZEROXAI trên máy trong trang tuỳ chọn. Không chạy trên trang nội bộ của trình duyệt (chrome://, edge://), cửa hàng tiện ích và trình xem PDF.</p>
       </div></div>`;
   },
 };

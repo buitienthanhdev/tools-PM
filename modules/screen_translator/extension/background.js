@@ -1,25 +1,28 @@
 // ZEROXAI Screen Translator — service worker (MV3).
-// Chụp tab, cắt đúng vùng, gửi tới runtime cục bộ http://127.0.0.1:5000 (host_permissions chỉ có địa chỉ này).
-const API = 'http://127.0.0.1:5000/api/screen-translator';
+// Chụp tab, cắt đúng vùng, gửi tới máy chủ ZEROXAI (mặc định https://sonxit.io.vn, đổi được trong trang tuỳ chọn).
+const DEFAULT_SERVER = 'https://sonxit.io.vn';
+const server = async () => (await chrome.storage.sync.get('server')).server || DEFAULT_SERVER;
 
 async function getToken(force = false) {
+  const srv = await server();
   if (!force) {
-    const { stToken } = await chrome.storage.local.get('stToken');
-    if (stToken) return stToken;
+    const { stToken, stTokenServer } = await chrome.storage.local.get(['stToken', 'stTokenServer']);
+    if (stToken && stTokenServer === srv) return stToken;
   }
-  const r = await fetch(`${API}/pair`, { method: 'POST' });
+  const r = await fetch(`${srv}/api/screen-translator/pair`, { method: 'POST' });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok || !d.token) throw Object.assign(new Error(d.error || `Không ghép nối được runtime (HTTP ${r.status})`), { code: d.code || 'pair_failed' });
-  await chrome.storage.local.set({ stToken: d.token });
+  if (!r.ok || !d.token) throw Object.assign(new Error(d.error || `Không ghép nối được ZEROXAI (HTTP ${r.status})`), { code: d.code || 'pair_failed' });
+  await chrome.storage.local.set({ stToken: d.token, stTokenServer: srv });
   return d.token;
 }
 
 async function api(path, opts = {}, retry = true) {
   let r;
+  const srv = await server();
   try {
-    r = await fetch(`${API}${path}`, { ...opts, headers: { ...(opts.headers || {}), 'X-ST-Token': await getToken() } });
+    r = await fetch(`${srv}/api/screen-translator${path}`, { ...opts, headers: { ...(opts.headers || {}), 'X-ST-Token': await getToken() } });
   } catch (e) {
-    throw Object.assign(new Error('Không kết nối được ZEROXAI trên máy này (http://127.0.0.1:5000). Hãy mở ZEROXAI rồi thử lại.'), { code: 'offline' });
+    throw Object.assign(new Error(`Không kết nối được ZEROXAI (${srv}). Kiểm tra mạng hoặc đổi máy chủ trong tuỳ chọn tiện ích.`), { code: 'offline' });
   }
   if (r.status === 401 && retry) {
     await getToken(true);

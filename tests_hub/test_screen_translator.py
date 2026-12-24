@@ -128,13 +128,26 @@ def _tok(c):
     return c.post("/api/screen-translator/pair", base_url="http://127.0.0.1:5000", environ_base=LOCAL).get_json()["token"]
 
 
-def test_tunnel_and_remote_requests_are_refused(client):
-    url = "/api/screen-translator/health"
-    assert client.get(url, base_url="http://127.0.0.1:5000", environ_base=LOCAL).status_code == 200
-    assert client.get(url, base_url="http://127.0.0.1:5000", environ_base={"REMOTE_ADDR": "10.0.0.5"}).status_code == 403
-    assert client.get(url, base_url="https://sonxit.io.vn", environ_base=LOCAL).status_code == 403
-    for h in ("CF-Connecting-IP", "CF-Ray", "X-Forwarded-For"):
-        assert client.get(url, base_url="http://127.0.0.1:5000", environ_base=LOCAL, headers={h: "1.2.3.4"}).status_code == 403
+def test_public_can_use_but_not_change_shared_settings(client):
+    pub = dict(base_url="https://sonxit.io.vn", environ_base=LOCAL, headers={"CF-Connecting-IP": "1.2.3.4"})
+    assert client.get("/api/screen-translator/health", **pub).status_code == 200
+    tok = client.post("/api/screen-translator/pair", **pub).get_json()["token"]
+    h = {**pub["headers"], "X-ST-Token": tok}
+    assert client.get("/api/screen-translator/capabilities", base_url=pub["base_url"], environ_base=LOCAL, headers=h).status_code == 200
+    for path in ("/api/screen-translator/settings", "/api/screen-translator/selftest"):
+        r = client.post(path, base_url=pub["base_url"], environ_base=LOCAL, headers=h, json={"target_lang": "en"})
+        assert r.status_code == 403 and r.get_json()["code"] == "admin_only"
+
+
+def test_download_packages(client):
+    import io
+    import zipfile
+
+    for kind, must in (("extension", "extension/manifest.json"), ("desktop", "desktop/zx_screen_translator.py")):
+        r = client.get(f"/api/screen-translator/download/{kind}", base_url="https://sonxit.io.vn")
+        assert r.status_code == 200
+        assert must in zipfile.ZipFile(io.BytesIO(r.data)).namelist()
+    assert client.get("/api/screen-translator/download/x", base_url="https://sonxit.io.vn").status_code == 404
 
 
 def test_origin_allowlist(client):

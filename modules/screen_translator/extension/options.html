@@ -10,11 +10,13 @@ button{font:inherit;font-size:13px;border:1px solid #111827;background:#111827;c
 .st{font-size:13px;margin-top:10px} .ok{color:#047857} .bad{color:#b91c1c} .muted{color:#6b7280;font-size:12.5px}
 </style></head><body>
 <h1>Screen Translator</h1>
-<p class="sub">Dịch vùng trên trang web ngay trên máy này. Ảnh và chữ chỉ đi tới ZEROXAI ở 127.0.0.1, không ra Internet.</p>
+<p class="sub">Dịch vùng trên trang web. Ảnh vùng chọn được gửi tới máy chủ ZEROXAI đã chọn bên dưới, không qua dịch vụ đám mây nào khác.</p>
 <div class="card"><div class="row">
   <div><label for="target">Dịch sang</label><select id="target"></select></div>
   <div><label for="mode">Hiển thị</label><select id="mode"><option value="popup">Popup</option><option value="overlay">Dịch tại chỗ</option></select></div>
 </div></div>
-<div class="card"><label>Kết nối ZEROXAI cục bộ</label><button id="test">Kiểm tra kết nối</button><div id="st" class="st muted">Chưa kiểm tra.</div></div>
+<div class="card"><label for="server">Máy chủ ZEROXAI</label>
+  <select id="server" style="margin-bottom:10px"><option value="https://sonxit.io.vn">sonxit.io.vn (Internet)</option><option value="http://127.0.0.1:5000">ZEROXAI trên máy này (127.0.0.1:5000)</option></select>
+  <button id="test">Kiểm tra kết nối</button><div id="st" class="st muted">Chưa kiểm tra.</div></div>
 <p class="muted">Cách dùng: bấm biểu tượng tiện ích hoặc Alt+Shift+T, kéo chọn vùng. Không chạy được trên trang nội bộ của trình duyệt (chrome://, edge://, Chrome Web Store) và trình xem PDF.</p>
 <script src="options.js"></script></body></html>
