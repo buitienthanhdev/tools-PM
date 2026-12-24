@@ -559,25 +559,47 @@ def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=
         rules.append("Bảng thuật ngữ bắt buộc: " + "; ".join(f"{k} → {v}" for k, v in list(glossary.items())[:60]))
     if preserve:
         rules.append("Không dịch các thuật ngữ: " + ", ".join(list(preserve)[:60]))
-    payload = {"paragraphs": [{"id": p["id"], "text": p.get("tagged") or p["text"]} for p in paras]}
     import json
 
-    msgs = [{"role": "system", "content": "\n".join(rules)},
-            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
-    chars = sum(len(p["text"]) for p in paras)
-    try:
+    def once(batch, temperature, timeout):
+        payload = {"paragraphs": [{"id": p["id"], "text": p.get("tagged") or p["text"]} for p in batch]}
+        msgs = [{"role": "system", "content": "\n".join(rules)},
+                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+        chars = sum(len(p["text"]) for p in batch)
+        # JSON schema (Ollama structured output): khoá chỉ được là id/text → model nhỏ không viết lạc khoá rồi lặp vô tận
+        schema = {"type": "object", "required": ["translations"], "properties": {"translations": {
+            "type": "array", "items": {"type": "object", "required": ["id", "text"], "properties": {
+                "id": {"type": "string", "enum": [p["id"] for p in batch]}, "text": {"type": "string"}}}}}}
         # _chat_one: gọi đúng model đã kiểm tra là cục bộ, không đi qua danh sách model dự phòng
-        text = llm._chat_one(model, msgs, fmt="json", temperature=0.1, num_predict=min(8192, 256 + chars * 4),
+        text = llm._chat_one(model, msgs, fmt=schema, temperature=temperature, num_predict=min(8192, 256 + chars * 4),
                              num_ctx=_resident_ctx(model), timeout=timeout, name="screen-translator")
-        data = llm.parse_json_loose(text)
-    except llm.LLMError as e:
-        raise TranslatorError("translate_failed", f"AI dịch cục bộ chưa trả lời được: {e}") from None
-    except ValueError:
-        raise TranslatorError("translate_failed", "AI dịch trả về dữ liệu không hợp lệ.") from None
-    out = {}
-    for item in (data or {}).get("translations") or []:
-        if isinstance(item, dict) and isinstance(item.get("id"), str) and isinstance(item.get("text"), str):
-            out[item["id"]] = item["text"].strip()
+        got = {}
+        for item in (llm.parse_json_loose(text) or {}).get("translations") or []:
+            if not (isinstance(item, dict) and isinstance(item.get("id"), str)):
+                continue
+            val = item.get("text")
+            if not isinstance(val, str):  # model nhỏ đôi khi viết sai tên khoá ("": "...") → lấy chuỗi duy nhất còn lại
+                vals = [v for k, v in item.items() if k != "id" and isinstance(v, str)]
+                val = vals[0] if len(vals) == 1 else None
+            if val and val.strip():
+                got[item["id"]] = val.strip()
+        return got
+
+    end = time.monotonic() + timeout
+    out, err = {}, None
+    for temperature in (0.1, 0.3):  # lần 2: chỉ dịch lại các đoạn còn thiếu (hoặc cả lô nếu lần 1 hỏng/bị cắt)
+        todo = [p for p in paras if p["id"] not in out]
+        left = int(end - time.monotonic())
+        if not todo or (out or err) and left < 10:
+            break
+        try:
+            out.update(once(todo, temperature, max(10, left)))
+        except llm.LLMError as e:
+            err = f"AI dịch cục bộ chưa trả lời được: {e}"
+        except ValueError:
+            err = "AI dịch trả về dữ liệu không hợp lệ."
+    if not out and err:
+        raise TranslatorError("translate_failed", err)
     return out, model
 
 

@@ -1,4 +1,5 @@
 import io
+import json
 import os
 
 import pytest
@@ -100,6 +101,36 @@ def test_indent_only_for_nested_list_items():
           para(40, 160), para(400, 160)]
     engine._column_indents(ps)
     assert [p["style"]["indent"] for p in ps] == [0, 0, 40, 40, 0, 0, 0]
+
+
+def test_translate_retries_missing_and_truncated(monkeypatch):
+    """Model nhỏ viết sai khoá ("": "...") vẫn nhận; lô bị cắt / đoạn bỏ sót được dịch lại một lần."""
+    from core import llm
+    monkeypatch.setattr(engine, "translation_model", lambda: "m")
+    monkeypatch.setattr(engine, "ensure_local_llm", lambda m: None)
+    monkeypatch.setattr(engine, "_resident_ctx", lambda m: 4096)
+    paras = [{"id": f"p{i}", "text": f"Line {i}"} for i in (1, 2, 3)]
+    calls = []
+    def fake(model, msgs, **k):
+        ids = [p["id"] for p in json.loads(msgs[1]["content"])["paragraphs"]]
+        calls.append(ids)
+        if len(calls) == 1:
+            raise llm.LLMError("Câu trả lời bị cắt giữa chừng (quá dài)")
+        if len(calls) == 2:
+            return json.dumps({"translations": [{"id": "p1", "text": "Dòng 1"}, {"id": "p2", "": "Dòng 2"}]})
+        raise AssertionError("chỉ thử lại một lần")
+    monkeypatch.setattr(llm, "_chat_one", fake)
+    out, _ = engine.translate_paragraphs(paras, "vi")
+    assert out == {"p1": "Dòng 1", "p2": "Dòng 2"} and calls == [["p1", "p2", "p3"]] * 2
+
+    calls.clear()
+    def fake2(model, msgs, **k):
+        ids = [p["id"] for p in json.loads(msgs[1]["content"])["paragraphs"]]
+        calls.append(ids)
+        return json.dumps({"translations": [{"id": i, "text": "x " + i} for i in ids if i != "p3" or len(calls) > 1]})
+    monkeypatch.setattr(llm, "_chat_one", fake2)
+    out, _ = engine.translate_paragraphs(paras, "vi")
+    assert len(out) == 3 and calls == [["p1", "p2", "p3"], ["p3"]]
 
 
 def test_model_added_tags_stripped_when_source_untagged():
