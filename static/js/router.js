@@ -78,16 +78,6 @@ class Router {
       return;
     }
 
-    // 100% Open Access: mọi trang và công cụ đều mở thẳng không cần đăng nhập.
-    // Đường dẫn /login cũ chuyển thẳng sang trang hướng dẫn kết nối AI & Bot (/ai-hub).
-    if (String(path || '').toLowerCase() === '/login') {
-      const aiHub = moduleRegistry.getModuleById('ai_hub');
-      if (aiHub) {
-        history.replaceState({ route: '/ai-hub' }, '', '/ai-hub');
-        moduleObj = aiHub;
-      }
-    }
-
     // Unmount previous active module if any
     if (this.currentModule && this.currentModule.unmount && this.workspaceEl) {
       try {

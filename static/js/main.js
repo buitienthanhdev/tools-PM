@@ -131,6 +131,10 @@ const adminModule = lazyModule(
   { id: 'admin', name: 'Quản trị', route: '/admin', icon: '🛡️', category: 'Platform', status: 'active', hidden: true,
     description: 'Dashboard theo dõi, quản lý tài khoản và quyền truy cập' },
   () => import('../modules/auth/adminModule.js').then((m) => m.adminModule));
+const loginModule = lazyModule(
+  { id: 'login', name: 'Tài khoản', route: '/login', icon: '👤', category: 'Platform', status: 'active', hidden: true,
+    description: 'Đăng nhập quản trị (không bắt buộc)' },
+  () => import('../modules/auth/authModule.js').then((m) => m.authModule));
 
 function initShortcutsModal(containerEl) {
   const open = () => {
@@ -239,6 +243,7 @@ async function boot() {
   moduleRegistry.register(reviewingcvModule);
   moduleRegistry.register(aiHubModule);
   moduleRegistry.register(adminModule);
+  moduleRegistry.register(loginModule);
   window.moduleRegistry = moduleRegistry;
 
   await authStore.refresh();
