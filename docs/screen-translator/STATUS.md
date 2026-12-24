@@ -27,6 +27,7 @@ Trạng thái: **DONE_WITH_LIMITATIONS**
 ## Chưa kiểm chứng / giới hạn
 - Chưa dán thử thật vào Word/Paint/Notepad (dữ liệu clipboard được tạo theo chuẩn, chưa kiểm ở ứng dụng đích).
 - Không đo hiệu năng hệ thống; số đo lẻ: OCR ấm 0.4–2.5 giây, dịch 0.4–3.5 giây, dựng ảnh ~20 ms; lần đầu sau khởi động 10–20 giây.
+- Chữ nghiêng nhận họ phông bằng cách vẽ lại dòng OCR và so hình (Times Italic → serif, Arial/Segoe Italic → sans).
 - Phông chính xác không khôi phục được từ điểm ảnh; chữ nhỏ < 15px dễ sai đậm/nghiêng; Times Bold cỡ lớn đôi khi thành thường.
 - Nền ảnh chụp/hoa văn chỉ phục hồi gần đúng; màu chữ trên nền hoa văn có thể sai.
 - Chưa có: chọn vùng nhiều màn hình/DPI hỗn hợp đã kiểm, thu phóng/kéo trong canvas web, trình quản lý model có SHA-256,
