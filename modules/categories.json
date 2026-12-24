@@ -60,6 +60,11 @@
   "description": "Cổng AI/Bot, MCP, tự động hóa"
  },
  {
+  "id": "game",
+  "name": "Giải trí & Game",
+  "description": "Trò chơi trực tuyến"
+ },
+ {
   "id": "other",
   "name": "Khác",
   "description": "Công cụ chưa phân loại"
