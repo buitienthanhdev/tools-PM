@@ -879,12 +879,16 @@ class App:
 
         def place_bar():
             vx, vy, vw, vh = virtual_screen()
-            wx, wy, wh = win.winfo_x(), win.winfo_y(), win.winfo_height()
+            if hasattr(win, "_drag"):
+                wx, wy, wh = win.winfo_x(), win.winfo_y(), win.winfo_height()
+            else:  # chưa dời: dùng đúng toạ độ vùng chọn (winfo_* có thể chưa cập nhật lúc vừa tạo cửa sổ)
+                wx, wy, wh = l, t, b - t
             by = wy + wh + self.px(6) if wy + wh + self.px(40) < vy + vh else max(vy, wy - self.px(36))
             bar.geometry(f"+{max(vx, wx)}+{by}")
 
         win.update_idletasks()
         place_bar()
+        self.root.after(60, place_bar)  # Windows có thể đặt lại vị trí cửa sổ không viền lúc hiện lần đầu
         for w in (win, bar):
             w.bind("<Escape>", lambda _e: self.close_overlay())
         bar.focus_force()

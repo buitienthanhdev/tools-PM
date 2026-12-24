@@ -207,6 +207,13 @@ def render_translation(img, paragraphs, target=None):
         size = st.get("size") or max(10, round(b["height"] / max(1, len(p.get("blockIds") or [1])) * 0.8))
         words = _runs(p)
         s, lines, lh, fits = _fit(words, st.get("font", "sans"), size, box_w, b["height"], max_h, lang)
+        if s < size * 0.85:  # bản dịch dài hơn hẳn: nới khung sang phải tới đoạn bên cạnh/mép ảnh trước khi co chữ
+            right = [q["x"] for q in boxes if q is not b and q["x"] >= b["x"] + b["width"]
+                     and min(q["y"] + q["height"], b["y"] + b["height"]) > max(q["y"], b["y"])]
+            wide = (min(right) if right else W) - b["x"] - 6
+            if wide > box_w * 1.15:
+                box_w = wide
+                s, lines, lh, fits = _fit(words, st.get("font", "sans"), size, box_w, b["height"], max_h, lang)
         overflow += 0 if fits else 1
         color = _hex_rgb(st.get("color"))
         y = b["y"] + max(0, (b["height"] - len(lines) * lh) // 2) if len(lines) == 1 else b["y"]

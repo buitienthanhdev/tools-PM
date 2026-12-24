@@ -1,0 +1,30 @@
+# Screen Translator — trạng thái triển khai (2026-12-24)
+
+Trạng thái: **DONE_WITH_LIMITATIONS**
+
+## Kiến trúc thực tế
+- Máy chủ ZEROXAI (Flask, `modules/screen_translator/`): API jobs bất đồng bộ (`api.py`), pipeline (`engine.py`).
+- OCR cục bộ: PaddleOCR 3.8 (PP-OCRv5 mobile: det, ch, latin, korean) chạy trong venv riêng
+  `%LOCALAPPDATA%\ZEROXAI\st-ocr\venv` qua tiến trình `ocr_worker.py`; EasyOCR (vi+en) cho dòng tiếng Việt và làm dự phòng.
+- Phân tích định dạng: `style.py` (OpenCV) — cỡ, màu chữ/nền, đậm, nghiêng, gạch chân, có chân/không chân, ký hiệu đầu dòng, canh lề, thụt lề.
+- Dịch cục bộ: Ollama loopback, mặc định `qwen3:4b-instruct`; chặn model cloud/host từ xa (`ensure_local_llm`).
+- Dựng ảnh dịch: `render.py` — mặt nạ nét chữ, nền phẳng tô màu / nền phức tạp `cv2.inpaint` (Telea), vẽ bản dịch bằng
+  Arial/Times (đậm/nghiêng), Microsoft YaHei/MS Gothic/Malgun cho đích Trung/Nhật/Hàn; ngắt dòng, nới khung, co chữ tới 9px.
+- Hiển thị: app Windows (tkinter, `desktop/`) phủ ảnh dịch đúng vùng chọn (Gốc/Bản dịch, độ rõ, kéo dời, chép);
+  trang ZEROXAI (Bản dịch/Gốc/So sánh có thanh trượt, chép ảnh, lưu ảnh); tiện ích Chrome/Edge MV3 phủ ảnh dịch trong trang.
+- Clipboard (app Windows): một lần chép đặt CF_UNICODETEXT + "HTML Format" (offset byte UTF-8) + CF_DIB + "PNG".
+  Trang web: ClipboardItem image/png + text/html + text/plain.
+
+## Đã kiểm chứng
+- `pytest tests_hub/test_screen_translator.py`: 32 passed, 1 skipped (OCR/định dạng/đa ngôn ngữ/dựng ảnh/không sửa ảnh gốc).
+- Khoanh vùng thật bằng app Windows (cửa sổ chữ Arial/Times, đậm/nghiêng/gạch chân, tiếng Trung): ảnh dịch tiếng Việt
+  phủ đúng vị trí, giữ phông có chân, đậm/nghiêng/gạch chân, ký hiệu đầu dòng.
+- Đọc đúng Trung/Nhật/Hàn/Anh/Việt trên ảnh mẫu.
+
+## Chưa kiểm chứng / giới hạn
+- Chưa dán thử thật vào Word/Paint/Notepad (dữ liệu clipboard được tạo theo chuẩn, chưa kiểm ở ứng dụng đích).
+- Không đo hiệu năng hệ thống; số đo lẻ: OCR ấm 0.4–2.5 giây, dịch 0.4–3.5 giây, dựng ảnh ~20 ms; lần đầu sau khởi động 10–20 giây.
+- Phông chính xác không khôi phục được từ điểm ảnh; chữ nhỏ < 15px dễ sai đậm/nghiêng; Times Bold cỡ lớn đôi khi thành thường.
+- Nền ảnh chụp/hoa văn chỉ phục hồi gần đúng; màu chữ trên nền hoa văn có thể sai.
+- Chưa có: chọn vùng nhiều màn hình/DPI hỗn hợp đã kiểm, thu phóng/kéo trong canvas web, trình quản lý model có SHA-256,
+  ngắt mạng để kiểm chứng (đường dịch chỉ gọi loopback theo mã nguồn), WPF/Native Messaging (giữ kiến trúc tkinter + HTTP loopback có token sẵn có).
