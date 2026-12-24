@@ -4,7 +4,7 @@
  "category": "language",
  "route": "/screen-translator",
  "icon": "🈯",
- "description": "Chọn một vùng màn hình, đọc chữ và dịch sang tiếng Việt ngay trên máy (OCR + AI cục bộ, không gửi dữ liệu ra ngoài).",
+ "description": "Chọn một vùng màn hình, đọc chữ và dịch sang tiếng Việt bằng OCR và AI chạy trên máy chủ ZEROXAI (không qua dịch vụ đám mây).",
  "autoload": true,
  "backend": {
   "module": "api"

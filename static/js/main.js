@@ -186,6 +186,9 @@ function bindGlobalKeyboardShortcuts() {
   });
 }
 
+// Mã bản build lấy từ đường dẫn bundle (/v/<mã>/dist/main.js); chạy không qua bundle thì dùng thời điểm tải trang
+const BUILD_VER = new URL(import.meta.url).pathname.match(/^\/v\/([^/]+)\//)?.[1] || String(Date.now());
+
 // Hạng mục công cụ: lấy từ modules/categories.json + modules/*/module.json (qua /api/modules).
 // Ghi đè nhãn category của công cụ có sẵn và tự gắn công cụ mới (manifest "autoload": true + "frontend").
 async function applyManifest() {
@@ -203,7 +206,8 @@ async function applyManifest() {
       const mod = lazyModule(
         { id: m.id, name: m.name, route: m.route, icon: m.icon || '🧩', category: label, categoryId: m.category,
           status: 'active', description: m.description || '' },
-        () => import(/* @vite-ignore */ m.frontend.path).then((x) => x[m.frontend.export]));
+        // ?v=<mã bản build> để trình duyệt không dùng bản cũ đã cache sau mỗi lần deploy
+        () => import(/* @vite-ignore */ `${m.frontend.path}?v=${BUILD_VER}`).then((x) => x[m.frontend.export]));
       moduleRegistry.register(mod);
     }
   } catch (e) {
