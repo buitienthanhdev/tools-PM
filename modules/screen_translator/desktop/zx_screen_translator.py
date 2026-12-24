@@ -215,6 +215,45 @@ def para_runs(p, original=False):
     return runs or [("", set())]
 
 
+def _ctx_of(hwnd):
+    u32 = ctypes.windll.user32
+    buf = ctypes.create_unicode_buffer(512)
+    u32.GetWindowTextW(hwnd, buf, 512)
+    return (int(hwnd), buf.value)
+
+
+def window_at(x, y):
+    """Cửa sổ cấp cao nhất (không phải của app này) đang hiện tại điểm (x, y), theo thứ tự chồng lớp. → (hwnd, tiêu đề)."""
+    u32 = ctypes.windll.user32
+    u32.GetTopWindow.restype = u32.GetWindow.restype = wintypes.HWND
+    h = u32.GetTopWindow(None)
+    me = os.getpid()
+    while h:
+        pid = wintypes.DWORD()
+        u32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        r = wintypes.RECT()
+        if pid.value != me and u32.IsWindowVisible(h) and not u32.IsIconic(h) and u32.GetWindowRect(h, ctypes.byref(r)) \
+                and r.left <= x < r.right and r.top <= y < r.bottom and r.right - r.left > 1:
+            ex = u32.GetWindowLongW(h, -20)  # bỏ cửa sổ trong suốt/xuyên chuột (lớp phủ của app khác)
+            if not ex & 0x20:
+                return _ctx_of(h)
+        h = u32.GetWindow(h, 2)  # GW_HWNDNEXT
+    return None
+
+
+def foreground_context():
+    """(hwnd, tiêu đề) của cửa sổ đang dùng, bỏ qua cửa sổ của chính app này. None nếu là cửa sổ của app."""
+    u32 = ctypes.windll.user32
+    hwnd = u32.GetForegroundWindow()
+    if not hwnd:
+        return None
+    pid = wintypes.DWORD()
+    u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if pid.value == os.getpid():
+        return None
+    return _ctx_of(hwnd)
+
+
 def translated_png(res):
     """Ảnh dịch server dựng (data URL PNG) → bytes, hoặc None."""
     import base64
@@ -548,6 +587,8 @@ class App:
             finally:
                 self.fab.deiconify()
         self.last = {"rect": rect, "result": None, "png": png}
+        # Ngữ cảnh = cửa sổ nằm dưới vùng chọn (+ tiêu đề): đổi sang tab/ứng dụng khác → đóng kết quả
+        self.ctx = window_at((rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
         self.cancel_flag = False
         self.busy = True
         self.seq += 1
@@ -702,6 +743,8 @@ class App:
         body.tag_configure("err", foreground="#b91c1c")
         body.tag_configure("warn", foreground="#9a3412", font=(FONT, 9))
         body.configure(state="disabled")  # chỉ đọc nhưng vẫn bôi đen/sao chép được
+        if result is not None:
+            self._start_watch()
 
     def _place_card(self, w, h):
         """Đặt thẻ cạnh vùng chọn mà không che vùng đó: phải → trái → dưới → trên; cuối cùng kẹp trong màn hình."""
@@ -769,6 +812,35 @@ class App:
         self.show_overlay()
 
     # Lớp dịch tại chỗ
+    def _watch_context(self):
+        """Mỗi 400 ms: cửa sổ đang dùng (không tính cửa sổ của app này) đổi hẳn hoặc đổi tiêu đề — ví dụ từ tab
+        YouTube sang tab GitHub — thì bản dịch không còn khớp nội dung bên dưới → tự đóng."""
+        if not (self.overlay or (self.popup and not self.busy)):
+            return
+        u32 = ctypes.windll.user32
+        ctx = getattr(self, "ctx", None)
+        lost = False
+        if ctx:  # cửa sổ dưới vùng dịch bị đóng/thu nhỏ hoặc đổi tiêu đề (chuyển tab) → hết ngữ cảnh
+            lost = not u32.IsWindow(ctx[0]) or not u32.IsWindowVisible(ctx[0]) or u32.IsIconic(ctx[0]) \
+                or _ctx_of(ctx[0])[1] != ctx[1]
+        fg = foreground_context()
+        if fg and self.fg0 is None:
+            self.fg0 = fg
+        if fg and self.fg0 and fg[0] != self.fg0[0]:  # chuyển sang ứng dụng/cửa sổ khác
+            lost = True
+        if lost and not self.pinned:
+            self.close_overlay()
+            if self.popup and not self.busy:
+                self.close_popup()
+            return
+        self._wid = self.root.after(400, self._watch_context)
+
+    def _start_watch(self):
+        self.fg0 = None
+        if getattr(self, "_wid", None):
+            self.root.after_cancel(self._wid)
+        self._wid = self.root.after(400, self._watch_context)
+
     def close_overlay(self):
         if self.overlay:
             for w in self.overlay:
@@ -779,9 +851,10 @@ class App:
         """Ảnh dịch (cùng ảnh với trang ZEROXAI) phủ đúng vị trí vùng đã chọn: lớp hiển thị riêng, không sửa ứng
         dụng bên dưới. Thanh công cụ nhỏ bên dưới: Gốc/Bản dịch, độ mờ, chép, kéo để dời, đóng."""
         res = self.last["result"]
-        png = self.last.get("png") if original else translated_png(res)
-        if png:
-            return self._image_overlay(png, original, alpha)
+        tr = translated_png(res)
+        png = self.last.get("png") if original or not tr else tr
+        if png:  # chưa có ảnh dịch (chữ đã ở ngôn ngữ đích, hoặc không thấy chữ) → hiện ảnh gốc kèm ghi chú
+            return self._image_overlay(png, original or not tr, alpha, note=None if tr else self._no_image_note(res))
         self.close_overlay()
         l, t, r, b = self.last["rect"]
         win = tk.Toplevel(self.root)
@@ -826,7 +899,14 @@ class App:
         bar.focus_force()
         self.overlay = [win, bar]
 
-    def _image_overlay(self, png, original, alpha):
+    def _no_image_note(self, res):
+        if any(p.get("status") == "same_language" for p in res.get("paragraphs") or []):
+            return f"Chữ đã ở {LANGS.get(self.target, self.target)}"
+        if not res.get("paragraphs"):
+            return "Không thấy chữ trong vùng này"
+        return "Chưa dựng được ảnh dịch"
+
+    def _image_overlay(self, png, original, alpha, note=None):
         from PIL import Image, ImageTk
 
         self.close_overlay()
@@ -885,6 +965,9 @@ class App:
         alpha_now = lambda: win.attributes("-alpha")  # noqa: E731
         btn(seg, "Bản dịch", lambda: original and self.show_overlay(False, alpha_now()), on=not original)
         btn(seg, "Gốc", lambda: (not original) and self.show_overlay(True, alpha_now()), on=original)
+        if note:
+            tk.Label(card, text=note, bg="#fef3c7", fg="#92400e", font=(FONT, 8), padx=self.px(7),
+                     pady=self.px(3)).pack(side="left", padx=(self.px(6), 0))
         sep()
         # Ngôn ngữ đích: đổi là dịch lại ngay vùng này
         tk.Label(card, text="Dịch sang", bg=BG, fg=MUTED, font=(FONT, 8)).pack(side="left", padx=(0, self.px(4)))
@@ -937,8 +1020,8 @@ class App:
         self.root.after(60, place_bar)  # Windows có thể đặt lại vị trí cửa sổ không viền lúc hiện lần đầu
         for w in (win, bar):
             w.bind("<Escape>", lambda _e: self.close_overlay())
-        bar.focus_force()
         self.overlay = [win, bar]
+        self._start_watch()
 
     def _flash_bar(self, bar):
         lab = tk.Label(bar, text="✓ Đã chép", bg=BG, fg="#047857", font=(FONT, 9))
