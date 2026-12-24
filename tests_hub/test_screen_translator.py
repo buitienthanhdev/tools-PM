@@ -179,6 +179,27 @@ def test_font_name_by_render(font, name, fam):
     assert "fontName" not in style.analyze_line(arr, box)  # không có chữ OCR thì không đoán tên
 
 
+@pytest.mark.parametrize("name", ["Roboto", "Montserrat", "Playfair Display", "Be Vietnam Pro"])
+def test_google_font_name(name):
+    """Google Fonts cài bằng scripts/install_google_fonts.py (thư mục phông người dùng) cũng nhận được tên."""
+    import numpy as np
+    from PIL import ImageDraw, ImageFont
+
+    from modules.screen_translator import fonts, style
+
+    p = fonts.file_for(name, False, False)
+    if not p:
+        pytest.skip(f"chưa cài {name}")
+    text = "The update requires version 2.4 and a restart."
+    f = ImageFont.truetype(p, 24)
+    im = Image.new("RGB", (760, 70), "white")
+    d = ImageDraw.Draw(im)
+    d.text((10, 10), text, font=f, fill="black")
+    x0, y0, x1, y1 = d.textbbox((10, 10), text, font=f)
+    st = style.analyze_line(np.asarray(im), [x0 - 3, y0 - 3, x1 - x0 + 6, y1 - y0 + 8], 1.0, text)
+    assert st.get("fontName") == name, st
+
+
 def test_render_uses_font_name_only_when_glyphs_exist():
     from modules.screen_translator import fonts, render
 

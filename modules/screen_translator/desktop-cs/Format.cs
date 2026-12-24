@@ -63,6 +63,11 @@ static class Fmt
     public static string FontName(JsonNode p) =>
         S(p["style"]?["fontName"]) is { } n && Regex.IsMatch(n, @"^[A-Za-z0-9 ]{2,40}$") ? n : null;
 
+    static HashSet<string> installed;
+    /// <summary>Phông có cài trên máy này không (máy người dùng thường không có Roboto, Inter… → ô bản dịch dùng họ phông).</summary>
+    public static bool Installed(string name) =>
+        (installed ??= new HashSet<string>(FontFamily.Families.Select(f => f.Name), StringComparer.OrdinalIgnoreCase)).Contains(name);
+
     public static int Size(JsonNode p)
     {
         var sz = D(p["style"]?["size"]);

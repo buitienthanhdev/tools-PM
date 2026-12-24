@@ -159,7 +159,8 @@ def match_font(ink, text, bold, italic):
     """Nhận tên phông: vẽ lại chính dòng chữ OCR bằng từng phông đã cài (đúng kiểu đậm/nghiêng), so với ảnh dòng chữ.
     Điểm = tương quan hình (đã co về cùng khung, làm mờ nhẹ cho chịu lệch vài pixel) trừ phạt lệch tỉ lệ rộng/cao
     (bề rộng chữ là dấu hiệu mạnh nhất phân biệt Arial/Segoe/Verdana…); so cả dòng và từng từ, lấy điểm cao hơn.
-    Đo trên 18 phông × thường/đậm/nghiêng × 12–40px: đúng tên 92.6% (≥16px: 95–99%, 12px: 76%).
+    Đo trên 87 phông (18 Windows + 69 Google Fonts) × thường/đậm/nghiêng: đúng tên 12px 54%, 16px 85%, 24px 90%, 32px 96%
+    (chỉ 18 phông Windows: 92.6%). Vòng loại nhanh chọn TOP_K phông rồi mới so kỹ.
     → (tên, họ, điểm, điểm phông thứ hai) hoặc None."""
     from . import fonts
 
@@ -172,8 +173,16 @@ def match_font(ink, text, bold, italic):
     words = text.split()
     cols = _word_cols(ink, len(words)) if len(words) > 1 else None
     segs = [(wd, _rows_tight(ink[:, a:b])) for wd, (a, b) in zip(words, cols)] if cols else []
-    scores = []
+    # Vòng loại nhanh: cả dòng, vẽ cỡ nhỏ, chỉ độ đậm đo được; chỉ TOP_K phông dẫn đầu vào vòng so kỹ bên dưới
+    pre = []
     for name, fam in fonts.installed():
+        p = fonts.file_for(name, bold, italic)
+        s = _shape_score(ink, _render_tight(text, p, PRE_SIZE), sig) if p else None
+        if s is not None:
+            pre.append((s, name, fam))
+    pre.sort(reverse=True)
+    scores = []
+    for _, name, fam in pre[:TOP_K]:
         best = None
         # thử cả bản thường lẫn bản đậm: đo đậm bằng độ dày nét dễ sai ở phông nét mảnh/dày tự nhiên (Verdana, Tahoma…)
         for b in ((bold, not bold) if BOTH_WEIGHTS else (bold,)):
@@ -200,6 +209,8 @@ def match_font(ink, text, bold, italic):
     return scores[0][1], scores[0][2], scores[0][0], scores[1][0] if len(scores) > 1 else -1.0
 
 
+PRE_SIZE = 48  # cỡ vẽ ở vòng loại (24 nhanh hơn nhưng loại nhầm phông đúng)
+TOP_K = 15  # số phông vào vòng so kỹ (cả dòng + từng từ, cả thường lẫn đậm)
 ASPECT_W = 0.5  # trọng số phạt lệch tỉ lệ rộng/cao (chỉnh trên ảnh mẫu, xem tests)
 SIG_DIV = 28  # độ mờ khi so hình = chiều cao dòng / SIG_DIV
 BOTH_WEIGHTS = True
