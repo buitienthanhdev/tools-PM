@@ -105,6 +105,16 @@ static class Native
     }
 
     public static string Title(long h) => Of(new IntPtr(h)).Title;
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    /// <summary>Đưa lại lên đầu nhóm "luôn trên cùng" (cửa sổ topmost khác có thể đã chen lên), không lấy focus, không dời.</summary>
+    public static void KeepOnTop(params Form[] forms)
+    {
+        foreach (var f in forms)
+            if (f != null && !f.IsDisposed && f.IsHandleCreated && f.Visible)
+                SetWindowPos(f.Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // HWND_TOPMOST; NOSIZE|NOMOVE|NOACTIVATE
+    }
+
     public static bool Alive(long h) { var p = new IntPtr(h); return IsWindow(p) && IsWindowVisible(p) && !IsIconic(p); }
 }
 
@@ -138,6 +148,7 @@ class AppState
     public int[] Fab;
     public double OverlayAlpha = 1.0;
     public string Mode = "overlay";
+    public bool Side = true; // box văn bản bên phải ảnh dịch
 
     public static AppState Load()
     {
@@ -148,6 +159,7 @@ class AppState
             s.Target = (string)j["target"] ?? "vi";
             if (j["fab"] is JsonArray a && a.Count == 2) s.Fab = new[] { (int)Fmt.D(a[0]), (int)Fmt.D(a[1]) };
             s.OverlayAlpha = Fmt.D(j["overlay_alpha"], 1.0);
+            if (j["side"] is JsonValue sv && sv.TryGetValue<bool>(out var side)) s.Side = side;
             if ((bool?)j["lens"] == true && j["mode"] != null) s.Mode = (string)j["mode"];
         }
         catch { }
@@ -159,7 +171,7 @@ class AppState
         try
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(PathJson));
-            var j = new JsonObject { ["target"] = Target, ["overlay_alpha"] = OverlayAlpha, ["mode"] = Mode, ["lens"] = true };
+            var j = new JsonObject { ["target"] = Target, ["overlay_alpha"] = OverlayAlpha, ["mode"] = Mode, ["lens"] = true, ["side"] = Side };
             if (Fab != null) j["fab"] = new JsonArray(Fab[0], Fab[1]);
             File.WriteAllText(PathJson, j.ToJsonString());
         }

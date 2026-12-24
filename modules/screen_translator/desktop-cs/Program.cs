@@ -89,6 +89,10 @@ class App
     readonly System.Windows.Forms.Timer watch = new() { Interval = 400 };
     SelectForm sel;
     CardForm card;
+    bool side;         // card hiện là box văn bản đi kèm ảnh dịch (không tự đóng khi mất focus)
+    Item sideItem;     // nút "Văn bản" trên thanh công cụ
+    Point overlayAt;
+    bool menuOpen;     // đang mở menu ngôn ngữ: không đẩy cửa sổ khác lên che menu
     OverlayForm overlay;
     Floating bar;
     CancellationTokenSource job;
@@ -222,17 +226,45 @@ class App
     // ── Thẻ chữ ───────────────────────────────────────────────
     CardForm Card()
     {
-        if (card != null && !card.IsDisposed) return card;
+        if (card != null && !card.IsDisposed && !side) return card;
+        CloseCard(); // có thể đang là box văn bản đi kèm ảnh dịch
         card = new CardForm(rect);
         card.KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) CloseCard(); };
-        card.Deactivate += (_, _) => Later(() => { if (card != null && !pinned && !busy && !card.ContainsFocus && Form.ActiveForm == null) CloseCard(); }, 150);
-        card.FormClosed += (_, _) => card = null;
+        card.Deactivate += (_, _) => Later(() => { if (card != null && !side && !pinned && !busy && !card.ContainsFocus && Form.ActiveForm == null) CloseCard(); }, 150);
+        var me = card;
+        card.FormClosed += (_, _) => { if (card == me) card = null; };
         card.Show();
         card.Activate();
         return card;
     }
 
-    void CloseCard() { var c = card; card = null; c?.Close(); }
+    void CloseCard() { var c = card; card = null; side = false; c?.Close(); }
+
+    /// <summary>Box văn bản bên phải ảnh dịch: bản dịch trình bày như trên Word (phông, cỡ, đậm/nghiêng, canh lề).</summary>
+    void ShowSide(bool original)
+    {
+        if (card == null || card.IsDisposed || !side)
+        {
+            CloseCard();
+            // đặt cạnh cả ảnh dịch lẫn thanh công cụ (thanh có thể rộng hơn vùng chọn) để không chồng lên nhau
+            var r = overlay != null ? new Rectangle(overlay.Location, rect.Size) : rect;
+            if (bar != null && !bar.IsDisposed) r = Rectangle.Union(r, bar.Bounds);
+            card = new CardForm(r, side: true) { QuietShow = true }; // không giành focus của thanh công cụ
+            side = true;
+            var me = card;
+            card.KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) CloseOverlay(); };
+            card.FormClosed += (_, _) => { if (card == me) { card = null; side = false; } };
+            card.Show();
+        }
+        FillResult(card, original, true);
+    }
+
+    void HideSide()
+    {
+        state.Side = false; state.Save();
+        CloseCard();
+        if (sideItem != null) { sideItem.On = false; (bar?.Controls[0] as Chips)?.DoLayout(); }
+    }
 
     void Header(CardForm c, string left)
     {
@@ -248,6 +280,8 @@ class App
     {
         var m = MenuLook.Menu();
         MenuLook.Langs(state.Target, t => { CloseOverlay(); SetTarget(t); }, m.Items);
+        m.Opened += (_, _) => menuOpen = true;
+        m.Closed += (_, _) => menuOpen = false;
         m.Show(owner.ScreenBelow(at));
     }
 
@@ -289,19 +323,30 @@ class App
         StartWatch();
     }
 
-    void ShowResult(bool original)
+    void ShowResult(bool original) => FillResult(Card(), original, false);
+
+    void FillResult(CardForm c, bool original, bool asSide)
     {
-        var c = Card();
         var src = Fmt.S(result?["sourceLanguage"]);
-        Header(c, (src != null ? Api.Langs.GetValueOrDefault(src, src) : "Tự nhận diện") + "  →");
+        var srcName = src != null ? Api.Langs.GetValueOrDefault(src, src) : "Tự nhận diện";
         var paras = Fmt.Paras(result).ToList();
         bool hasTr = paras.Any(p => !string.IsNullOrEmpty(Fmt.S(p["translatedText"])));
+        if (asSide)
+        {   // ngôn ngữ/ghim/đóng đã có trên thanh công cụ: box chỉ hiển thị + chép
+            c.Head.Items.Clear();
+            c.Head.Add(original ? $"Văn bản gốc · {srcName}" : $"Bản dịch · {srcName} → {Api.Langs.GetValueOrDefault(state.Target, state.Target)}", K.Label);
+            c.Head.Add("✕", K.Ghost, HideSide, right: true);
+        }
+        else Header(c, srcName + "  →");
         c.Foot.Items.Clear();
         c.Foot.Add("Chép bản dịch", K.Primary, () => Copy(false, c.Foot), disabled: !hasTr);
         c.Foot.Add("Chép gốc", K.Ghost, () => Copy(true, c.Foot), disabled: paras.Count == 0);
-        c.Foot.Add(original ? "Xem bản dịch" : "Xem gốc", K.Ghost, () => ShowResult(!original), disabled: paras.Count == 0);
-        c.Foot.Add("Dịch lại", K.Ghost, () => Translate(rect, png));
-        c.Foot.Add("Tại chỗ", K.Ghost, () => { state.Mode = "overlay"; state.Save(); CloseCard(); ShowOverlay(false, null); });
+        c.Foot.Add(original ? "Xem bản dịch" : "Xem gốc", K.Ghost, () => FillResult(c, !original, asSide), disabled: paras.Count == 0);
+        if (!asSide)
+        {
+            c.Foot.Add("Dịch lại", K.Ghost, () => Translate(rect, png));
+            c.Foot.Add("Tại chỗ", K.Ghost, () => { state.Mode = "overlay"; state.Save(); CloseCard(); ShowOverlay(false, null); });
+        }
         c.Relayout();
         c.Body.Clear();
         if (paras.Count == 0) c.Write("Không tìm thấy chữ trong vùng đã chọn. Thử kéo rộng hơn hoặc phóng to chữ.", Theme.Muted, 9.5f);
@@ -326,7 +371,8 @@ class App
         if (paras.Count > 0 && result?["warnings"] is JsonArray w && w.Count > 0)
             c.Write("\n" + string.Join("\n", w.Select(Fmt.S)), Theme.Warn, 9f);
         c.Body.SelectionStart = 0;
-        StartWatch();
+        c.Body.ScrollToCaret();
+        if (!asSide) StartWatch();
     }
 
     void Copy(bool original, Chips flashIn)
@@ -353,7 +399,7 @@ class App
         bool showOrig = original || tr == null;
         string note = tr == null ? NoImageNote() : null;
         var at = overlay != null && !overlay.IsDisposed ? overlay.Location : rect.Location; // giữ chỗ nếu đã kéo dời
-        CloseOverlay();
+        TearOverlay();
         var img = Image.FromStream(new MemoryStream(showOrig ? png : tr));
         double a = alpha ?? state.OverlayAlpha;
         overlay = new OverlayForm(img, new Rectangle(at, rect.Size), a);
@@ -396,7 +442,15 @@ class App
             ch.DoLayout();
             Later(() => { copy.Text = "⧉  Chép"; if (!ch.IsDisposed) ch.DoLayout(); }, 1500);
         });
-        ch.Add("Dạng chữ", K.Ghost, () => { state.Mode = "popup"; state.Save(); CloseOverlay(); ShowResult(false); });
+        sideItem = ch.Add("Văn bản", K.Seg, null, on: state.Side);
+        var mySide = sideItem;
+        mySide.Click = () =>
+        {
+            if (state.Side) { HideSide(); return; }
+            state.Side = true; state.Save();
+            mySide.On = true; ch.DoLayout();
+            ShowSide(showOrig);
+        };
         ch.Add("Chụp tiếp", K.Ghost, () => { CloseOverlay(); StartSelect(); });
         ch.Add(pinned ? "Đã ghim" : "Ghim", pinned ? K.Seg : K.Ghost, () => { pinned = !pinned; ShowOverlay(showOrig, overlay.Opacity); }, on: pinned);
         ch.Add("✕", K.Ghost, CloseOverlay);
@@ -405,8 +459,13 @@ class App
         b.Width = ch.DoLayout() + 2;
         b.KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) CloseOverlay(); };
         bar = b;
+        overlayAt = overlay.Location;
         void Place()
         {
+            // box văn bản đi theo khi kéo dời ảnh dịch
+            if (side && card != null && !card.IsDisposed)
+                card.Location = new Point(card.Left + overlay.Left - overlayAt.X, card.Top + overlay.Top - overlayAt.Y);
+            overlayAt = overlay.Location;
             var wa = Screen.FromRectangle(overlay.Bounds).Bounds;
             int gap = (int)(8 * s);
             int y = overlay.Bottom + gap + b.Height <= wa.Bottom ? overlay.Bottom + gap : Math.Max(wa.Top, overlay.Top - gap - b.Height);
@@ -416,13 +475,21 @@ class App
         Place();
         overlay.LocationChanged += (_, _) => { if (!b.IsDisposed) Place(); };
         b.Show();
+        if (state.Side) ShowSide(showOrig); else if (side) CloseCard();
         b.Activate(); // Esc đóng được ngay
         StartWatch();
     }
 
     void CloseOverlay()
     {
+        TearOverlay();
+        if (side) CloseCard();
+    }
+
+    void TearOverlay()
+    {
         var o = overlay; var b = bar;
+        sideItem = null;
         overlay = null; bar = null;
         b?.Close();
         if (o != null) { var img = o.BackgroundImage; o.Close(); img?.Dispose(); }
@@ -435,6 +502,7 @@ class App
     {
         bool showing = overlay != null || (card != null && !busy);
         if (!showing) { watch.Stop(); return; }
+        if (overlay != null && !menuOpen) Native.KeepOnTop(overlay, side ? card : null, bar); // ảnh dịch dưới, box + thanh công cụ trên
         if (pinned || ctx == null) return;
         bool lost = !Native.Alive(ctx.H) || Native.Title(ctx.H) != ctx.Title;      // đóng/thu nhỏ/đổi tab (đổi tiêu đề)
         var fg = Native.Foreground();

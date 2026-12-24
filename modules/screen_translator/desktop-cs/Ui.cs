@@ -19,7 +19,9 @@ class Floating : Form
         BackColor = Theme.Bg;
         KeyPreview = true;
     }
-    protected override bool ShowWithoutActivation => noActivate;
+    /// <summary>Hiện mà không lấy focus (vẫn bấm vào được) — dùng cho box đi kèm ảnh dịch.</summary>
+    public bool QuietShow;
+    protected override bool ShowWithoutActivation => noActivate || QuietShow;
     protected override CreateParams CreateParams
     {
         get
@@ -413,7 +415,18 @@ class OverlayForm : Floating
         Cursor = Cursors.SizeAll;
         DoubleBuffered = true;
     }
-    protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) Native.DragMove(this); }
+    // Kéo tay (không dùng vòng kéo của hệ thống) để LocationChanged chạy liên tục: thanh công cụ + box văn bản đi theo mượt
+    Point? grab;
+    protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { grab = e.Location; Capture = true; } }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (grab is Point g)
+        {
+            var c = Cursor.Position;
+            Location = new Point(c.X - g.X, c.Y - g.Y);
+        }
+    }
+    protected override void OnMouseUp(MouseEventArgs e) { grab = null; Capture = false; }
 }
 
 /// <summary>Thẻ kết quả dạng chữ (khi đang dịch, khi lỗi, hoặc khi chọn "Dạng chữ").</summary>
@@ -423,11 +436,13 @@ class CardForm : Floating
     public readonly RichTextBox Body;
     public readonly float S;
 
-    public CardForm(Rectangle near)
+    /// <param name="side">box đi kèm ảnh dịch: cao theo vùng chọn + thanh công cụ, không đặt bên dưới (chỗ của thanh công cụ)</param>
+    public CardForm(Rectangle near, bool side = false)
     {
         S = Native.ScaleAt(near.Right, near.Top);
-        int w = (int)(470 * S), h = (int)(330 * S);
-        Bounds = Place(near, w, h);
+        int w = (int)((side ? 420 : 470) * S);
+        int h = side ? Math.Clamp(near.Height, (int)(300 * S), (int)(480 * S)) : (int)(330 * S);
+        Bounds = Place(near, w, h, side);
         Padding = new Padding(1);
         BackColor = Theme.Line;
         Head = new Chips { Dock = DockStyle.Top, Height = (int)(46 * S), S = S, Pad = 12 };
@@ -448,7 +463,7 @@ class CardForm : Floating
     }
 
     /// <summary>Đặt thẻ cạnh vùng chọn mà không che vùng đó: phải → trái → dưới → trên; cuối cùng kẹp trong màn hình.</summary>
-    Rectangle Place(Rectangle r, int w, int h)
+    Rectangle Place(Rectangle r, int w, int h, bool side)
     {
         var wa = Screen.FromRectangle(r).WorkingArea;
         int g = (int)(12 * S);
@@ -456,7 +471,7 @@ class CardForm : Floating
         int cx(int x) => Math.Clamp(x, wa.Left, Math.Max(wa.Left, wa.Right - w));
         if (r.Right + g + w <= wa.Right) return new(r.Right + g, cy(r.Top), w, h);
         if (r.Left - g - w >= wa.Left) return new(r.Left - g - w, cy(r.Top), w, h);
-        if (r.Bottom + g + h <= wa.Bottom) return new(cx(r.Left), r.Bottom + g, w, h);
+        if (!side && r.Bottom + g + h <= wa.Bottom) return new(cx(r.Left), r.Bottom + g, w, h);
         if (r.Top - g - h >= wa.Top) return new(cx(r.Left), r.Top - g - h, w, h);
         return new(cx(r.Right - w), cy(r.Bottom - h), w, h);
     }
