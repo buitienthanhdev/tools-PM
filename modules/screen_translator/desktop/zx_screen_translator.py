@@ -858,24 +858,70 @@ class App:
         bar = tk.Toplevel(self.root)
         bar.overrideredirect(True)
         bar.attributes("-topmost", True)
-        bar.configure(bg=INK)
+        bar.configure(bg=LINE)  # viền 1px quanh thẻ trắng
+        card = tk.Frame(bar, bg=BG, padx=self.px(6), pady=self.px(5))
+        card.pack(padx=1, pady=1)
+        pad = self.px(9)
 
-        def b_(text, cmd):
-            tk.Button(bar, text=text, command=cmd, relief="flat", bg=INK, fg="white", activebackground="#374151",
-                      activeforeground="white", font=(FONT, 9), padx=self.px(7), cursor="hand2").pack(side="left", padx=1, pady=2)
+        def hover(w, normal, over):
+            w.bind("<Enter>", lambda _e: w.configure(bg=over))
+            w.bind("<Leave>", lambda _e: w.configure(bg=normal))
 
-        b_("Bản dịch" if original else "Ảnh gốc", lambda: self.show_overlay(not original, win.attributes("-alpha")))
-        b_("Chép", lambda: (self._copy(original), self._flash_bar(bar)))
-        tk.Label(bar, text="Độ rõ", bg=INK, fg="#9ca3af", font=(FONT, 8)).pack(side="left", padx=(6, 0))
-        sc = tk.Scale(bar, from_=30, to=100, orient="horizontal", showvalue=False, length=self.px(70), bg=INK,
-                      highlightthickness=0, troughcolor="#374151", bd=0, sliderlength=self.px(12),
-                      command=lambda v: win.attributes("-alpha", int(v) / 100))
-        sc.set(int(alpha * 100))
-        sc.pack(side="left", padx=(2, 6))
-        sc.bind("<ButtonRelease-1>", lambda _e: (self.state.__setitem__("overlay_alpha", sc.get() / 100), save_state(self.state)))
-        b_("Dạng chữ", self._to_popup)
-        b_("Chụp tiếp", lambda: (self.close_overlay(), self.start_select()))
-        b_("✕", self.close_overlay)
+        def btn(parent, text, cmd, primary=False, on=False, tip=None):
+            bg = INK if primary or on else BG
+            w = tk.Label(parent, text=text, bg=bg, fg="white" if primary or on else INK, font=(FONT, 9, "bold" if on else "normal"),
+                         padx=pad, pady=self.px(4), cursor="hand2")
+            w.bind("<Button-1>", lambda _e: cmd())
+            hover(w, bg, "#1f2937" if primary or on else "#f3f4f6")
+            w.pack(side="left", padx=(0, self.px(2)))
+            return w
+
+        def sep():
+            tk.Frame(card, bg=LINE, width=1, height=self.px(20)).pack(side="left", padx=self.px(6))
+
+        # Bản dịch / Gốc: nút nhóm
+        seg = tk.Frame(card, bg="#f3f4f6", padx=2, pady=2)
+        seg.pack(side="left")
+        alpha_now = lambda: win.attributes("-alpha")  # noqa: E731
+        btn(seg, "Bản dịch", lambda: original and self.show_overlay(False, alpha_now()), on=not original)
+        btn(seg, "Gốc", lambda: (not original) and self.show_overlay(True, alpha_now()), on=original)
+        sep()
+        # Ngôn ngữ đích: đổi là dịch lại ngay vùng này
+        tk.Label(card, text="Dịch sang", bg=BG, fg=MUTED, font=(FONT, 8)).pack(side="left", padx=(0, self.px(4)))
+        cb = ttk.Combobox(card, values=list(LANGS.values()), state="readonly", width=11, font=(FONT, 9))
+        cb.set(LANGS.get(self.target, self.target))
+        cb.pack(side="left")
+        cb.bind("<<ComboboxSelected>>", lambda _e: (self.close_overlay(), self._set_target(list(LANGS)[cb.current()])))
+        sep()
+        # Độ rõ: 3 mức thay cho thanh trượt
+        tk.Label(card, text="Độ rõ", bg=BG, fg=MUTED, font=(FONT, 8)).pack(side="left", padx=(0, self.px(4)))
+        lv = tk.Frame(card, bg="#f3f4f6", padx=2, pady=2)
+        lv.pack(side="left")
+
+        def set_alpha(v):
+            win.attributes("-alpha", v)
+            self.state["overlay_alpha"] = v
+            save_state(self.state)
+            for w, val in levels:
+                on = abs(val - v) < 0.01
+                w.configure(bg=INK if on else "#f3f4f6", fg="white" if on else INK)
+                hover(w, INK if on else "#f3f4f6", "#1f2937" if on else "#e5e7eb")
+
+        levels = []
+        for val in (1.0, 0.75, 0.5):
+            on = abs(val - alpha) < 0.01
+            w = tk.Label(lv, text=f"{int(val * 100)}%", bg=INK if on else "#f3f4f6", fg="white" if on else INK,
+                         font=(FONT, 8), padx=self.px(6), pady=self.px(3), cursor="hand2")
+            w.bind("<Button-1>", lambda _e, v=val: set_alpha(v))
+            hover(w, INK if on else "#f3f4f6", "#1f2937" if on else "#e5e7eb")
+            w.pack(side="left")
+            levels.append((w, val))
+        sep()
+        btn(card, "⧉  Chép", lambda: (self._copy(original), self._flash_bar(card)), primary=True)
+        btn(card, "Dạng chữ", self._to_popup)
+        btn(card, "Chụp tiếp", lambda: (self.close_overlay(), self.start_select()))
+        x = btn(card, "✕", self.close_overlay)
+        x.configure(fg=MUTED)
 
         def place_bar():
             vx, vy, vw, vh = virtual_screen()
@@ -895,7 +941,7 @@ class App:
         self.overlay = [win, bar]
 
     def _flash_bar(self, bar):
-        lab = tk.Label(bar, text="✓ Đã chép", bg=INK, fg="#86efac", font=(FONT, 9))
+        lab = tk.Label(bar, text="✓ Đã chép", bg=BG, fg="#047857", font=(FONT, 9))
         lab.pack(side="left", padx=4)
         self.root.after(1500, lambda: lab.winfo_exists() and lab.destroy())
 
