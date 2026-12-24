@@ -78,8 +78,11 @@ def analyze_line(img, box, scale=1.0):
     # Khung sát nét chữ (bỏ lề trắng của bộ dò)
     ty0, ty1, tx0, tx1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
     ink_t = ink[ty0:ty1, tx0:tx1]
-    color = np.median(crop[ink == 1], axis=0)
     bg = np.median(crop[ink == 0], axis=0) if (ink == 0).any() else np.array([255, 255, 255])
+    # Màu chữ: chỉ lấy nửa điểm mực xa nền nhất (bỏ viền khử răng cưa pha màu nền)
+    dist = np.abs(crop.astype(np.int16) - bg.astype(np.int16)).sum(2)
+    core = (ink == 1) & (dist >= np.percentile(dist[ink == 1], 50))
+    color = np.median(crop[core], axis=0)
 
     # Gạch chân: một hàng gần đáy (hoặc ngay dưới khung) có nét liền ≥ 70% bề ngang chữ
     below = img[y1:min(H, y1 + max(3, h // 5)), x0:x1]
