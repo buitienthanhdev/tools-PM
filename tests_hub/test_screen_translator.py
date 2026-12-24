@@ -111,6 +111,104 @@ def test_pipeline_cancel_between_stages(monkeypatch):
     assert e.value.code == "cancelled"
 
 
+# ── định dạng ────────────────────────────────────────────────
+def _line(text, font, size=24, underline=False, fg="black", bg="white"):
+    import numpy as np
+    from PIL import ImageDraw, ImageFont
+
+    try:
+        f = ImageFont.truetype(os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", font), size)
+    except OSError:
+        pytest.skip(f"thiếu phông {font}")
+    im = Image.new("RGB", (700, size * 2 + 20), bg)
+    d = ImageDraw.Draw(im)
+    d.text((10, 10), text, font=f, fill=fg)
+    x0, y0, x1, y1 = d.textbbox((10, 10), text, font=f)
+    if underline:
+        d.line([(x0, y1 + 2), (x1, y1 + 2)], fill=fg, width=2)
+    return np.asarray(im), [x0 - 3, y0 - 3, x1 - x0 + 6, y1 - y0 + 8]
+
+
+@pytest.mark.parametrize("font,want", [
+    ("arial.ttf", {"bold": False, "italic": False, "underline": False, "font": "sans"}),
+    ("arialbd.ttf", {"bold": True, "italic": False, "font": "sans"}),
+    ("ariali.ttf", {"bold": False, "italic": True}),
+    ("times.ttf", {"bold": False, "italic": False, "font": "serif"}),
+])
+def test_style_detection(font, want):
+    from modules.screen_translator import style
+
+    arr, box = _line("Install the package quickly", font)
+    st = style.analyze_line(arr, box)
+    assert {k: st[k] for k in want} == want
+    assert 21 <= st["size"] <= 27
+
+
+def test_style_underline_and_dark_background():
+    from modules.screen_translator import style
+
+    arr, box = _line("Read the terms carefully", "arial.ttf", underline=True, fg="white", bg="#1f2937")
+    st = style.analyze_line(arr, box)
+    assert st["underline"] and not st["bold"]
+    assert st["color"] == "#ffffff" and st["bg"] == "#1f2937"
+
+
+def test_list_items_split_and_marker_kept(monkeypatch):
+    sty = {"size": 16, "bold": False}
+    blocks = engine.order_blocks([
+        {"text": "• Install the package.", "confidence": 0.9, "boundingBox": _bb(10, 10, 200, 20), "style": sty},
+        {"text": "- Then import it.", "confidence": 0.9, "boundingBox": _bb(10, 32, 180, 20), "style": sty},
+        {"text": "Restart the server", "confidence": 0.9, "boundingBox": _bb(10, 54, 190, 20),
+         "style": {**sty, "bold": True}}])
+    paras = engine.group_paragraphs(blocks, 300)
+    assert [p["style"]["marker"] for p in paras] == ["•", "-", ""]
+    assert paras[0]["tagged"] == "Install the package." and paras[2]["style"]["bold"]
+    monkeypatch.setattr(engine, "ocr", lambda arr, scale=1.0, should_abort=None: blocks)
+    monkeypatch.setattr(engine, "translate_paragraphs",
+                        lambda paras, target, **k: ({"p1": "Cài gói.", "p2": "Rồi nhập.", "p3": "Khởi động lại"}, "m"))
+    res = engine.run_pipeline(_png(), "vi")
+    assert [p["translatedText"] for p in res["paragraphs"]] == ["• Cài gói.", "- Rồi nhập.", "Khởi động lại"]
+
+
+def test_inline_tags_for_mixed_lines_and_sanitizing():
+    blocks = engine.order_blocks([
+        {"text": "Save your work", "boundingBox": _bb(10, 10, 200, 20), "style": {"size": 16, "bold": False}},
+        {"text": "before closing", "boundingBox": _bb(10, 32, 200, 20), "style": {"size": 16, "bold": False,
+                                                                               "italic": True}}])
+    p = engine.group_paragraphs(blocks, 300)[0]
+    assert p["tagged"] == "Save your work <i>before closing</i>"
+    out = engine.render_translation(p, 'Lưu lại <i>trước khi đóng</i> <script>x</script><b>a & b')
+    assert out["html"] == "Lưu lại <i>trước khi đóng</i> x<b>a &amp; b</b>"
+    assert out["translatedText"] == "Lưu lại trước khi đóng xa & b"
+
+
+def test_pick_line_text_by_script():
+    zh = {"ch": ["学英文", 0.99], "lat": ["xx", 0.2]}
+    assert engine.pick_line_text(zh)[0] == "学英文"
+    ko = {"ch": ["?", 0.9], "lat": ["?", 0.5], "ko": ["파일을 저장", 0.98]}
+    assert engine.pick_line_text(ko)[0] == "파일을 저장"
+    vi = {"ch": ["Huong dan", 0.9], "lat": ["• Hưóng dn s dng.", 0.85]}
+    assert engine.pick_line_text(vi, ("Hướng dẫn sử dụng", 0.95))[0] == "• Hướng dẫn sử dụng."
+    en = {"ch": ["Install", 0.9], "lat": ["• Install npm.", 0.97]}
+    assert engine.pick_line_text(en, ("Install npm", 0.9))[0] == "• Install npm."
+
+
+def test_paddle_failure_falls_back_to_easyocr(monkeypatch):
+    import numpy as np
+
+    from modules.screen_translator import paddle_ocr
+
+    monkeypatch.setattr(paddle_ocr, "available", lambda: True)
+
+    def boom(img):
+        raise paddle_ocr.PaddleUnavailable("chết")
+
+    monkeypatch.setattr(paddle_ocr, "recognize", boom)
+    monkeypatch.setattr(engine, "_ocr_easy", lambda arr, should_abort=None: [([[0, 0], [40, 0], [40, 20], [0, 20]], "Hi", 0.9)])
+    blocks = engine.ocr(np.full((40, 80, 3), 255, np.uint8))
+    assert [b["text"] for b in blocks] == ["Hi"] and "style" in blocks[0]
+
+
 # ── api ──────────────────────────────────────────────────────
 @pytest.fixture
 def client(tmp_path, monkeypatch):

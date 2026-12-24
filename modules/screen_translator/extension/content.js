@@ -6,6 +6,39 @@
   const LANGS = { vi: 'Tiếng Việt', en: 'English', zh: '中文', ja: '日本語', ko: '한국어', fr: 'Français', de: 'Deutsch', es: 'Español', th: 'ไทย' };
   const STAGES = { CREATED: 'Đang chuẩn bị…', PREPROCESSING: 'Đang xử lý ảnh…', OCR_PROCESSING: 'Đang đọc chữ…', LANGUAGE_DETECTION: 'Đang nhận diện ngôn ngữ…', TRANSLATING: 'AI đang dịch…', RESULT_MAPPING: 'Đang ghép kết quả…' };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // Định dạng gốc của đoạn (server phân tích từ ảnh): phông, cỡ, đậm/nghiêng/gạch chân, màu, canh lề, thụt lề.
+  // html của server đã thoát ký tự; chỉ giữ lại thẻ <b><i><u>.
+  const FAM = { serif: "'Times New Roman',Times,serif", sans: "Arial,'Segoe UI',Helvetica,sans-serif" };
+  const onlyBIU = (h) => String(h).replace(/<(?!\/?[biu]>)/g, '&lt;');
+  const paraHtml = (p, orig) => {
+    if (!orig && p.translatedText) return p.html ? onlyBIU(p.html) : esc(p.translatedText);
+    const m = p.style?.marker;
+    return p.tagged && p.tagged.includes('<') ? onlyBIU((m ? `${esc(m)} ` : '') + p.tagged) : esc(p.text);
+  };
+  const paraCss = (p, min = 11, max = 26) => {
+    const st = p.style || {}, c = [];
+    if (st.size) c.push(`font-size:${Math.max(min, Math.min(max, st.size))}px`);
+    if (st.font) c.push(`font-family:${FAM[st.font] || FAM.sans}`);
+    if (st.bold) c.push('font-weight:700');
+    if (st.italic) c.push('font-style:italic');
+    if (st.underline) c.push('text-decoration:underline');
+    if (st.align === 'center' || st.align === 'right') c.push(`text-align:${st.align}`);
+    if (st.indent) c.push(`margin-left:${Math.min(80, st.indent)}px`);
+    return c.join(';');
+  };
+  const paraColors = (p) => {
+    const st = p.style || {};
+    return st.color && st.bg && st.color !== st.bg ? `;color:${st.color};background:${st.bg}` : '';
+  };
+  // Chép cả HTML (giữ định dạng khi dán vào Word/Docs) lẫn chữ thường
+  const copyRich = (plain, html) => {
+    if (window.ClipboardItem && navigator.clipboard?.write) {
+      return navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([plain], { type: 'text/plain' }),
+        'text/html': new Blob([html], { type: 'text/html' }) })]).catch(() => navigator.clipboard.writeText(plain));
+    }
+    return navigator.clipboard.writeText(plain);
+  };
+  const richHtml = (paras, orig) => paras.map((p) => `<p style="margin:0 0 .6em;${paraCss(p, 9, 48)}${paraColors(p)}">${paraHtml(p, orig)}</p>`).join('');
 
   const host = document.createElement('zx-screen-translator');
   host.style.cssText = 'all:initial;position:absolute;top:0;left:0;width:0;height:0;z-index:2147483646;';
@@ -196,7 +229,7 @@
       const res = st.result;
       const orig = !!st.showOriginal;
       body = res.paragraphs.length
-        ? res.paragraphs.map((p) => `<p class="p">${esc(orig || !p.translatedText ? p.text : p.translatedText)}</p>`).join('')
+        ? res.paragraphs.map((p) => `<p class="p" style="${paraCss(p)}">${paraHtml(p, orig)}</p>`).join('')
         : '<div class="muted">Không tìm thấy chữ trong vùng đã chọn.</div>';
       if (res.warnings?.length) warn = `<div class="warn">${res.warnings.map(esc).join('<br>')}</div>`;
       foot = `<button class="btn pri" data-a="copy">Sao chép bản dịch</button><button class="btn" data-a="copyo">Sao chép gốc</button>
@@ -219,7 +252,7 @@
     else if (a === 'cancel') { connect().postMessage({ type: 'cancel' }); }
     else if (a === 'pin') { pinned = !pinned; renderCard(st); }
     else if (a === 'copy' || a === 'copyo') {
-      navigator.clipboard.writeText(text(a === 'copyo')).then(() => flash(a === 'copy' ? 'Đã sao chép bản dịch' : 'Đã sao chép bản gốc'),
+      copyRich(text(a === 'copyo'), richHtml(res.paragraphs, a === 'copyo')).then(() => flash(a === 'copy' ? 'Đã sao chép bản dịch' : 'Đã sao chép bản gốc'),
         () => flash('Trình duyệt chặn sao chép trên trang này'));
     } else if (a === 'toggle') renderCard({ result: res, showOriginal: !st.showOriginal });
     else if (a === 'again') capture(last.rect);
@@ -241,17 +274,17 @@
     ov.className = 'ov';
     Object.assign(ov.style, { left: `${doc.x}px`, top: `${doc.y}px`, width: `${rect.w}px`, height: `${rect.h}px` });
     for (const p of res.paragraphs) {
-      const t = original || !p.translatedText ? p.text : p.translatedText;
       const bb = p.boundingBox;
       const el = document.createElement('div');
       el.className = 'ovb';
       const w = Math.max(24, bb.width / scale), h = Math.max(14, bb.height / scale);
       Object.assign(el.style, { left: `${bb.x / scale}px`, top: `${bb.y / scale}px`, width: `${w}px`, minHeight: `${h}px` });
-      el.textContent = t;
+      el.innerHTML = paraHtml(p, original);
+      el.style.cssText += `;${paraCss(p, 10, 40)}${paraColors(p)}`;
       el.title = original ? (p.translatedText || '') : p.text;
       ov.appendChild(el);
       // co cỡ chữ cho vừa khung gốc (tối thiểu 10px; vẫn không vừa thì cho tràn xuống, không cắt chữ)
-      let fs = Math.min(18, Math.max(10, h / Math.max(1, p.blockIds.length) * 0.8));
+      let fs = Math.min(40, Math.max(10, p.style?.size ? p.style.size / scale : h / Math.max(1, p.blockIds.length) * 0.8));
       el.style.fontSize = `${fs}px`;
       ui.appendChild(ov);
       while (el.scrollHeight > h + 2 && fs > 10) { fs -= 1; el.style.fontSize = `${fs}px`; }

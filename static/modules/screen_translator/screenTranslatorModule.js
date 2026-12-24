@@ -10,6 +10,40 @@ const LANGS = { vi: 'Tiếng Việt', en: 'English', zh: '中文', ja: '日本�
 const STAGES = { CREATED: 'Đang chuẩn bị…', PREPROCESSING: 'Đang xử lý ảnh…', OCR_PROCESSING: 'Đang đọc chữ…', LANGUAGE_DETECTION: 'Đang nhận diện ngôn ngữ…', TRANSLATING: 'AI đang dịch…', RESULT_MAPPING: 'Đang ghép kết quả…' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// Định dạng gốc của đoạn (server phân tích từ ảnh): phông, cỡ, đậm/nghiêng/gạch chân, màu, canh lề, thụt lề.
+// html của server đã thoát ký tự; chỉ giữ lại thẻ <b><i><u>.
+const FAM = { serif: "'Times New Roman',Times,serif", sans: "Arial,'Segoe UI',Helvetica,sans-serif" };
+const onlyBIU = (h) => String(h).replace(/<(?!\/?[biu]>)/g, '&lt;');
+const paraHtml = (p, orig) => {
+  if (!orig && p.translatedText) return p.html ? onlyBIU(p.html) : esc(p.translatedText);
+  const m = p.style?.marker;
+  return p.tagged && p.tagged.includes('<') ? onlyBIU((m ? `${esc(m)} ` : '') + p.tagged) : esc(p.text);
+};
+const paraCss = (p, min = 11, max = 26) => {
+  const st = p.style || {}, c = [];
+  if (st.size) c.push(`font-size:${Math.max(min, Math.min(max, st.size))}px`);
+  if (st.font) c.push(`font-family:${FAM[st.font] || FAM.sans}`);
+  if (st.bold) c.push('font-weight:700');
+  if (st.italic) c.push('font-style:italic');
+  if (st.underline) c.push('text-decoration:underline');
+  if (st.align === 'center' || st.align === 'right') c.push(`text-align:${st.align}`);
+  if (st.indent) c.push(`margin-left:${Math.min(80, st.indent)}px`);
+  return c.join(';');
+};
+const paraColors = (p) => {
+  const st = p.style || {};
+  return st.color && st.bg && st.color !== st.bg ? `;color:${st.color};background:${st.bg}` : '';
+};
+// Chép cả HTML (giữ định dạng khi dán vào Word/Docs) lẫn chữ thường
+const copyRich = (plain, html) => {
+  if (window.ClipboardItem && navigator.clipboard?.write) {
+    return navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([plain], { type: 'text/plain' }),
+      'text/html': new Blob([html], { type: 'text/html' }) })]).catch(() => navigator.clipboard.writeText(plain));
+  }
+  return navigator.clipboard.writeText(plain);
+};
+const richHtml = (paras, orig) => paras.map((p) => `<p style="margin:0 0 .6em;${paraCss(p, 9, 48)}${paraColors(p)}">${paraHtml(p, orig)}</p>`).join('');
+
 const CSS = `
 .st-wrap{max-width:1180px;margin:0 auto;padding:0 24px 40px}
 .st-launch{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:18px}
@@ -221,10 +255,10 @@ export const screenTranslatorModule = {
           const bb = p.boundingBox;
           const d = box({ x: bb.x + off.x, y: bb.y + off.y, w: Math.max(bb.width, 20), h: bb.height }, 'st-ovb');
           d.style.height = 'auto'; d.style.minHeight = `${bb.height * k()}px`;
-          const t = s.showOriginal || !p.translatedText ? p.text : p.translatedText;
-          d.textContent = t; d.title = s.showOriginal ? (p.translatedText || '') : p.text;
+          d.innerHTML = paraHtml(p, s.showOriginal); d.title = s.showOriginal ? (p.translatedText || '') : p.text;
+          d.style.cssText += `;${paraCss(p, 10, 40)}${paraColors(p)}`;
           stage.appendChild(d);
-          let fs = Math.max(10, Math.min(20, (bb.height * k()) / Math.max(1, p.blockIds.length) * 0.8));
+          let fs = Math.max(10, Math.min(40, (p.style?.size || (bb.height / Math.max(1, p.blockIds.length) * 0.8)) * k()));
           d.style.fontSize = `${fs}px`;
           while (d.scrollHeight > bb.height * k() + 2 && fs > 10) { fs -= 1; d.style.fontSize = `${fs}px`; }
         }
@@ -280,7 +314,7 @@ export const screenTranslatorModule = {
     const src = r.sourceLanguage ? (LANGS[r.sourceLanguage] || r.sourceLanguage) : 'không rõ';
     out.innerHTML = `<div class="st-muted" style="margin-bottom:8px">Ngôn ngữ gốc: ${esc(src)} → ${esc(LANGS[r.targetLanguage])} · ${(r.processingMetrics.totalMs / 1000).toFixed(1)} giây</div>
       ${s.mode === 'overlay' ? '<div class="st-muted" style="margin-bottom:8px">Bản dịch đang hiển thị ngay trên ảnh.</div>' : ''}
-      <div class="st-out">${paras.length ? paras.map((p) => `<p>${esc(s.showOriginal || !p.translatedText ? p.text : p.translatedText)}</p>`).join('') : '<span class="st-muted">Không tìm thấy chữ.</span>'}</div>
+      <div class="st-out">${paras.length ? paras.map((p) => `<p style="${paraCss(p)}">${paraHtml(p, s.showOriginal)}</p>`).join('') : '<span class="st-muted">Không tìm thấy chữ.</span>'}</div>
       ${r.warnings.length ? `<div class="st-warn">${r.warnings.map(esc).join('<br>')}</div>` : ''}
       <div class="st-row" style="margin-top:12px">
         <button class="btn btn-primary" id="stCopy" ${paras.some((p) => p.translatedText) ? '' : 'disabled'}>Sao chép bản dịch</button>
@@ -288,7 +322,7 @@ export const screenTranslatorModule = {
         <button class="btn btn-secondary" id="stToggle">${s.showOriginal ? 'Xem bản dịch' : 'Xem gốc'}</button>
         <button class="btn btn-secondary" id="stAgain">Dịch lại</button>
       </div>`;
-    const copy = (orig, btn) => navigator.clipboard.writeText(text(orig)).then(() => { const t = btn.textContent; btn.textContent = 'Đã sao chép'; setTimeout(() => { btn.textContent = t; }, 1300); });
+    const copy = (orig, btn) => copyRich(text(orig), richHtml(paras, orig)).then(() => { const t = btn.textContent; btn.textContent = 'Đã sao chép'; setTimeout(() => { btn.textContent = t; }, 1300); });
     out.querySelector('#stCopy').onclick = (e) => copy(false, e.target);
     out.querySelector('#stCopyO').onclick = (e) => copy(true, e.target);
     out.querySelector('#stToggle').onclick = () => { s.showOriginal = !s.showOriginal; this._draw(); };

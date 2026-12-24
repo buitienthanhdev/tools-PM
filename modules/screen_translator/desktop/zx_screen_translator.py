@@ -12,6 +12,7 @@ import ctypes
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -181,18 +182,78 @@ def to_png(img):
 
 
 # ── Clipboard có định dạng (HTML + chữ thường) ───────────────
+_TAG = re.compile(r"<(/?)([biu])>")
+FAMILY = {"serif": "Times New Roman", "sans": "Arial"}
+CSS_FAMILY = {"serif": "'Times New Roman',Times,serif", "sans": "Arial,'Segoe UI',Helvetica,sans-serif"}
+
+
+def para_runs(p, original=False):
+    """Đoạn → [(chữ, {"b","i","u"} đang bật)] theo định dạng gốc (thẻ trong bản dịch hoặc trong chữ gốc)."""
+    from html import unescape
+
+    st = p.get("style") or {}
+    if original or not p.get("translatedText"):
+        src = p.get("tagged") or ""
+        if "<" not in src:
+            return [(p["text"], set())]
+        if st.get("marker"):
+            src = f"{st['marker']} {src}"
+    else:
+        src = p.get("html")
+        if not src:
+            return [(p["translatedText"], set())]
+    runs, on, pos = [], set(), 0
+    for m in _TAG.finditer(src):
+        if m.start() > pos:
+            runs.append((unescape(src[pos:m.start()]), set(on)))
+        (on.discard if m.group(1) else on.add)(m.group(2))
+        pos = m.end()
+    if pos < len(src):
+        runs.append((unescape(src[pos:]), set(on)))
+    return runs or [("", set())]
+
+
+def para_size(p):
+    st = p.get("style") or {}
+    if st.get("size"):
+        return int(st["size"])
+    lines = max(1, len(p.get("blockIds") or [1]))
+    return max(10, round(p["boundingBox"]["height"] / lines * 0.72))
+
+
 def result_html(paragraphs, original=False):
-    """Bản dịch dạng HTML giữ bố cục gốc: mỗi đoạn một <p>, cỡ chữ theo chiều cao dòng trong ảnh."""
+    """HTML giữ định dạng gốc: phông (có chân/không chân), cỡ, đậm, nghiêng, gạch chân, màu, canh lề, thụt lề,
+    ký hiệu đầu dòng; đậm/nghiêng riêng từng phần trong đoạn giữ bằng <b><i><u>."""
     from html import escape
 
     parts = []
     for p in paragraphs:
-        text = p["text"] if original or not p.get("translatedText") else p["translatedText"]
-        lines = max(1, len(p.get("blockIds") or [1]))
-        size = max(10, min(40, round(p["boundingBox"]["height"] / lines * 0.72)))
-        weight = "600" if size >= 20 else "400"
-        parts.append(f'<p style="font-size:{size}px;font-weight:{weight};margin:0 0 0.6em">'
-                     f'{escape(text).replace(chr(10), "<br>")}</p>')
+        st = p.get("style") or {}
+        css = [f"font-size:{max(9, min(48, para_size(p)))}px", "margin:0 0 0.6em"]
+        if st.get("font"):
+            css.append(f"font-family:{CSS_FAMILY.get(st['font'], CSS_FAMILY['sans'])}")
+        if st.get("bold"):
+            css.append("font-weight:700")
+        if st.get("italic"):
+            css.append("font-style:italic")
+        if st.get("underline"):
+            css.append("text-decoration:underline")
+        if st.get("color") and st.get("bg") and st["color"] != st["bg"]:
+            css.append(f"color:{st['color']}")
+            if st["bg"].lower() not in ("#ffffff", "#fefefe", "#fdfdfd"):
+                css.append(f"background:{st['bg']}")
+        if st.get("align") in ("center", "right"):
+            css.append(f"text-align:{st['align']}")
+        if st.get("indent"):
+            css.append(f"margin-left:{int(st['indent'])}px")
+        inner = ""
+        for text, on in para_runs(p, original):
+            t = escape(text).replace(chr(10), "<br>")
+            for tag in ("b", "i", "u"):
+                if tag in on:
+                    t = f"<{tag}>{t}</{tag}>"
+            inner += t
+        parts.append(f'<p style="{";".join(css)}">{inner}</p>')
     return "".join(parts)
 
 
@@ -591,8 +652,19 @@ class App:
             paras = result["paragraphs"]
             if not paras:
                 body.insert("end", "Không tìm thấy chữ trong vùng đã chọn. Thử kéo rộng hơn hoặc phóng to chữ.", "muted")
-            for para in paras:
-                body.insert("end", (para["text"] if original or not para.get("translatedText") else para["translatedText"]) + "\n")
+            for i, para in enumerate(paras):
+                st = para.get("style") or {}
+                size = max(9, min(18, round(para_size(para) * 0.75)))  # pt, thu nhỏ cho vừa thẻ
+                fam = FAMILY.get(st.get("font"), FONT)
+                for j, (text, on) in enumerate(para_runs(para, original)):
+                    b, it, u = st.get("bold") or "b" in on, st.get("italic") or "i" in on, st.get("underline") or "u" in on
+                    tag = f"p{i}_{j}"
+                    body.tag_configure(tag, font=(fam, size, ("bold" if b else "normal"), ("italic" if it else "roman"))
+                                       + (("underline",) if u else ()), justify=st.get("align") or "left",
+                                       lmargin1=self.px(int(st.get("indent") or 0) // 2),
+                                       lmargin2=self.px(int(st.get("indent") or 0) // 2))
+                    body.insert("end", text, tag)
+                body.insert("end", "\n")
             warns = [w for w in result.get("warnings") or [] if paras]  # không lặp lại "không thấy chữ"
             if warns:
                 body.insert("end", "\n" + "\n".join(warns), "warn")
@@ -693,16 +765,23 @@ class App:
         win.geometry(f"{r - l}x{b - t}+{l}+{t}")
         for p in res["paragraphs"]:
             bb = p["boundingBox"]
-            text = p["text"] if original or not p.get("translatedText") else p["translatedText"]
-            lines = max(1, len(p["blockIds"]))
-            size = max(10, min(20, int(bb["height"] / lines * 0.75)))
-            lab = tk.Label(win, text=text, bg="#fbfbfd", fg=INK, font=(FONT, -size), justify="left", anchor="nw",
+            text = "".join(t for t, _ in para_runs(p, original))
+            st = p.get("style") or {}
+            size = max(10, min(40, para_size(p)))
+            fam = FAMILY.get(st.get("font"), FONT)
+            def font(sz, fam=fam, st=st):
+                return (fam, -sz, "bold" if st.get("bold") else "normal",
+                        "italic" if st.get("italic") else "roman") + (("underline",) if st.get("underline") else ())
+            bg = st.get("bg") or "#fbfbfd"
+            fg = st.get("color") if st.get("color") and st.get("color") != bg else INK
+            lab = tk.Label(win, text=text, bg=bg if bg != TRANSPARENT else "#fbfbfd", fg=fg, font=font(size),
+                           justify={"center": "center", "right": "right"}.get(st.get("align"), "left"), anchor="nw",
                            wraplength=max(40, bb["width"]), padx=2, pady=0, bd=0)
             lab.place(x=bb["x"], y=bb["y"])
             win.update_idletasks()
             while size > 10 and lab.winfo_reqheight() > bb["height"] * 1.15:  # co chữ cho vừa khung gốc, tối thiểu 10px
                 size -= 1
-                lab.configure(font=(FONT, -size))
+                lab.configure(font=font(size))
                 win.update_idletasks()
         bar = tk.Toplevel(self.root)
         bar.overrideredirect(True)

@@ -12,6 +12,14 @@ from urllib.parse import urlsplit
 
 from core import config
 
+
+def _log(msg):
+    """print an toàn với console cp1252 (log tiếng Việt không được làm hỏng lượt dịch)."""
+    import sys
+
+    enc = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(msg.encode(enc, "replace").decode(enc, "replace"))
+
 # ── Giới hạn đầu vào ─────────────────────────────────────────
 MAX_BYTES = 12 * 1024 * 1024
 MAX_SIDE = 4096
@@ -87,31 +95,137 @@ def _readtext_cpu(arr):
         return _cpu_reader.readtext(arr, detail=1, paragraph=False)
 
 
-def ocr(arr, scale=1.0, should_abort=None):
-    """→ danh sách block {id, text, confidence, boundingBox, readingOrder} theo toạ độ ảnh gốc (trước khi phóng)."""
-    if ocr_device() == "cpu":
-        raw = _readtext_cpu(arr)
-    else:
-        from core import gpu, ocr_worker
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]")
+_HANGUL = re.compile(r"[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]")
+_LEAD_MARK = re.compile(r"^([•·▪●○◦■□►▸✓✔\-–—+*])\s*")
+_TRAIL_PUNCT = re.compile(r"[.,:;!?…]$")
 
-        try:
-            with gpu.task("screen-translator-ocr", "easyocr", should_abort=should_abort):
-                raw = ocr_worker.readtext(arr)
-        except gpu.Aborted:
-            raise TranslatorError("cancelled", "Đã huỷ.") from None
-        except gpu.QueueFull as e:
-            raise TranslatorError("busy", str(e)) from None
-    blocks = []
+
+def has_vietnamese(text):
+    nfd = unicodedata.normalize("NFD", text)
+    return any(c in _VI_CHARS for c in text) or any(c in _VI_TONES for c in nfd)
+
+
+def _easy_recognize(arr, boxes):
+    """EasyOCR chỉ nhận dạng (không dò) trên các khung Paddle đã tìm. → {box_index: (text, conf)}."""
+    global _cpu_reader
+    import cv2
+
+    grey = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
+    hl = [[x, x + w, y, y + h] for x, y, w, h in boxes]
+    with _cpu_lock:
+        if _cpu_reader is None:
+            import easyocr
+
+            _cpu_reader = easyocr.Reader(list(OCR_LANGS)[::-1], gpu=False, verbose=False)
+        raw = _cpu_reader.recognize(grey, horizontal_list=hl, free_list=[], detail=1, paragraph=False)
+    out = {}
     for pts, text, conf in raw:
+        x0, y0 = int(pts[0][0]), int(pts[0][1])
+        for i, b in enumerate(hl):
+            if i not in out and abs(max(0, b[0]) - x0) <= 1 and abs(max(0, b[2]) - y0) <= 1:
+                out[i] = (str(text), float(conf))
+                break
+    return out
+
+
+def pick_line_text(line, easy=None):
+    """Chọn chữ cho một dòng Paddle theo bộ chữ: CJK → model Trung/Nhật; Hangul → model Hàn; Latin có dấu
+    tiếng Việt → EasyOCR (Paddle latin làm rơi dấu chồng của tiếng Việt), bù lại ký hiệu đầu dòng và dấu câu
+    cuối mà EasyOCR hay bỏ. → (text, conf, script)."""
+    ch, lat, ko = line["ch"], line["lat"], line.get("ko")
+    if _CJK.search(ch[0]):
+        return ch[0], ch[1], "cjk"
+    if ko and _HANGUL.search(ko[0]) and ko[1] >= 0.6:
+        return ko[0], ko[1], "ko"
+    if easy and easy[0].strip() and (has_vietnamese(easy[0]) or lat[1] < 0.8):
+        text, conf = easy[0].strip(), easy[1]
+        m = _LEAD_MARK.match(lat[0])
+        if m and not _LEAD_MARK.match(text):
+            text = f"{m.group(1)} {text}"
+        t = _TRAIL_PUNCT.search(lat[0])
+        if t and not _TRAIL_PUNCT.search(text):
+            text += t.group(0)
+        return text, conf, "latin"
+    return lat[0], lat[1], "latin"
+
+
+def _ocr_hybrid(arr):
+    """PaddleOCR (dò khung + nhận dạng đa ngôn ngữ) kết hợp EasyOCR cho tiếng Việt. → [(box, text, conf)] theo
+    toạ độ arr."""
+    from PIL import Image
+
+    from . import paddle_ocr
+
+    lines = paddle_ocr.recognize(Image.fromarray(arr))
+    latin = [i for i, ln in enumerate(lines) if not _CJK.search(ln["ch"][0])
+             and not (ln.get("ko") and _HANGUL.search(ln["ko"][0]) and ln["ko"][1] >= 0.6)]
+    easy = {}
+    if latin:
+        got = _easy_recognize(arr, [lines[i]["box"] for i in latin])
+        easy = {latin[j]: v for j, v in got.items()}
+    out = []
+    for i, ln in enumerate(lines):
+        text, conf, _ = pick_line_text(ln, easy.get(i))
+        out.append((ln["box"], text, conf))
+    return out
+
+
+def ocr_engine_name():
+    from . import paddle_ocr
+
+    return "paddleocr+easyocr" if paddle_ocr.available() else f"easyocr vi+en ({ocr_device()})"
+
+
+def ocr(arr, scale=1.0, should_abort=None):
+    """→ danh sách block {id, text, confidence, boundingBox, readingOrder, style} theo toạ độ ảnh gốc."""
+    from . import paddle_ocr, style
+
+    raw = None
+    if paddle_ocr.available():
+        try:
+            raw = _ocr_hybrid(arr)
+        except paddle_ocr.PaddleUnavailable as e:
+            _log(f"[screen-translator] PaddleOCR lỗi, dùng EasyOCR: {e}")
+    if raw is None:
+        raw = []
+        for pts, text, conf in _ocr_easy(arr, should_abort):
+            xs = [float(p[0]) for p in pts]
+            ys = [float(p[1]) for p in pts]
+            raw.append(([min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)], text, conf))
+    blocks = []
+    for (x, y, w, h), text, conf in raw:
         text = str(text).strip()
         if not text:
             continue
-        xs = [float(p[0]) / scale for p in pts]
-        ys = [float(p[1]) / scale for p in pts]
-        x, y = min(xs), min(ys)
-        blocks.append({"text": text, "confidence": round(float(conf), 4),
-                       "boundingBox": {"x": round(x), "y": round(y), "width": round(max(xs) - x), "height": round(max(ys) - y)}})
+        try:
+            st = style.analyze_line(arr, [x, y, w, h], scale)
+        except Exception as e:  # noqa: BLE001 — định dạng chỉ là phần thêm, không được làm hỏng lượt dịch
+            _log(f"[screen-translator] bỏ qua phân tích định dạng: {e}")
+            st = {"size": max(8, round(h / scale * 0.8))}
+        if st.get("_bh"):
+            if _CJK.search(text) or _HANGUL.search(text):  # chữ khối vuông: không có dải x-height
+                st["size"] = max(8, round(st["_bh"] * 1.1))
+            elif has_vietnamese(text):  # dấu chồng làm dòng cao thêm ~20%
+                st["size"] = max(8, round(st["size"] * 0.85))
+        blocks.append({"text": text, "confidence": round(float(conf), 4), "style": st,
+                       "boundingBox": {"x": round(x / scale), "y": round(y / scale),
+                                       "width": round(w / scale), "height": round(h / scale)}})
     return order_blocks(blocks)
+
+
+def _ocr_easy(arr, should_abort=None):
+    if ocr_device() == "cpu":
+        return _readtext_cpu(arr)
+    from core import gpu, ocr_worker
+
+    try:
+        with gpu.task("screen-translator-ocr", "easyocr", should_abort=should_abort):
+            return ocr_worker.readtext(arr)
+    except gpu.Aborted:
+        raise TranslatorError("cancelled", "Đã huỷ.") from None
+    except gpu.QueueFull as e:
+        raise TranslatorError("busy", str(e)) from None
 
 
 def order_blocks(blocks):
@@ -144,16 +258,21 @@ def _union(boxes):
 
 
 _URL_BROKEN = re.compile(r"\b(https?):\s*/\s*[/Il|]\s*", re.I)
+_CAPS_L = re.compile(r"\b([A-Z]{2,})l\b")  # 'APl' → 'API' (I hoa đọc nhầm thành l thường)
 _HOSTPORT = re.compile(r"\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})[.;,](\d{2,5})\b")
 
 
 def fix_ocr_text(text):
     """Sửa lỗi OCR hay gặp mà chắc chắn: 'https:/ Idocs' → 'https://docs', '10.0.0.12.5432' → '10.0.0.12:5432'."""
     text = _URL_BROKEN.sub(lambda m: m.group(1).lower() + "://", text)
+    text = _CAPS_L.sub(r"\1I", text)
     return _HOSTPORT.sub(r"\1:\2", text)
 
 
-def group_paragraphs(blocks):
+MARKER_START = re.compile(r"^\s*([•·▪●○◦■□►▸✓✔\-–—+*]|\(?\d{1,3}[.)]|[a-zA-Z][.)])\s+")
+
+
+def group_paragraphs(blocks, region_w=None):
     """Gom block liền nhau thành đoạn để dịch có ngữ cảnh: cùng dòng sát nhau, hoặc dòng dưới cách < 0.9 chiều cao
     dòng và chồng lấn ngang. Mỗi đoạn giữ danh sách blockIds để ánh xạ lại vị trí."""
     paras = []
@@ -171,22 +290,92 @@ def group_paragraphs(blocks):
             # Dòng trên ngắn hơn hẳn dòng dưới (tiêu đề, dòng ngắt chủ động) hoặc cỡ chữ khác hẳn → đoạn mới
             similar_size = max(last["height"], bb["height"]) <= min(last["height"], bb["height"]) * 1.3
             line_full = ub["width"] >= bb["width"] * 0.6
+            # Dòng bắt đầu bằng ký hiệu danh sách, hoặc khác hẳn định dạng (đậm, cỡ) → mục/đoạn mới
+            sa, sb = p["_styles"][-1], b.get("style") or {}
+            list_item = bool(MARKER_START.match(b["text"]))
+            same_style = bool(sa.get("bold")) == bool(sb.get("bold")) and \
+                max(sa.get("size", 1), sb.get("size", 1)) <= min(sa.get("size", 1), sb.get("size", 1)) * 1.25
+            if below and (list_item or not same_style):
+                below = False
             if (same_line and -lh <= gap_x <= lh * 1.5) or (below and overlap_x and similar_size and line_full):
                 target = p
                 break
         if target is None:
-            target = {"blockIds": [], "_texts": [], "_boxes": []}
+            target = {"blockIds": [], "_texts": [], "_boxes": [], "_styles": []}
             paras.append(target)
         target["blockIds"].append(b["id"])
         target["_texts"].append(b["text"])
         target["_boxes"].append(bb)
+        target["_styles"].append(b.get("style") or {})
         target["_last"] = bb
         target["boundingBox"] = _union(target["_boxes"])
+    from . import style
+
+    all_left = min((p["boundingBox"]["x"] for p in paras), default=0)
+    if region_w is None:
+        region_w = max((p["boundingBox"]["x"] + p["boundingBox"]["width"] for p in paras), default=0)
     out = []
     for i, p in enumerate(paras):
+        lines = [{"text": t, "box": [b["x"], b["y"], b["width"], b["height"]], "style": s}
+                 for t, b, s in zip(p["_texts"], p["_boxes"], p["_styles"])]
+        pst = style.paragraph_style(lines, all_left, region_w)
+        if pst["marker"]:  # ký hiệu đầu dòng không đưa cho model dịch; thêm lại vào bản dịch
+            lines[0]["text"] = style.split_marker(lines[0]["text"])[1]
         out.append({"id": f"p{i + 1}", "blockIds": p["blockIds"], "text": fix_ocr_text(" ".join(p["_texts"])),
-                    "boundingBox": p["boundingBox"]})
+                    "tagged": fix_ocr_text(_tag_lines(lines, pst)), "boundingBox": p["boundingBox"], "style": pst})
     return out
+
+
+def _tag_lines(lines, pst):
+    """Dòng có đậm/nghiêng/gạch chân khác với cả đoạn → bọc thẻ <b>/<i>/<u> để model dịch giữ đúng chỗ."""
+    if not any(bool(ln["style"].get(k)) != bool(pst.get(k)) for ln in lines for k in ("bold", "italic", "underline")):
+        return " ".join(ln["text"] for ln in lines)
+    parts = []
+    for ln in lines:
+        t = html_escape(ln["text"])
+        for key, tag in (("underline", "u"), ("italic", "i"), ("bold", "b")):
+            if bool(ln["style"].get(key)) and not pst.get(key):
+                t = f"<{tag}>{t}</{tag}>"
+        parts.append(t)
+    return " ".join(parts)
+
+
+def html_escape(t):
+    return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+_TAG_RE = re.compile(r"<(/?)(b|i|u|strong|em)\s*>", re.I)
+_ANY_TAG = re.compile(r"<[^<>]{0,40}>")
+
+
+def sanitize_tagged(text):
+    """Bản dịch có thẻ → (html an toàn chỉ gồm <b><i><u>, chữ thuần). Thẻ lạ bị bỏ, thẻ mở thiếu đóng được đóng."""
+    norm = {"strong": "b", "em": "i"}
+    html, plain, stack, pos = [], [], [], 0
+
+    def add_text(seg):
+        seg = _ANY_TAG.sub("", seg)
+        seg = seg.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+        plain.append(seg)
+        html.append(html_escape(seg))
+
+    for m in _TAG_RE.finditer(text):
+        add_text(text[pos:m.start()])
+        pos = m.end()
+        tag = norm.get(m.group(2).lower(), m.group(2).lower())
+        if not m.group(1):
+            stack.append(tag)
+            html.append(f"<{tag}>")
+        elif tag in stack:
+            while stack:
+                t = stack.pop()
+                html.append(f"</{t}>")
+                if t == tag:
+                    break
+    add_text(text[pos:])
+    while stack:
+        html.append(f"</{stack.pop()}>")
+    return "".join(html), re.sub(r"\s+", " ", "".join(plain)).strip()
 
 
 # ── Ngôn ngữ ─────────────────────────────────────────────────
@@ -261,13 +450,29 @@ def ensure_local_llm(model: str):
     return info
 
 
+DEFAULT_MODEL = "qwen3:4b-instruct"  # model nhỏ (~2.3 GB): nạp vài giây, dịch nhanh, đủ đa ngôn ngữ
+
+
 def translation_model():
+    """Model trong cấu hình; không có thì model nhỏ mặc định nếu đã cài, cuối cùng là model chat chung."""
+    import requests
+
     from routes.workspace import LOCKED_CHAT_MODEL
 
-    return (config.get().get("screen_translator") or {}).get("model") or LOCKED_CHAT_MODEL
+    m = (config.get().get("screen_translator") or {}).get("model")
+    if m:
+        return m
+    try:
+        tags = requests.get(f"{config.get().get('ollama_url', 'http://127.0.0.1:11434')}/api/tags", timeout=3,
+                            proxies={"http": None, "https": None}).json().get("models", [])
+        if any(t.get("name") == DEFAULT_MODEL for t in tags):
+            return DEFAULT_MODEL
+    except (requests.RequestException, ValueError):
+        pass
+    return LOCKED_CHAT_MODEL
 
 
-def _resident_ctx(model, default=16384):
+def _resident_ctx(model, default=8192):
     """Ollama nạp lại model (~20-40 giây) khi num_ctx khác bản đang nằm trong VRAM. Nếu model đã được nạp
     (bởi công cụ khác) thì dùng đúng context_length của bản đó để dịch ngay, không nạp lại."""
     import requests
@@ -286,13 +491,16 @@ def warm_up():
     """Nạp sẵn model dịch vào VRAM (gọi khi người dùng bắt đầu kéo chọn vùng) để lúc thả chuột không phải chờ nạp."""
     from core import llm
 
+    from . import paddle_ocr
+
+    paddle_ocr.warm()
     model = translation_model()
     try:
         ensure_local_llm(model)
         llm._chat_one(model, [{"role": "user", "content": "ok"}], num_predict=1, num_ctx=_resident_ctx(model),
                       timeout=120, name="screen-translator-warm")
     except Exception as e:  # noqa: BLE001 — chỉ là tối ưu, lỗi thật sẽ hiện ở lượt dịch
-        print(f"[screen-translator] warm-up bỏ qua: {e}")
+        _log(f"[screen-translator] warm-up bỏ qua: {e}")
 
 
 def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=None, timeout=120):
@@ -307,6 +515,7 @@ def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=
         "Giữ nguyên: số, đơn vị, URL, email, mã sản phẩm, tên biến/hàm/lệnh, phím tắt, tên riêng và thương hiệu.",
         "Chữ nguồn đọc bằng OCR nên có thể sai dấu câu (dấu phẩy thành ';', dấu chấm thành ':', '-' hay '_'): "
         "dịch theo nghĩa đúng và dùng dấu câu chuẩn trong bản dịch.",
+        "Đoạn có thẻ <b>, <i>, <u> (đậm, nghiêng, gạch chân): giữ đúng các thẻ đó quanh phần dịch tương ứng.",
         "Không thêm giải thích. Không gộp hay tách đoạn. Đoạn đã ở ngôn ngữ đích thì giữ nguyên.",
         'Trả về JSON đúng dạng {"translations":[{"id":"p1","text":"..."}]} với đủ mọi id.',
     ]
@@ -316,7 +525,7 @@ def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=
         rules.append("Bảng thuật ngữ bắt buộc: " + "; ".join(f"{k} → {v}" for k, v in list(glossary.items())[:60]))
     if preserve:
         rules.append("Không dịch các thuật ngữ: " + ", ".join(list(preserve)[:60]))
-    payload = {"paragraphs": [{"id": p["id"], "text": p["text"]} for p in paras]}
+    payload = {"paragraphs": [{"id": p["id"], "text": p.get("tagged") or p["text"]} for p in paras]}
     import json
 
     msgs = [{"role": "system", "content": "\n".join(rules)},
@@ -336,6 +545,19 @@ def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=
         if isinstance(item, dict) and isinstance(item.get("id"), str) and isinstance(item.get("text"), str):
             out[item["id"]] = item["text"].strip()
     return out, model
+
+
+def render_translation(p, translated):
+    """Bản dịch (có thể có thẻ) → {translatedText: chữ thuần kèm ký hiệu đầu dòng, html: an toàn, giữ thẻ}."""
+    if "<" in (p.get("tagged") or ""):
+        html, plain = sanitize_tagged(translated)
+    else:
+        plain = translated.strip()
+        html = html_escape(plain)
+    marker = (p.get("style") or {}).get("marker")
+    if marker:
+        plain, html = f"{marker} {plain}", f"{html_escape(marker)} {html}"
+    return {"translatedText": plain, "html": html}
 
 
 def run_pipeline(data: bytes, target: str, *, settings=None, on_state=None, should_abort=None, deadline=None):
@@ -366,17 +588,18 @@ def run_pipeline(data: bytes, target: str, *, settings=None, on_state=None, shou
     step("LANGUAGE_DETECTION")
     full = "\n".join(b["text"] for b in blocks)
     source = detect_language(full)
-    paras = group_paragraphs(blocks)
+    paras = group_paragraphs(blocks, img.width)
 
     result = {"imageWidth": img.width, "imageHeight": img.height, "sourceLanguage": source, "targetLanguage": target,
-              "originalBlocks": blocks, "paragraphs": [], "warnings": [], "ocrEngine": f"easyocr vi+en ({ocr_device()})"}
+              "originalBlocks": blocks, "paragraphs": [], "warnings": [], "ocrEngine": ocr_engine_name()}
     if not blocks:
         m["translationMs"] = 0
         result["warnings"].append("Không tìm thấy chữ trong vùng đã chọn.")
     elif source == target:
         m["translationMs"] = 0
         result["warnings"].append(f"Chữ đã ở {LANG_NAMES.get(target, target)}, không cần dịch.")
-        result["paragraphs"] = [{**p, "translatedText": p["text"], "status": "same_language"} for p in paras]
+        result["paragraphs"] = [{**p, **render_translation(p, p.get("tagged") or p["text"]), "status": "same_language"}
+                                for p in paras]
     else:
         step("TRANSLATING")
         t = time.perf_counter()
@@ -388,8 +611,9 @@ def run_pipeline(data: bytes, target: str, *, settings=None, on_state=None, shou
         step("RESULT_MAPPING")
         for p in paras:
             if p["id"] in tr and tr[p["id"]]:
-                lost = missing_tokens(p["text"], tr[p["id"]])
-                result["paragraphs"].append({**p, "translatedText": tr[p["id"]], "status": "ok", "missingTokens": lost})
+                out = render_translation(p, tr[p["id"]])
+                lost = missing_tokens(p["text"], out["translatedText"])
+                result["paragraphs"].append({**p, **out, "status": "ok", "missingTokens": lost})
                 if lost:
                     result["warnings"].append(f"Đoạn {p['id']}: bản dịch thiếu {', '.join(lost[:5])}.")
             else:
