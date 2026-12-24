@@ -10,7 +10,8 @@ Trạng thái: **DONE_WITH_LIMITATIONS**
 - Dịch cục bộ: Ollama loopback, mặc định `qwen3:4b-instruct`; chặn model cloud/host từ xa (`ensure_local_llm`).
 - Dựng ảnh dịch: `render.py` — mặt nạ nét chữ, nền phẳng tô màu / nền phức tạp `cv2.inpaint` (Telea), vẽ bản dịch bằng
   Arial/Times (đậm/nghiêng), Microsoft YaHei/MS Gothic/Malgun cho đích Trung/Nhật/Hàn; ngắt dòng, nới khung, co chữ tới 9px.
-- Hiển thị: app Windows (tkinter, `desktop/`) phủ ảnh dịch đúng vùng chọn (Gốc/Bản dịch, độ rõ, kéo dời, chép);
+- Hiển thị: app Windows C# (WinForms .NET 10, `desktop-cs/`, bản tải về; bản tkinter cũ `desktop/` giữ để đối chiếu)
+  phủ ảnh dịch đúng vùng chọn (Gốc/Bản dịch, đổi ngôn ngữ đích, độ rõ, kéo dời, chép, ghim; tự đóng khi đổi tab/ứng dụng/bị che);
   trang ZEROXAI (Bản dịch/Gốc/So sánh có thanh trượt, chép ảnh, lưu ảnh); tiện ích Chrome/Edge MV3 phủ ảnh dịch trong trang.
 - Clipboard (app Windows): một lần chép đặt CF_UNICODETEXT + "HTML Format" (offset byte UTF-8) + CF_DIB + "PNG".
   Trang web: ClipboardItem image/png + text/html + text/plain.
@@ -20,6 +21,8 @@ Trạng thái: **DONE_WITH_LIMITATIONS**
 - Khoanh vùng thật bằng app Windows (cửa sổ chữ Arial/Times, đậm/nghiêng/gạch chân, tiếng Trung): ảnh dịch tiếng Việt
   phủ đúng vị trí, giữ phông có chân, đậm/nghiêng/gạch chân, ký hiệu đầu dòng.
 - Đọc đúng Trung/Nhật/Hàn/Anh/Việt trên ảnh mẫu.
+- App C#: kéo chọn thật → ảnh dịch tiếng Việt phủ tại chỗ + thanh công cụ; đổi sang English bằng menu → dịch lại, hiện ghi chú
+  "Chữ đã ở English"; mở Notepad → lớp dịch tự đóng; clipboard có Unicode text + HTML Format + Bitmap + PNG.
 
 ## Chưa kiểm chứng / giới hạn
 - Chưa dán thử thật vào Word/Paint/Notepad (dữ liệu clipboard được tạo theo chuẩn, chưa kiểm ở ứng dụng đích).
