@@ -47,7 +47,7 @@ export const webFab = {
     if (!webFab.supported()) throw new Error('Trình duyệt này chưa hỗ trợ nút nổi. Dùng Chrome hoặc Edge bản mới.');
     let stream;
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'monitor', frameRate: 5 },
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'monitor', frameRate: 5, width: { ideal: 3840 }, height: { ideal: 2160 } },
         audio: false, selfBrowserSurface: 'include', surfaceSwitching: 'include', monitorTypeSurfaces: 'include' });
     } catch {
       throw new Error('Cần cho phép chia sẻ màn hình (chọn "Toàn bộ màn hình") để nút nổi chụp được mọi cửa sổ.');
