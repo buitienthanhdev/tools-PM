@@ -4,46 +4,12 @@
  * hướng dẫn cài ứng dụng Windows và tiện ích Chrome/Edge. Mở cho mọi người; đổi cài đặt chung chỉ từ máy chủ hoặc admin.
  */
 import { pageHero, panelHead } from '../../components/pageHero.js';
+import { copyRich, esc, paraColors, paraCss, paraHtml, richHtml } from './format.js';
+import { webFab } from './webFab.js';
 
 const API = '/api/screen-translator';
 const LANGS = { vi: 'Tiếng Việt', en: 'English', zh: '中文', ja: '日本語', ko: '한국어', fr: 'Français', de: 'Deutsch', es: 'Español', th: 'ไทย' };
 const STAGES = { CREATED: 'Đang chuẩn bị…', PREPROCESSING: 'Đang xử lý ảnh…', OCR_PROCESSING: 'Đang đọc chữ…', LANGUAGE_DETECTION: 'Đang nhận diện ngôn ngữ…', TRANSLATING: 'AI đang dịch…', RESULT_MAPPING: 'Đang ghép kết quả…' };
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-// Định dạng gốc của đoạn (server phân tích từ ảnh): phông, cỡ, đậm/nghiêng/gạch chân, màu, canh lề, thụt lề.
-// html của server đã thoát ký tự; chỉ giữ lại thẻ <b><i><u>.
-const FAM = { serif: "'Times New Roman',Times,serif", sans: "Arial,'Segoe UI',Helvetica,sans-serif" };
-const onlyBIU = (h) => String(h).replace(/<(?!\/?[biu]>)/g, '&lt;');
-const paraHtml = (p, orig) => {
-  if (!orig && p.translatedText) return p.html ? onlyBIU(p.html) : esc(p.translatedText);
-  const m = p.style?.marker;
-  return p.tagged && p.tagged.includes('<') ? onlyBIU((m ? `${esc(m)} ` : '') + p.tagged) : esc(p.text);
-};
-const paraCss = (p, min = 11, max = 26) => {
-  const st = p.style || {}, c = [];
-  if (st.size) c.push(`font-size:${Math.max(min, Math.min(max, st.size))}px`);
-  if (st.font) c.push(`font-family:${FAM[st.font] || FAM.sans}`);
-  if (st.bold) c.push('font-weight:700');
-  if (st.italic) c.push('font-style:italic');
-  if (st.underline) c.push('text-decoration:underline');
-  if (st.align === 'center' || st.align === 'right') c.push(`text-align:${st.align}`);
-  if (st.indent) c.push(`margin-left:${Math.min(80, st.indent)}px`);
-  return c.join(';');
-};
-const paraColors = (p) => {
-  const st = p.style || {};
-  return st.color && st.bg && st.color !== st.bg ? `;color:${st.color};background:${st.bg}` : '';
-};
-// Chép cả HTML (giữ định dạng khi dán vào Word/Docs) lẫn chữ thường
-const copyRich = (plain, html) => {
-  if (window.ClipboardItem && navigator.clipboard?.write) {
-    return navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([plain], { type: 'text/plain' }),
-      'text/html': new Blob([html], { type: 'text/html' }) })]).catch(() => navigator.clipboard.writeText(plain));
-  }
-  return navigator.clipboard.writeText(plain);
-};
-const richHtml = (paras, orig) => paras.map((p) => `<p style="margin:0 0 .6em;${paraCss(p, 9, 48)}${paraColors(p)}">${paraHtml(p, orig)}</p>`).join('');
-
 const CSS = `
 .st-wrap{max-width:1180px;margin:0 auto;padding:0 24px 40px}
 .st-launch{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:18px}
@@ -152,40 +118,38 @@ export const screenTranslatorModule = {
       word: '譯',
       meta: ['OCR trên máy chủ', 'AI dịch riêng', 'Không lưu ảnh và lịch sử'],
     });
-    const tabs = [['translate', 'Dịch ảnh'], ['settings', 'Cài đặt & model'], ['apps', 'Ứng dụng Windows & tiện ích trình duyệt']];
+    const tabs = [['translate', 'Dịch ảnh'], ['settings', 'Cài đặt & model']];
     s.el.innerHTML = `${hero}<div class="st-wrap">
       <div class="st-card st-launch">
         <div class="st-fab-demo">文</div>
         <div style="flex:1;min-width:240px">
           <div style="font-size:16px;font-weight:600">Nút nổi dịch màn hình</div>
-          <div class="st-muted" style="margin-top:4px">Bấm nút tròn nổi (hoặc Ctrl+Alt+T) → màn hình tối lại → kéo chọn vùng → bản dịch hiện ngay, sao chép giữ định dạng. Dùng được trên mọi ứng dụng, không cần dán ảnh.</div>
+          <div class="st-muted" style="margin-top:4px">Chạy ngay trên web, không cần cài gì. Bấm <b>Bật nút nổi</b> → chọn chia sẻ <b>Toàn bộ màn hình</b> → nút tròn 文 nổi trên mọi cửa sổ. Bấm 文 → kéo chọn vùng chữ → bản dịch hiện ngay, sao chép giữ định dạng. Đóng tab này là nút nổi tắt theo. Cần Chrome hoặc Edge.</div>
           <div id="stLaunchMsg" class="st-muted" style="margin-top:6px"></div>
         </div>
         <div class="st-row">
-          <button class="btn btn-primary" id="stLaunch">Bật nút nổi</button>
-          <a class="btn btn-secondary" href="${API}/download/exe">Tải cho Windows (.exe)</a>
+          <button class="btn btn-primary" id="stLaunch">${webFab.needsPip() ? 'Hiện nút nổi' : webFab.active() ? 'Tắt nút nổi' : 'Bật nút nổi'}</button>
         </div>
       </div>
       <div class="st-tabs">${tabs.map(([k, v]) => `<button data-tab="${k}" class="${s.tab === k ? 'on' : ''}">${v}</button>`).join('')}</div>
       <div id="stBody"></div></div>`;
     s.el.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { s.tab = b.dataset.tab; this._draw(); }; });
-    s.el.querySelector('#stLaunch').onclick = () => {
-      // Mở app qua zeroxai-st:// (app tự đăng ký khi chạy lần đầu). Trang không mất focus → coi như chưa cài.
-      let left = false;
-      const onBlur = () => { left = true; };
-      window.addEventListener('blur', onBlur, { once: true });
-      location.href = 'zeroxai-st://start';
-      setTimeout(() => {
-        window.removeEventListener('blur', onBlur);
-        const m = s.el.querySelector('#stLaunchMsg');
-        if (m) m.innerHTML = left ? 'Đã mở. Nút tròn <b>文</b> nằm ở mép phải màn hình.'
-          : 'Máy này chưa cài ứng dụng: bấm <b>Tải cho Windows (.exe)</b>, chạy một lần, lần sau nút <b>Bật nút nổi</b> sẽ mở thẳng.';
-      }, 1500);
+    s.el.querySelector('#stLaunch').onclick = async () => {
+      const m = s.el.querySelector('#stLaunchMsg');
+      if (webFab.needsPip()) { await webFab.openPip().catch((e) => { m.textContent = e.message; }); return; }
+      if (webFab.active()) { webFab.stop(); return; }
+      try {
+        await webFab.start({ target: s.target, onState: () => { if (this._s === s) this._draw(); } });
+        const m2 = s.el.querySelector('#stLaunchMsg');
+        if (m2) m2.innerHTML = webFab.needsPip() ? 'Đã chia sẻ màn hình. Bấm <b>Hiện nút nổi</b> để mở nút tròn.'
+          : 'Nút nổi đang bật. Giữ tab này mở (có thể thu nhỏ trình duyệt).';
+      } catch (e) {
+        if (m) { m.textContent = e.message; m.className = 'st-err'; }
+      }
     };
     const body = s.el.querySelector('#stBody');
     if (s.tab === 'translate') this._drawTranslate(body);
-    else if (s.tab === 'settings') this._drawSettings(body);
-    else this._drawApps(body);
+    else this._drawSettings(body);
   },
 
   // ── Dịch ảnh ──────────────────────────────────────────────
@@ -222,7 +186,7 @@ export const screenTranslatorModule = {
     if (!s.img) {
       area.innerHTML = `<label class="st-drop" id="stDrop"><input type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden id="stFile">
         <b style="color:var(--text-primary);font-size:15px">Dán ảnh chụp màn hình (Ctrl+V)</b><span>hoặc kéo thả / bấm để chọn ảnh PNG, JPG, WebP</span>
-        <span class="st-muted">Muốn chọn vùng trực tiếp trên màn hình? Dùng ứng dụng Windows hoặc tiện ích trình duyệt (tab bên cạnh).</span></label>`;
+        <span class="st-muted">Muốn chọn vùng trực tiếp trên màn hình? Bấm <b>Bật nút nổi</b> ở trên.</span></label>`;
       const drop = area.querySelector('#stDrop');
       area.querySelector('#stFile').onchange = (e) => e.target.files[0] && this._setImage(e.target.files[0]);
       drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
@@ -445,29 +409,4 @@ export const screenTranslatorModule = {
     await this._init();
   },
 
-  // ── Ứng dụng ──────────────────────────────────────────────
-  _drawApps(body) {
-    body.innerHTML = `<div class="st-grid">
-      <div class="st-card">
-        ${panelHead('01', 'Ứng dụng Windows', 'dịch mọi vùng trên mọi màn hình')}
-        <ol class="st-steps">
-          <li><a href="${API}/download/exe">Tải ZEROXAI-ScreenTranslator.exe</a> và chạy (không cần cài gì thêm). Windows SmartScreen có thể hỏi: chọn <b>Thông tin thêm → Vẫn chạy</b>.</li>
-          <li>Lần sau bấm <b>Bật nút nổi</b> ở đầu trang này là mở được.</li>
-          <li>Nút tròn <b>文</b> hiện ở mép phải màn hình. Kéo để đổi chỗ; bấm để chọn vùng, hoặc nhấn <b>Ctrl+Alt+T</b>.</li>
-          <li>Kéo chọn vùng chữ, kết quả hiện ở popup hoặc ngay trên vùng đó. Esc để huỷ.</li>
-          <li>Chuột phải vào nút để mở cài đặt hoặc thoát.</li>
-        </ol>
-        <p class="st-muted" style="margin-top:10px">Ứng dụng tự dùng ZEROXAI trên máy nếu có, không thì dùng sonxit.io.vn (cần Internet).</p>
-      </div>
-      <div class="st-card">
-        ${panelHead('02', 'Tiện ích Chrome / Edge', 'dịch vùng trên trang web')}
-        <ol class="st-steps">
-          <li>Mở <span class="st-code">chrome://extensions</span> (Edge: <span class="st-code">edge://extensions</span>), bật <b>Chế độ nhà phát triển</b>.</li>
-          <li><a href="${API}/download/extension">Tải tiện ích (zip)</a>, giải nén.</li>
-          <li>Bấm <b>Tải tiện ích đã giải nén</b>, chọn thư mục <span class="st-code">extension</span> vừa giải nén.</li>
-          <li>Bấm biểu tượng tiện ích hoặc <b>Alt+Shift+T</b> trên trang cần dịch, rồi kéo chọn vùng.</li>
-        </ol>
-        <p class="st-muted" style="margin-top:10px">Mặc định tiện ích dùng sonxit.io.vn; đổi sang ZEROXAI trên máy trong trang tuỳ chọn. Không chạy trên trang nội bộ của trình duyệt (chrome://, edge://), cửa hàng tiện ích và trình xem PDF.</p>
-      </div></div>`;
-  },
 };
