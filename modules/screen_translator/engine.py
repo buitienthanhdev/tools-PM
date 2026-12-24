@@ -143,6 +143,16 @@ def _union(boxes):
     return {"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0}
 
 
+_URL_BROKEN = re.compile(r"\b(https?):\s*/\s*[/Il|]\s*", re.I)
+_HOSTPORT = re.compile(r"\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})[.;,](\d{2,5})\b")
+
+
+def fix_ocr_text(text):
+    """Sửa lỗi OCR hay gặp mà chắc chắn: 'https:/ Idocs' → 'https://docs', '10.0.0.12.5432' → '10.0.0.12:5432'."""
+    text = _URL_BROKEN.sub(lambda m: m.group(1).lower() + "://", text)
+    return _HOSTPORT.sub(r"\1:\2", text)
+
+
 def group_paragraphs(blocks):
     """Gom block liền nhau thành đoạn để dịch có ngữ cảnh: cùng dòng sát nhau, hoặc dòng dưới cách < 0.9 chiều cao
     dòng và chồng lấn ngang. Mỗi đoạn giữ danh sách blockIds để ánh xạ lại vị trí."""
@@ -174,7 +184,7 @@ def group_paragraphs(blocks):
         target["boundingBox"] = _union(target["_boxes"])
     out = []
     for i, p in enumerate(paras):
-        out.append({"id": f"p{i + 1}", "blockIds": p["blockIds"], "text": " ".join(p["_texts"]),
+        out.append({"id": f"p{i + 1}", "blockIds": p["blockIds"], "text": fix_ocr_text(" ".join(p["_texts"])),
                     "boundingBox": p["boundingBox"]})
     return out
 
@@ -257,6 +267,21 @@ def translation_model():
     return (config.get().get("screen_translator") or {}).get("model") or LOCKED_CHAT_MODEL
 
 
+def _resident_ctx(model, default=16384):
+    """Ollama nạp lại model (~20-40 giây) khi num_ctx khác bản đang nằm trong VRAM. Nếu model đã được nạp
+    (bởi công cụ khác) thì dùng đúng context_length của bản đó để dịch ngay, không nạp lại."""
+    import requests
+
+    try:
+        r = requests.get(f"{config.get()['ollama_url']}/api/ps", timeout=2, proxies={"http": None, "https": None})
+        for m in r.json().get("models") or []:
+            if m.get("name") == model and int(m.get("context_length") or 0) >= 4096:
+                return int(m["context_length"])
+    except (requests.RequestException, ValueError, TypeError):
+        pass
+    return default
+
+
 def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=None, timeout=120):
     """Dịch một lượt mọi đoạn (giữ ngữ cảnh chung). → {id: bản dịch}. Đoạn model bỏ sót → không có khoá (báo lỗi riêng)."""
     from core import llm
@@ -267,6 +292,8 @@ def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=
     rules = [
         f"Dịch từng đoạn sang {tname} ({target}), tự nhiên và đúng nghĩa; các đoạn là chữ đọc được trên cùng một màn hình.",
         "Giữ nguyên: số, đơn vị, URL, email, mã sản phẩm, tên biến/hàm/lệnh, phím tắt, tên riêng và thương hiệu.",
+        "Chữ nguồn đọc bằng OCR nên có thể sai dấu câu (dấu phẩy thành ';', dấu chấm thành ':', '-' hay '_'): "
+        "dịch theo nghĩa đúng và dùng dấu câu chuẩn trong bản dịch.",
         "Không thêm giải thích. Không gộp hay tách đoạn. Đoạn đã ở ngôn ngữ đích thì giữ nguyên.",
         'Trả về JSON đúng dạng {"translations":[{"id":"p1","text":"..."}]} với đủ mọi id.',
     ]
@@ -285,7 +312,7 @@ def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=
     try:
         # _chat_one: gọi đúng model đã kiểm tra là cục bộ, không đi qua danh sách model dự phòng
         text = llm._chat_one(model, msgs, fmt="json", temperature=0.1, num_predict=min(8192, 256 + chars * 4),
-                             timeout=timeout, name="screen-translator")
+                             num_ctx=_resident_ctx(model), timeout=timeout, name="screen-translator")
         data = llm.parse_json_loose(text)
     except llm.LLMError as e:
         raise TranslatorError("translate_failed", f"AI dịch cục bộ chưa trả lời được: {e}") from None
