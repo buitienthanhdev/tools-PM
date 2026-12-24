@@ -29,14 +29,15 @@ export const authModule = {
     await authStore.refresh();
     const u = authStore.user;
 
-    if (u) return this._account(el, u);
+    // Khách/bot luôn có danh tính "mở" → chỉ coi là đã đăng nhập khi có phiên thật
+    if (u && authStore.signedIn) return this._account(el, u);
 
     el.innerHTML = `
       ${pageHero(this, {
-        title: 'Đăng nhập <span class="thin">để dùng</span> công cụ AI',
-        sub: 'Tài khoản mới cần được quản trị viên duyệt và cấp quyền từng công cụ trước khi sử dụng.',
+        title: 'Đăng nhập <span class="thin">quản trị</span>',
+        sub: 'Mọi công cụ dùng được ngay, không cần đăng nhập. Đăng nhập chỉ để vào trang quản trị.',
         word: 'Login',
-        meta: ['Bảo mật', 'Admin cấp quyền', 'Dữ liệu riêng tư'],
+        meta: ['Không bắt buộc', 'Dành cho quản trị viên'],
       })}
       <div class="mp-body" style="max-width:560px;">
         <div class="mp-panel">
@@ -83,8 +84,9 @@ export const authModule = {
         else await authStore.login(fd.email, fd.password);
         const next = sessionStorage.getItem('pm_next');
         sessionStorage.removeItem('pm_next');
+        await authStore.refresh();
         toast('Đăng nhập thành công', 'success');
-        router.navigate(authStore.isActive() ? (next || '/') : '/login');
+        router.navigate(next || (authStore.realAdmin ? '/admin' : '/login'));
       } catch (ex) {
         err.textContent = ex.message;
         err.style.display = 'flex';

@@ -280,6 +280,8 @@ def me():
         {
             "user": current_user(),
             "open_access": True,
+            "signed_in": bool(session.get("email")),
+            "is_admin": real_admin(),
             "modules": MODULES,
             "needs_admin_setup": False,
             "features": current_app.config.get("FEATURES", {}),

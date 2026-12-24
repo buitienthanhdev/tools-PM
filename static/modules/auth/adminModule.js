@@ -173,6 +173,13 @@ export const adminModule = {
 
   async render(el) {
     this.unmount();
+    await authStore.refresh();
+    if (!authStore.realAdmin) {
+      sessionStorage.setItem('pm_next', '/admin');
+      el.innerHTML = '';
+      window.router?.navigate ? window.router.navigate('/login') : (location.href = '/login');
+      return;
+    }
     if (!document.querySelector('link[data-admin-css]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet'; l.href = '/styles/admin.css?v=3'; l.dataset.adminCss = '1';

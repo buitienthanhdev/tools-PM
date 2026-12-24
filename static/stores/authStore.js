@@ -29,8 +29,12 @@ class AuthStore {
       this.modules = d.modules || [];
       this.needsAdminSetup = !!d.needs_admin_setup;
       this.features = d.features || {};
+      this.signedIn = !!d.signed_in;
+      this.realAdmin = !!d.is_admin;
     } catch {
       this.user = null;
+      this.signedIn = false;
+      this.realAdmin = false;
     }
     this.loaded = true;
     eventBus.emit('auth:changed', this.user);
@@ -53,7 +57,7 @@ class AuthStore {
 
   async logout() {
     await api('/api/auth/logout', {});
-    this.user = null; eventBus.emit('auth:changed', null);
+    this.user = null; this.signedIn = false; this.realAdmin = false; eventBus.emit('auth:changed', null);
   }
 
   changePassword(old_password, new_password) { return api('/api/auth/password', { old_password, new_password }); }

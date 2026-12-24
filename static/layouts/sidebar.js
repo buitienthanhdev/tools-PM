@@ -67,6 +67,7 @@ export function renderSidebar(containerEl) {
       { id: 'ai_hub', name: 'AI & Bot (MCP/API)', route: '/ai-hub', icon: 'ai_hub' },
       { id: 'system', name: 'Tình trạng máy', route: '/system-status', icon: 'activity' },
       { id: 'admin', name: 'Thống kê & Quản trị', route: '/admin', icon: 'admin' },
+      { id: 'login', name: window.authStore?.signedIn ? 'Tài khoản' : 'Đăng nhập admin', route: '/login', icon: 'admin' },
     ];
 
     const q = filterText.trim().toLowerCase();
