@@ -92,6 +92,16 @@ def test_llm_must_be_local(monkeypatch):
     assert e.value.code == "not_local"
 
 
+def test_indent_only_for_nested_list_items():
+    """Nút bấm / chữ cột bên cạnh lệch trái nhưng không thụt lề; mục danh sách lồng nhau mới thụt."""
+    def para(x, y, marker="", indent=30):
+        return {"boundingBox": _bb(x, y, 200, 20), "style": {"size": 16, "marker": marker, "indent": indent}}
+    ps = [para(10, 0, indent=0), para(10, 30, "•", 0), para(50, 60, "•"), para(50, 90, "•"), para(10, 120, "•", 0),
+          para(40, 160), para(400, 160)]
+    engine._column_indents(ps)
+    assert [p["style"]["indent"] for p in ps] == [0, 0, 40, 40, 0, 0, 0]
+
+
 def test_model_added_tags_stripped_when_source_untagged():
     p = {"text": "Account settings", "tagged": "Account settings", "style": {"bold": True}}
     out = engine.render_translation(p, "<b>Cài đặt tài khoản</b>")

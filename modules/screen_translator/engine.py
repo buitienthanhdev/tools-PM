@@ -269,7 +269,7 @@ def fix_ocr_text(text):
     return _HOSTPORT.sub(r"\1:\2", text)
 
 
-MARKER_START = re.compile(r"^\s*([•·▪●○◦■□►▸✓✔\-–—+*]|\(?\d{1,3}[.)]|[a-zA-Z][.)])\s+")
+MARKER_START = re.compile(r"^\s*([•·▪●○◦■□►▸✓✔]|[\-–—+*](?=\s)|\(?\d{1,3}[.)](?=\s)|[a-zA-Z][.)](?=\s))\s*")  # ký hiệu chấm tròn: OCR hay dính liền chữ ("•Open")
 
 
 def group_paragraphs(blocks, region_w=None):
@@ -329,7 +329,34 @@ def group_paragraphs(blocks, region_w=None):
         out.append({"id": f"p{i + 1}", "blockIds": p["blockIds"], "text": fix_ocr_text(" ".join(p["_texts"])),
                     "tagged": fix_ocr_text(_tag_lines(lines, pst)), "boundingBox": p["boundingBox"], "style": pst,
                     "lineBoxes": list(p["_boxes"])})
+    _column_indents(out)
     return out
+
+
+def _column_indents(paras):
+    """Thụt lề chỉ có nghĩa với mục danh sách lồng nhau trong cùng một cột. Nút bấm, chữ ở cột bên cạnh, chữ nằm giữa
+    khung… lệch trái so với lề chung nhưng không phải thụt lề → 0 (box bản dịch / Word không bị thụt lệch lung tung)."""
+    for i, p in enumerate(paras):
+        st = p["style"]
+        if not st.get("indent"):
+            continue
+        if not st.get("marker"):
+            st["indent"] = 0
+            continue
+        bb = p["boundingBox"]
+        ref = None  # đoạn gần nhất phía trên, cùng cột (chồng lấn ngang)
+        for q in reversed(paras[:i]):
+            qb = q["boundingBox"]
+            if qb["y"] < bb["y"] and min(qb["x"] + qb["width"], bb["x"] + bb["width"]) > max(qb["x"], bb["x"]):
+                ref = q
+                break
+        if ref is None:
+            st["indent"] = 0
+            continue
+        base = ref["style"].get("indent", 0) if ref["style"].get("marker") else 0
+        delta = bb["x"] - ref["boundingBox"]["x"]
+        indent = base + delta if abs(delta) >= st.get("size", 14) * 0.8 else base
+        st["indent"] = max(0, round(indent))
 
 
 def _tag_lines(lines, pst):

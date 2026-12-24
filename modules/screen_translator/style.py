@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-MARKER_RE = re.compile(r"^\s*([•·▪●○◦■□►▸✓✔\-–—+*]|\(?\d{1,3}[.)]|[a-zA-Z][.)])\s+")
+MARKER_RE = re.compile(r"^\s*([•·▪●○◦■□►▸✓✔]|[\-–—+*](?=\s)|\(?\d{1,3}[.)](?=\s)|[a-zA-Z][.)](?=\s))\s*")  # ký hiệu chấm tròn: OCR hay dính liền chữ ("•Open")
 FONT_STACK = {"serif": "'Times New Roman', Times, serif", "sans": "Arial, 'Segoe UI', Helvetica, sans-serif"}
 
 
