@@ -162,6 +162,13 @@ def test_list_items_split_and_marker_kept(monkeypatch):
          "style": {**sty, "bold": True}}])
     paras = engine.group_paragraphs(blocks, 300)
     assert [p["style"]["marker"] for p in paras] == ["•", "-", ""]
+    wrap = engine.order_blocks([
+        {"text": "• Install the package", "boundingBox": _bb(10, 10, 200, 20), "style": sty},
+        {"text": "with npm.", "boundingBox": _bb(24, 32, 90, 20), "style": sty},
+        {"text": "Next paragraph", "boundingBox": _bb(10, 54, 150, 20), "style": sty},
+        {"text": "请保存更改。", "boundingBox": _bb(10, 76, 150, 20), "style": sty}])
+    assert [p["text"] for p in engine.group_paragraphs(wrap, 300)] == [
+        "• Install the package with npm.", "Next paragraph", "请保存更改。"]
     assert paras[0]["tagged"] == "Install the package." and paras[2]["style"]["bold"]
     monkeypatch.setattr(engine, "ocr", lambda arr, scale=1.0, should_abort=None: blocks)
     monkeypatch.setattr(engine, "translate_paragraphs",

@@ -295,7 +295,12 @@ def group_paragraphs(blocks, region_w=None):
             list_item = bool(MARKER_START.match(b["text"]))
             same_style = bool(sa.get("bold")) == bool(sb.get("bold")) and \
                 max(sa.get("size", 1), sb.get("size", 1)) <= min(sa.get("size", 1), sb.get("size", 1)) * 1.25
-            if below and (list_item or not same_style):
+            # Dòng tiếp của mục danh sách thường thụt vào sau ký hiệu; thẳng lề ký hiệu → đoạn khác.
+            # Đổi hệ chữ (Hán/Hàn ↔ Latin) cũng là đoạn khác.
+            after_item = bool(MARKER_START.match(p["_texts"][0])) and bb["x"] < p["_boxes"][0]["x"] + lh * 0.5
+            cjk_switch = bool(_CJK.search(p["_texts"][-1]) or _HANGUL.search(p["_texts"][-1])) != \
+                bool(_CJK.search(b["text"]) or _HANGUL.search(b["text"]))
+            if below and (list_item or not same_style or after_item or cjk_switch):
                 below = False
             if (same_line and -lh <= gap_x <= lh * 1.5) or (below and overlap_x and similar_size and line_full):
                 target = p

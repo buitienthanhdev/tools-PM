@@ -64,6 +64,10 @@ def analyze_line(img, box, scale=1.0):
     H, W = img.shape[:2]
     x0, y0, x1, y1 = max(0, x), max(0, y), min(W, x + w), min(H, y + h)
     crop = img[y0:y1, x0:x1]
+    if crop.size and 6 <= y1 - y0 < 40:  # chữ nhỏ: phóng 2× để đo nét/chân chữ (ngưỡng chỉnh ở độ phân giải này)
+        win = img[y0:min(H, y1 + max(3, h // 5)), x0:x1]
+        big = cv2.resize(win, (win.shape[1] * 2, win.shape[0] * 2), interpolation=cv2.INTER_LANCZOS4)
+        return analyze_line(big, [0, 0, (x1 - x0) * 2, (y1 - y0) * 2], scale * 2)
     if crop.size == 0 or h < 6 or w < 6:
         return {"size": max(8, round(h / scale * 0.8))}
     gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
