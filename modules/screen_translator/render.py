@@ -2,7 +2,7 @@
 với phông gần nhất (có chân/không chân, đậm/nghiêng/gạch chân theo đoạn và theo từng phần <b><i><u>), màu chữ và canh lề gốc.
 
 Ảnh gốc không bị sửa: hàm nhận ảnh gốc, trả ảnh mới cùng kích thước. Toàn bộ chạy cục bộ (OpenCV + Pillow).
-Giới hạn: phông chính xác không khôi phục được từ điểm ảnh; nền ảnh chụp/hoa văn phức tạp chỉ phục hồi gần đúng
+Phông: dùng đúng phông nhận được (style.fontName, xem fonts.py) nếu phông đó có đủ nét cho bản dịch, không thì họ phông. Giới hạn: nền ảnh chụp/hoa văn phức tạp chỉ phục hồi gần đúng
 (cv2.inpaint); bản dịch dài hơn khung được ngắt dòng, co chữ tới 9px rồi mới cho tràn xuống dưới.
 """
 
@@ -31,8 +31,12 @@ _cache = {}
 def _font(family, bold, italic, size, lang=None):
     from PIL import ImageFont
 
+    from . import fonts
+
     if lang in CJK_FONTS:
         name = CJK_FONTS[lang][1 if bold else 0]
+    elif family in fonts.BY_NAME:  # tên phông nhận được từ ảnh (style.fontName)
+        name = fonts.file_for(family, bold, italic)
     else:
         name = FONTS.get((family if family in ("sans", "serif") else "sans", bold, italic))
     key = (name, size)
@@ -185,6 +189,8 @@ def render_translation(img, paragraphs, target=None):
     → (PIL ảnh dịch, thông tin {masked, inpainted, overflow})."""
     from PIL import Image, ImageDraw
 
+    from . import fonts
+
     arr = np.asarray(img.convert("RGB"))
     todo = [p for p in paragraphs if p.get("translatedText") and p.get("status") == "ok"]
     lang = target if target in CJK_FONTS else None
@@ -206,14 +212,19 @@ def render_translation(img, paragraphs, target=None):
         box_w = max(b["width"], 20)
         size = st.get("size") or max(10, round(b["height"] / max(1, len(p.get("blockIds") or [1])) * 0.8))
         words = _runs(p)
-        s, lines, lh, fits = _fit(words, st.get("font", "sans"), size, box_w, b["height"], max_h, lang)
+        family = st.get("font", "sans")
+        fn = st.get("fontName")
+        # vẽ bằng đúng phông gốc nếu phông đó có đủ nét cho bản dịch (vd Georgia không có chữ Việt → lùi về họ phông)
+        if fn and all(fonts.covers(fn, wb, wi, w) for w, wb, wi, _u, sp in words if not sp):
+            family = fn
+        s, lines, lh, fits = _fit(words, family, size, box_w, b["height"], max_h, lang)
         if s < size * 0.85:  # bản dịch dài hơn hẳn: nới khung sang phải tới đoạn bên cạnh/mép ảnh trước khi co chữ
             right = [q["x"] for q in boxes if q is not b and q["x"] >= b["x"] + b["width"]
                      and min(q["y"] + q["height"], b["y"] + b["height"]) > max(q["y"], b["y"])]
             wide = (min(right) if right else W) - b["x"] - 6
             if wide > box_w * 1.15:
                 box_w = wide
-                s, lines, lh, fits = _fit(words, st.get("font", "sans"), size, box_w, b["height"], max_h, lang)
+                s, lines, lh, fits = _fit(words, family, size, box_w, b["height"], max_h, lang)
         overflow += 0 if fits else 1
         color = _hex_rgb(st.get("color"))
         y = b["y"] + max(0, (b["height"] - len(lines) * lh) // 2) if len(lines) == 1 else b["y"]

@@ -59,6 +59,10 @@ static class Fmt
 
     public static string PlainText(JsonNode p, bool original) => string.Concat(Runs(p, original).Select(r => r.Text));
 
+    /// <summary>Tên phông nhận được từ ảnh (vd "Segoe UI"), chỉ chữ/số/khoảng trắng để chèn an toàn vào CSS.</summary>
+    public static string FontName(JsonNode p) =>
+        S(p["style"]?["fontName"]) is { } n && Regex.IsMatch(n, @"^[A-Za-z0-9 ]{2,40}$") ? n : null;
+
     public static int Size(JsonNode p)
     {
         var sz = D(p["style"]?["size"]);
@@ -76,7 +80,9 @@ static class Fmt
             var st = p["style"];
             var css = new List<string> { $"font-size:{Math.Clamp(Size(p), 9, 48)}px", "margin:0 0 0.6em" };
             var font = S(st?["font"]);
-            if (font != null) css.Add("font-family:" + (CssFamily.TryGetValue(font, out var f) ? f : CssFamily["sans"]));
+            var name = FontName(p);
+            if (font != null || name != null)
+                css.Add("font-family:" + (name != null ? $"'{name}'," : "") + (CssFamily.TryGetValue(font ?? "sans", out var f) ? f : CssFamily["sans"]));
             if (B(st?["bold"])) css.Add("font-weight:700");
             if (B(st?["italic"])) css.Add("font-style:italic");
             if (B(st?["underline"])) css.Add("text-decoration:underline");

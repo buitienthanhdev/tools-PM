@@ -354,7 +354,7 @@ class App
         {
             var st = p["style"];
             float pt = Math.Clamp((float)Math.Round(Fmt.Size(p) * 0.75), 9, 18);
-            var fam = Fmt.S(st?["font"]) is { } fk && Fmt.Family.TryGetValue(fk, out var ff) ? ff : null;
+            var fam = Fmt.FontName(p) ?? (Fmt.S(st?["font"]) is { } fk && Fmt.Family.TryGetValue(fk, out var ff) ? ff : null);
             var align = Fmt.S(st?["align"]) switch { "center" => HorizontalAlignment.Center, "right" => HorizontalAlignment.Right, _ => HorizontalAlignment.Left };
             int indent = (int)(Fmt.D(st?["indent"]) / 2 * c.S);
             foreach (var (text, on) in Fmt.Runs(p, original))

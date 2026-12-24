@@ -73,64 +73,138 @@ def _italic_angle(ink):
     return best_a
 
 
-_FONT_DIR = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
-# Phông nghiêng mẫu cho từng họ (thường, đậm): so với nhiều phông để Segoe/Calibri/Verdana nghiêng không bị nhận nhầm
-# thành Times chỉ vì khác Arial
-_ITALIC_FONTS = {
-    "sans": [("ariali.ttf", "arialbi.ttf"), ("segoeuii.ttf", "segoeuiz.ttf"), ("calibrii.ttf", "calibriz.ttf"),
-             ("verdanai.ttf", "verdanaz.ttf")],
-    "serif": [("timesi.ttf", "timesbi.ttf"), ("georgiai.ttf", "georgiaz.ttf"), ("cambriai.ttf", "cambriaz.ttf")],
-}
+_font_cache = {}
+LATIN_RE = re.compile(r"[A-Za-zÀ-ɏḀ-ỿ]")
 
 
-def _render_mask(text, fname, h, w):
-    """Vẽ dòng chữ bằng phông fname, xén sát nét rồi co về đúng khung h×w của dòng trong ảnh. None nếu thiếu phông."""
-    import cv2
-    from PIL import Image, ImageDraw, ImageFont
+def _font_obj(path, size=48):
+    from PIL import ImageFont
 
-    path = os.path.join(_FONT_DIR, fname)
-    if not os.path.exists(path):
-        return None
-    font = ImageFont.truetype(path, 64)
+    key = (path, size)
+    if key not in _font_cache:
+        _font_cache[key] = ImageFont.truetype(path, size)
+    return _font_cache[key]
+
+
+def _render_tight(text, path, size=48):
+    """Vẽ dòng chữ bằng phông path (48px), xén sát nét. → mảng float 0..1 hoặc None."""
+    from PIL import Image, ImageDraw
+
+    font = _font_obj(path, size)
     l, t, r, b = font.getbbox(text)
-    im = Image.new("L", (r - l + 20, b - t + 20), 0)
-    ImageDraw.Draw(im).text((10 - l, 10 - t), text, font=font, fill=255)
-    a = np.array(im) > 127
-    ys, xs = np.nonzero(a)
+    if r - l < 2 or b - t < 2:
+        return None
+    im = Image.new("L", (r - l + 8, b - t + 8), 0)
+    ImageDraw.Draw(im).text((4 - l, 4 - t), text, font=font, fill=255)
+    a = np.asarray(im, dtype=np.float32) / 255.0
+    ys, xs = np.nonzero(a > 0.5)
     if not len(ys):
         return None
-    a = a[ys.min():ys.max() + 1, xs.min():xs.max() + 1].astype(np.float32)
-    return cv2.resize(a, (w, h), interpolation=cv2.INTER_AREA)
+    return a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
 
 
-def _serif_by_render(ink, text, bold):
-    """So ảnh dòng chữ nghiêng với chính dòng đó vẽ bằng Times Italic và Arial Italic (cùng khung, làm mờ nhẹ cho
-    chịu lệch vài pixel); hệ số tương quan cao hơn → họ phông đó."""
+def _word_cols(ink, n):
+    """Chia dòng mực thành n từ theo n-1 khe trống rộng nhất giữa các cột. → [(x0, x1)] hoặc None nếu không đủ khe."""
+    col = ink.any(0)
+    gaps, x = [], 0
+    W = len(col)
+    while x < W:
+        if not col[x]:
+            s = x
+            while x < W and not col[x]:
+                x += 1
+            if s > 0 and x < W:
+                gaps.append((x - s, s, x))
+        else:
+            x += 1
+    if n <= 1:
+        return [(0, W)]
+    if len(gaps) < n - 1:
+        return None
+    cut = sorted(sorted(gaps, reverse=True)[:n - 1], key=lambda g: g[1])
+    edges, x0 = [], 0
+    for _, s, e in cut:
+        edges.append((x0, s))
+        x0 = e
+    edges.append((x0, W))
+    return edges
+
+
+def _blurz(a, sig):
     import cv2
 
-    text = split_marker(text.strip())[1] or text.strip()
-    h, w = ink.shape
-    if len(text) < 4 or h < 8 or w < 20:
-        return False
-    sig = max(1.0, h / 18)
-    src = cv2.GaussianBlur(ink.astype(np.float32), (0, 0), sig).ravel()
-    src -= src.mean()
-    score = {}
-    for fam, files in _ITALIC_FONTS.items():
-        best = None
-        for pair in files:
-            m = _render_mask(text, pair[1 if bold else 0], h, w)
-            if m is None:  # máy thiếu phông này: bỏ qua
-                continue
-            v = cv2.GaussianBlur(m, (0, 0), sig).ravel()
-            v -= v.mean()
-            s = float(src @ v / (np.linalg.norm(src) * np.linalg.norm(v) + 1e-6))
-            best = s if best is None else max(best, s)
-        if best is None:
-            return False
-        score[fam] = best
-    return score["serif"] > score["sans"] + 0.01
+    v = cv2.GaussianBlur(a.astype(np.float32), (0, 0), sig).ravel()
+    v -= v.mean()
+    return v / (np.linalg.norm(v) + 1e-6)
 
+
+def _shape_score(src_ink, r, sig):
+    """Tương quan hình (co bản vẽ về khung ảnh gốc) trừ phạt lệch tỉ lệ rộng/cao."""
+    import cv2
+
+    h, w = src_ink.shape
+    if r is None or h < 2 or w < 2:
+        return None
+    aspect = (r.shape[1] / r.shape[0]) / (w / h)
+    m = cv2.resize(r, (w, h), interpolation=cv2.INTER_AREA)
+    return float(_blurz(src_ink, sig) @ _blurz(m, sig)) - ASPECT_W * abs(np.log(aspect))
+
+
+def _rows_tight(a):
+    ys = np.nonzero(a.any(1))[0]
+    return a[ys.min():ys.max() + 1] if ys.size else a
+
+
+def match_font(ink, text, bold, italic):
+    """Nhận tên phông: vẽ lại chính dòng chữ OCR bằng từng phông đã cài (đúng kiểu đậm/nghiêng), so với ảnh dòng chữ.
+    Điểm = tương quan hình (đã co về cùng khung, làm mờ nhẹ cho chịu lệch vài pixel) trừ phạt lệch tỉ lệ rộng/cao
+    (bề rộng chữ là dấu hiệu mạnh nhất phân biệt Arial/Segoe/Verdana…); so cả dòng và từng từ, lấy điểm cao hơn.
+    Đo trên 18 phông × thường/đậm/nghiêng × 12–40px: đúng tên 92.6% (≥16px: 95–99%, 12px: 76%).
+    → (tên, họ, điểm, điểm phông thứ hai) hoặc None."""
+    from . import fonts
+
+    text = (split_marker(text.strip())[1] or text.strip())
+    h, w = ink.shape
+    if len(text) < 4 or h < 8 or w < 20 or len(LATIN_RE.findall(text)) < len(text.replace(" ", "")) * 0.6:
+        return None  # chữ Hán/Nhật/Hàn/Thái: danh mục chỉ có phông Latin
+    sig = max(1.0, h / SIG_DIV)
+    # So thêm từng từ riêng rồi lấy điểm cao hơn: ở cỡ nhỏ giãn chữ/hinting làm cả dòng trôi lệch dần, so theo từ thì không
+    words = text.split()
+    cols = _word_cols(ink, len(words)) if len(words) > 1 else None
+    segs = [(wd, _rows_tight(ink[:, a:b])) for wd, (a, b) in zip(words, cols)] if cols else []
+    scores = []
+    for name, fam in fonts.installed():
+        best = None
+        # thử cả bản thường lẫn bản đậm: đo đậm bằng độ dày nét dễ sai ở phông nét mảnh/dày tự nhiên (Verdana, Tahoma…)
+        for b in ((bold, not bold) if BOTH_WEIGHTS else (bold,)):
+            p = fonts.file_for(name, b, italic)
+            s = _shape_score(ink, _render_tight(text, p), sig) if p else None
+            if s is None:
+                continue
+            if segs:
+                tot = ws = 0.0
+                for wd, seg in segs:
+                    ss = _shape_score(seg, _render_tight(wd, p), max(1.0, seg.shape[0] / SIG_DIV))
+                    if ss is not None:
+                        tot += ss * seg.shape[1]
+                        ws += seg.shape[1]
+                if ws:
+                    s = max(s, tot / ws)
+            s -= WEIGHT_PEN if b != bold else 0
+            best = s if best is None else max(best, s)
+        if best is not None:
+            scores.append((best, name, fam))
+    if not scores:
+        return None
+    scores.sort(reverse=True)
+    return scores[0][1], scores[0][2], scores[0][0], scores[1][0] if len(scores) > 1 else -1.0
+
+
+ASPECT_W = 0.5  # trọng số phạt lệch tỉ lệ rộng/cao (chỉnh trên ảnh mẫu, xem tests)
+SIG_DIV = 28  # độ mờ khi so hình = chiều cao dòng / SIG_DIV
+BOTH_WEIGHTS = True
+WEIGHT_PEN = 0.02  # phạt nhẹ khi khớp bằng độ đậm khác với độ đậm đo được
+MATCH_MIN = 0.55  # dưới ngưỡng này coi như không nhận được (ảnh nhoè, OCR sai nhiều) → dùng ước lượng có chân/không chân
 
 def analyze_line(img, box, scale=1.0, text=None):
     """img: mảng RGB (ảnh đã phóng), box: [x, y, w, h] theo toạ độ ảnh đó; text: chữ OCR của dòng (dùng để nhận
@@ -196,17 +270,22 @@ def analyze_line(img, box, scale=1.0, text=None):
     # Cỡ phông: chiều cao từ đỉnh chữ hoa tới đuôi g,p ≈ 0.95 cỡ; dòng thiếu nét lên/xuống thì suy từ x-height
     size = round((bh * 1.05 if bh >= xh * 1.5 else xh * 1.9) / scale)
     bold = bold_ratio >= (0.207 if size < 17 else 0.195)
-    if italic:
-        # Chữ nghiêng: chân chữ Times Italic chỉ là nét móc nhỏ, đo "chân" không phân biệt được với Arial Italic
-        # → vẽ lại đúng dòng chữ OCR đọc được bằng hai phông rồi so hình với ảnh, phông nào giống hơn thì chọn
-        serif = _serif_by_render(ink_body, text, bold) if text else False
-    else:
-        serif = foot_ratio >= 1.9 and size >= 16  # chữ nhỏ hơn: răng cưa làm giả chân chữ
-    return {
+    # Ước lượng họ phông khi không nhận được tên (chữ nhỏ hơn 16px: răng cưa làm giả chân chữ; chữ nghiêng: không đo được)
+    serif = foot_ratio >= 1.9 and size >= 16 and not italic
+    m = match_font(ink_body, text, bold, italic) if text else None
+    name = None
+    if m and m[2] >= MATCH_MIN:
+        name, fam = m[0], m[1]
+        serif = fam == "serif"
+    out = {
         "size": max(8, size), "color": _hex(color), "bg": _hex(bg),
         "bold": bool(bold), "italic": bool(italic), "underline": underline,
         "font": "serif" if serif else "sans", "_bh": round(bh / scale, 1), "_stroke": round(bold_ratio, 3), "_foot": round(foot_ratio, 2),
     }
+    if name:
+        out["fontName"] = name
+        out["_match"] = round(m[2], 3)
+    return out
 
 
 def paragraph_style(lines, all_left, region_w, scale=1.0):
@@ -231,9 +310,21 @@ def paragraph_style(lines, all_left, region_w, scale=1.0):
         align = "center"
     marker, _ = split_marker(lines[0]["text"])
     indent = max(0, round(left - all_left))  # lệch vài px do bộ dò khung không phải thụt lề
-    return {
+    # Tên phông của đoạn: phông được nhận nhiều nhất (cộng điểm khớp, dòng dài/rõ nặng ký hơn)
+    votes = {}
+    for s in sts:
+        if s.get("fontName"):
+            votes[s["fontName"]] = votes.get(s["fontName"], 0) + s.get("_match", 0.5)
+    font_name = max(votes, key=votes.get) if votes else None
+    out = {
         "size": sizes[len(sizes) // 2], "color": sts[0].get("color", "#000000"), "bg": sts[0].get("bg", "#ffffff"),
         "bold": most("bold"), "italic": most("italic"), "underline": most("underline"),
         "font": max(set(fonts), key=fonts.count), "align": align, "marker": marker,
         "indent": indent if align == "left" and indent >= sizes[len(sizes) // 2] * 0.8 else 0,
     }
+    if font_name:
+        from . import fonts
+
+        out["fontName"] = font_name
+        out["font"] = "serif" if fonts.BY_NAME[font_name][0] == "serif" else "sans"
+    return out

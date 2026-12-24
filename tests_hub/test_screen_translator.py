@@ -160,6 +160,36 @@ def test_italic_font_family_by_render(font, want):
     assert style.analyze_line(arr, box)["font"] == "sans"  # không có chữ OCR: giữ mặc định cũ
 
 
+@pytest.mark.parametrize("font,name,fam", [
+    ("arial.ttf", "Arial", "sans"), ("times.ttf", "Times New Roman", "serif"), ("segoeui.ttf", "Segoe UI", "sans"),
+    ("cour.ttf", "Courier New", "mono"), ("georgia.ttf", "Georgia", "serif"), ("verdanab.ttf", "Verdana", "sans"), ("consola.ttf", "Consolas", "mono"),
+    ("timesi.ttf", "Times New Roman", "serif"),
+])
+def test_font_name_by_render(font, name, fam):
+    """Tên phông: vẽ lại dòng OCR bằng từng phông trong danh mục, chọn phông giống nhất; đoạn bỏ phiếu theo dòng."""
+    from modules.screen_translator import style
+
+    text = "The update requires version 2.4 and a restart."
+    arr, box = _line(text, font)
+    st = style.analyze_line(arr, box, 1.0, text)
+    assert st.get("fontName") == name, st
+    ln = {"text": text, "box": box, "style": st}
+    para = style.paragraph_style([ln, dict(ln)], box[0], 700)
+    assert para["fontName"] == name and para["font"] == ("sans" if fam == "mono" else fam)
+    assert "fontName" not in style.analyze_line(arr, box)  # không có chữ OCR thì không đoán tên
+
+
+def test_render_uses_font_name_only_when_glyphs_exist():
+    from modules.screen_translator import fonts, render
+
+    assert fonts.covers("Segoe UI", False, False, "Cập nhật phiên bản")
+    assert not fonts.covers("Georgia", False, False, "Cập nhật phiên bản")  # Georgia thiếu chữ Việt
+    assert fonts.covers("Georgia", False, False, "Update the version")
+    f = render._font("Georgia", False, True, 20)
+    assert os.path.basename(f.path).lower() == "georgiai.ttf"
+    assert os.path.basename(render._font("serif", False, False, 20).path).lower() == "times.ttf"
+
+
 def test_style_underline_and_dark_background():
     from modules.screen_translator import style
 

@@ -22,7 +22,8 @@ const paraHtml = (p, orig) => {
 const paraCss = (p, min = 11, max = 26) => {
   const st = p.style || {}, c = [];
   if (st.size) c.push(`font-size:${Math.max(min, Math.min(max, st.size))}px`);
-  if (st.font) c.push(`font-family:${FAM[st.font] || FAM.sans}`);
+  const fn = /^[A-Za-z0-9 ]{2,40}$/.test(st.fontName || "") ? `'${st.fontName}',` : "";
+  if (st.font || fn) c.push(`font-family:${fn}${FAM[st.font] || FAM.sans}`);
   if (st.bold) c.push('font-weight:700');
   if (st.italic) c.push('font-style:italic');
   if (st.underline) c.push('text-decoration:underline');

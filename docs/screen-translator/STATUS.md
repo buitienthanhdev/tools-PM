@@ -28,7 +28,13 @@ Trạng thái: **DONE_WITH_LIMITATIONS**
 - Chưa dán thử thật vào Word/Paint/Notepad (dữ liệu clipboard được tạo theo chuẩn, chưa kiểm ở ứng dụng đích).
 - Không đo hiệu năng hệ thống; số đo lẻ: OCR ấm 0.4–2.5 giây, dịch 0.4–3.5 giây, dựng ảnh ~20 ms; lần đầu sau khởi động 10–20 giây.
 - Chữ nghiêng nhận họ phông bằng cách vẽ lại dòng OCR và so hình (Times Italic → serif, Arial/Segoe Italic → sans).
-- Phông chính xác không khôi phục được từ điểm ảnh; chữ nhỏ < 15px dễ sai đậm/nghiêng; Times Bold cỡ lớn đôi khi thành thường.
+- Nhận tên phông (`style.fontName`, danh mục 18 phông trong `fonts.py`: Arial, Times New Roman, Segoe UI, Calibri, Cambria,
+  Georgia, Verdana, Tahoma, Trebuchet MS, Consolas, Courier New, Candara, Constantia, Corbel, Palatino Linotype, Century Gothic,
+  Comic Sans MS, Microsoft Sans Serif): vẽ lại dòng OCR bằng từng phông, so cả dòng và từng từ. Đúng tên 92.6% trên ảnh mẫu
+  (≥16px 95–99%, 14px 90%, 12px 76%); hay nhầm Microsoft Sans Serif↔Arial, Corbel↔Calibri, Constantia↔Palatino. Phông không có
+  trong danh mục/không cài trên máy chủ (Roboto, Helvetica…) ra phông giống nhất. Ảnh dịch, ô bản dịch, HTML chép sang Word dùng
+  đúng phông đó (ảnh dịch lùi về họ phông nếu phông thiếu chữ Việt: Georgia, Trebuchet, Century Gothic, Comic Sans). ~90 ms/dòng.
+- Chữ nhỏ < 15px dễ sai đậm/nghiêng; Times Bold cỡ lớn đôi khi thành thường.
 - Nền ảnh chụp/hoa văn chỉ phục hồi gần đúng; màu chữ trên nền hoa văn có thể sai.
 - Chưa có: chọn vùng nhiều màn hình/DPI hỗn hợp đã kiểm, thu phóng/kéo trong canvas web, trình quản lý model có SHA-256,
   ngắt mạng để kiểm chứng (đường dịch chỉ gọi loopback theo mã nguồn), WPF/Native Messaging (giữ kiến trúc tkinter + HTTP loopback có token sẵn có).
