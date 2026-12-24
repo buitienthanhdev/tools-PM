@@ -282,6 +282,19 @@ def _resident_ctx(model, default=16384):
     return default
 
 
+def warm_up():
+    """Nạp sẵn model dịch vào VRAM (gọi khi người dùng bắt đầu kéo chọn vùng) để lúc thả chuột không phải chờ nạp."""
+    from core import llm
+
+    model = translation_model()
+    try:
+        ensure_local_llm(model)
+        llm._chat_one(model, [{"role": "user", "content": "ok"}], num_predict=1, num_ctx=_resident_ctx(model),
+                      timeout=120, name="screen-translator-warm")
+    except Exception as e:  # noqa: BLE001 — chỉ là tối ưu, lỗi thật sẽ hiện ở lượt dịch
+        print(f"[screen-translator] warm-up bỏ qua: {e}")
+
+
 def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=None, timeout=120):
     """Dịch một lượt mọi đoạn (giữ ngữ cảnh chung). → {id: bản dịch}. Đoạn model bỏ sót → không có khoá (báo lỗi riêng)."""
     from core import llm

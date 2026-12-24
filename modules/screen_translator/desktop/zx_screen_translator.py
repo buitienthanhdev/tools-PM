@@ -273,6 +273,13 @@ class App:
         self._build_fab()
         self.root.after(50, self._drain)
 
+    @staticmethod
+    def _safe(fn):
+        try:
+            fn()
+        except Exception:  # noqa: BLE001
+            pass
+
     def px(self, v):
         return int(round(v * self.scale))
 
@@ -375,6 +382,8 @@ class App:
             self.seq += 1
         self.close_popup()
         self.close_overlay()
+        # Trong lúc người dùng kéo chọn, nhờ máy chủ nạp sẵn model dịch (bỏ qua lỗi: chỉ để nhanh hơn)
+        threading.Thread(target=lambda: self._safe(lambda: self.rt.call("POST", "/warm")), daemon=True).start()
         from PIL import ImageEnhance, ImageTk
 
         # Như Snipping Tool: đóng băng màn hình, phủ tối, vùng đang chọn hiện sáng rõ

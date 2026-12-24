@@ -99,6 +99,7 @@ export const screenTranslatorModule = {
   async _init() {
     try {
       const c = await this._call('/capabilities');
+      this._call('/warm', { method: 'POST' }).catch(() => {}); // nạp sẵn model trong lúc người dùng chuẩn bị ảnh
       if (!this._s) return;
       Object.assign(this._s, { caps: c, target: c.settings.target_lang, mode: c.settings.display_mode });
     } catch (e) {

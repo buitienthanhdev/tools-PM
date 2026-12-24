@@ -187,6 +187,23 @@ def health():
     return jsonify({"ok": True, "local": is_local_request()})
 
 
+_warm_lock = threading.Lock()
+
+
+@bp.route("/warm", methods=["POST"])
+def warm():
+    """Nạp sẵn model khi người dùng bắt đầu chọn vùng; trả về ngay, nạp chạy nền (chỉ một luồng mỗi lúc)."""
+    def run():
+        try:
+            engine.warm_up()
+        finally:
+            _warm_lock.release()
+
+    if _warm_lock.acquire(blocking=False):
+        threading.Thread(target=run, daemon=True, name="st-warm").start()
+    return jsonify({"ok": True})
+
+
 @bp.route("/pair", methods=["POST"])
 def pair():
     return jsonify({"ok": True, "token": token(), "caller": caller_kind()})
