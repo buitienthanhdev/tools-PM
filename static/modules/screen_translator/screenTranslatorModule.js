@@ -12,6 +12,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 const CSS = `
 .st-wrap{max-width:1180px;margin:0 auto;padding:0 24px 40px}
+.st-launch{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:18px}
+.st-fab-demo{width:52px;height:52px;border-radius:50%;background:#111827;color:#fff;display:grid;place-items:center;font-size:22px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.25);flex:none}
 .st-tabs{display:flex;gap:4px;margin:4px 0 16px;border-bottom:1px solid var(--border-primary)}
 .st-tabs button{border:0;background:none;padding:10px 14px;font:inherit;font-size:13.5px;color:var(--text-secondary);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
 .st-tabs button.on{color:var(--text-primary);border-bottom-color:var(--accent-primary);font-weight:600}
@@ -117,9 +119,34 @@ export const screenTranslatorModule = {
     });
     const tabs = [['translate', 'Dịch ảnh'], ['settings', 'Cài đặt & model'], ['apps', 'Ứng dụng Windows & tiện ích trình duyệt']];
     s.el.innerHTML = `${hero}<div class="st-wrap">
+      <div class="st-card st-launch">
+        <div class="st-fab-demo">文</div>
+        <div style="flex:1;min-width:240px">
+          <div style="font-size:16px;font-weight:600">Nút nổi dịch màn hình</div>
+          <div class="st-muted" style="margin-top:4px">Bấm nút tròn nổi (hoặc Ctrl+Alt+T) → màn hình tối lại → kéo chọn vùng → bản dịch hiện ngay, sao chép giữ định dạng. Dùng được trên mọi ứng dụng, không cần dán ảnh.</div>
+          <div id="stLaunchMsg" class="st-muted" style="margin-top:6px"></div>
+        </div>
+        <div class="st-row">
+          <button class="btn btn-primary" id="stLaunch">Bật nút nổi</button>
+          <a class="btn btn-secondary" href="${API}/download/exe">Tải cho Windows (.exe)</a>
+        </div>
+      </div>
       <div class="st-tabs">${tabs.map(([k, v]) => `<button data-tab="${k}" class="${s.tab === k ? 'on' : ''}">${v}</button>`).join('')}</div>
       <div id="stBody"></div></div>`;
     s.el.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { s.tab = b.dataset.tab; this._draw(); }; });
+    s.el.querySelector('#stLaunch').onclick = () => {
+      // Mở app qua zeroxai-st:// (app tự đăng ký khi chạy lần đầu). Trang không mất focus → coi như chưa cài.
+      let left = false;
+      const onBlur = () => { left = true; };
+      window.addEventListener('blur', onBlur, { once: true });
+      location.href = 'zeroxai-st://start';
+      setTimeout(() => {
+        window.removeEventListener('blur', onBlur);
+        const m = s.el.querySelector('#stLaunchMsg');
+        if (m) m.innerHTML = left ? 'Đã mở. Nút tròn <b>文</b> nằm ở mép phải màn hình.'
+          : 'Máy này chưa cài ứng dụng: bấm <b>Tải cho Windows (.exe)</b>, chạy một lần, lần sau nút <b>Bật nút nổi</b> sẽ mở thẳng.';
+      }, 1500);
+    };
     const body = s.el.querySelector('#stBody');
     if (s.tab === 'translate') this._drawTranslate(body);
     else if (s.tab === 'settings') this._drawSettings(body);
@@ -389,8 +416,8 @@ export const screenTranslatorModule = {
       <div class="st-card">
         ${panelHead('01', 'Ứng dụng Windows', 'dịch mọi vùng trên mọi màn hình')}
         <ol class="st-steps">
-          <li><a href="${API}/download/desktop">Tải ứng dụng (zip)</a>, giải nén. Máy cần Python 3 kèm <span class="st-code">pip install requests pillow</span>.</li>
-          <li>Nhấp đúp <span class="st-code">ScreenTranslator.vbs</span> (hoặc <span class="st-code">python zx_screen_translator.py</span>).</li>
+          <li><a href="${API}/download/exe">Tải ZEROXAI-ScreenTranslator.exe</a> và chạy (không cần cài gì thêm). Windows SmartScreen có thể hỏi: chọn <b>Thông tin thêm → Vẫn chạy</b>.</li>
+          <li>Lần sau bấm <b>Bật nút nổi</b> ở đầu trang này là mở được.</li>
           <li>Nút tròn <b>文</b> hiện ở mép phải màn hình. Kéo để đổi chỗ; bấm để chọn vùng, hoặc nhấn <b>Ctrl+Alt+T</b>.</li>
           <li>Kéo chọn vùng chữ, kết quả hiện ở popup hoặc ngay trên vùng đó. Esc để huỷ.</li>
           <li>Chuột phải vào nút để mở cài đặt hoặc thoát.</li>

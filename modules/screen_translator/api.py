@@ -326,6 +326,14 @@ _DOWNLOADS = {"extension": ("extension", "zeroxai-screen-translator-extension.zi
 @bp.route("/download/<kind>")
 def download(kind):
     """Gói thư mục tiện ích / ứng dụng Windows thành zip để người dùng khác tải về."""
+    from flask import send_file
+
+    if kind == "exe":
+        exe = os.path.join(config.DATA_DIR, "screen_translator", "ZEROXAI-ScreenTranslator.exe")
+        if not os.path.isfile(exe):
+            return _deny("not_built", "Chưa đóng gói bản .exe (chạy scripts/build_screen_translator_exe.ps1).", 404)
+        return send_file(exe, mimetype="application/vnd.microsoft.portable-executable", as_attachment=True,
+                         download_name="ZEROXAI-ScreenTranslator.exe", max_age=0)
     if kind not in _DOWNLOADS:
         return _deny("not_found", "Không có gói này.", 404)
     import io
@@ -342,8 +350,6 @@ def download(kind):
                     continue
                 p = os.path.join(d, fn)
                 z.write(p, os.path.join(sub, os.path.relpath(p, root)))
-    from flask import send_file
-
     buf.seek(0)
     return send_file(buf, mimetype="application/zip", as_attachment=True, download_name=name)
 

@@ -124,6 +124,12 @@ def client(tmp_path, monkeypatch):
 LOCAL = {"REMOTE_ADDR": "127.0.0.1"}
 
 
+def test_short_heading_line_is_its_own_paragraph():
+    blocks = engine.order_blocks([{"text": "Settings", "boundingBox": _bb(10, 10, 110, 30)},
+                                  {"text": "Save your changes before closing.", "boundingBox": _bb(10, 48, 420, 30)}])
+    assert [p["text"] for p in engine.group_paragraphs(blocks)] == ["Settings", "Save your changes before closing."]
+
+
 def _tok(c):
     return c.post("/api/screen-translator/pair", base_url="http://127.0.0.1:5000", environ_base=LOCAL).get_json()["token"]
 

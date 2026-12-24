@@ -1,7 +1,8 @@
-"""ZEROXAI Screen Translator — ứng dụng Windows (tkinter, chạy bằng Python của ZEROXAI).
+"""ZEROXAI Screen Translator — ứng dụng Windows (tkinter; đóng gói .exe bằng scripts/build_screen_translator_exe.ps1).
 
-Nút nổi → kéo chọn vùng trên bất kỳ màn hình nào → chụp đúng điểm ảnh vật lý → gửi tới runtime cục bộ
-http://127.0.0.1:5000/api/screen-translator → popup hoặc lớp dịch tại chỗ. Phím tắt toàn cục: Ctrl+Alt+T.
+Nút nổi → màn hình đóng băng + phủ tối (như Snipping Tool) → kéo chọn vùng → gửi tới ZEROXAI (127.0.0.1:5000
+nếu đang chạy trên máy, không thì sonxit.io.vn) → popup hoặc lớp dịch tại chỗ; sao chép giữ định dạng (HTML).
+Phím tắt toàn cục: Ctrl+Alt+T. Trang web mở app qua giao thức zeroxai-st://.
 
     python zx_screen_translator.py             # chạy ứng dụng
     python zx_screen_translator.py --selftest  # tự vẽ chữ tiếng Anh lên màn hình, chụp, dịch, in kết quả (kiểm thử)
@@ -167,12 +168,88 @@ class Runtime:
 
 
 def capture_png(rect):
+    img = ImageGrab.grab(bbox=rect, all_screens=True)
+    return to_png(img), img.size
+
+
+def to_png(img):
     import io
 
-    img = ImageGrab.grab(bbox=rect, all_screens=True)
     buf = io.BytesIO()
     img.save(buf, "PNG")
-    return buf.getvalue(), img.size
+    return buf.getvalue()
+
+
+# ── Clipboard có định dạng (HTML + chữ thường) ───────────────
+def result_html(paragraphs, original=False):
+    """Bản dịch dạng HTML giữ bố cục gốc: mỗi đoạn một <p>, cỡ chữ theo chiều cao dòng trong ảnh."""
+    from html import escape
+
+    parts = []
+    for p in paragraphs:
+        text = p["text"] if original or not p.get("translatedText") else p["translatedText"]
+        lines = max(1, len(p.get("blockIds") or [1]))
+        size = max(10, min(40, round(p["boundingBox"]["height"] / lines * 0.72)))
+        weight = "600" if size >= 20 else "400"
+        parts.append(f'<p style="font-size:{size}px;font-weight:{weight};margin:0 0 0.6em">'
+                     f'{escape(text).replace(chr(10), "<br>")}</p>')
+    return "".join(parts)
+
+
+def set_clipboard(text, html=None):
+    """Đặt CF_UNICODETEXT và (nếu có) "HTML Format" để Word/Docs/Gmail dán ra đúng định dạng."""
+    k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
+    k32.GlobalAlloc.restype = ctypes.c_void_p
+    k32.GlobalLock.restype = ctypes.c_void_p
+    k32.GlobalLock.argtypes = [ctypes.c_void_p]
+    k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    u32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+
+    def put(fmt, data):
+        h = k32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
+        ctypes.memmove(k32.GlobalLock(h), data, len(data))
+        k32.GlobalUnlock(h)
+        u32.SetClipboardData(fmt, h)
+
+    for _ in range(10):  # clipboard có thể đang bị ứng dụng khác giữ
+        if u32.OpenClipboard(None):
+            break
+        time.sleep(0.05)
+    else:
+        raise RuntimeError("Clipboard đang bận, thử lại.")
+    try:
+        u32.EmptyClipboard()
+        put(13, (text + "\0").encode("utf-16-le"))  # CF_UNICODETEXT
+        if html:
+            frag = f"<html><body><!--StartFragment-->{html}<!--EndFragment--></body></html>"
+            head = "Version:0.9\r\nStartHTML:{:010d}\r\nEndHTML:{:010d}\r\nStartFragment:{:010d}\r\nEndFragment:{:010d}\r\n"
+            n = len(head.format(0, 0, 0, 0).encode())
+            body = frag.encode("utf-8")
+            sf = n + body.index(b"<!--StartFragment-->") + len(b"<!--StartFragment-->")
+            ef = n + body.index(b"<!--EndFragment-->")
+            put(u32.RegisterClipboardFormatW("HTML Format"), head.format(n, n + len(body), sf, ef).encode() + body + b"\0")
+    finally:
+        u32.CloseClipboard()
+
+
+# ── Mở từ trang web: giao thức zeroxai-st:// ─────────────────
+def register_protocol():
+    """Đăng ký zeroxai-st:// cho người dùng hiện tại (HKCU, không cần quyền admin) để nút trên web mở được app."""
+    import winreg
+
+    if getattr(sys, "frozen", False):
+        cmd = f'"{sys.executable}" "%1"'
+    else:
+        pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        cmd = f'"{pyw if os.path.exists(pyw) else sys.executable}" "{os.path.abspath(__file__)}" "%1"'
+    try:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\zeroxai-st") as k:
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, "URL:ZEROXAI Screen Translator")
+            winreg.SetValueEx(k, "URL Protocol", 0, winreg.REG_SZ, "")
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\zeroxai-st\shell\open\command") as k:
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, cmd)
+    except OSError as e:
+        print(f"[desktop] không đăng ký được zeroxai-st:// ({e})")
 
 
 # ── Ứng dụng ─────────────────────────────────────────────────
@@ -291,17 +368,30 @@ class App:
             return
         self.close_popup()
         self.close_overlay()
+        from PIL import ImageEnhance, ImageTk
+
+        # Như Snipping Tool: đóng băng màn hình, phủ tối, vùng đang chọn hiện sáng rõ
+        self.fab.withdraw()
+        self.root.update()
+        time.sleep(0.12)
         vx, vy, vw, vh = virtual_screen()
+        try:
+            shot = ImageGrab.grab(all_screens=True)
+        finally:
+            self.fab.deiconify()
+        if shot.size != (vw, vh):
+            shot = shot.resize((vw, vh))
+        dark = ImageTk.PhotoImage(ImageEnhance.Brightness(shot).enhance(0.45))
         self.sel = tk.Toplevel(self.root)
         self.sel.overrideredirect(True)
         self.sel.attributes("-topmost", True)
-        self.sel.attributes("-alpha", 0.35)
         self.sel.geometry(f"{vw}x{vh}+{vx}+{vy}")
-        cv = tk.Canvas(self.sel, bg="black", highlightthickness=0, cursor="crosshair")
+        cv = tk.Canvas(self.sel, width=vw, height=vh, highlightthickness=0, cursor="crosshair", bd=0)
         cv.pack(fill="both", expand=True)
+        cv.create_image(0, 0, anchor="nw", image=dark)
         cv.create_text(vw / 2, self.px(30), text="Kéo chuột để chọn vùng cần dịch · Esc để huỷ", fill="white",
                        font=(FONT, -self.px(15)))
-        st = {"a": None, "r": None, "t": None}
+        st = {"a": None, "items": [], "imgs": [dark]}
 
         def down(e):
             st["a"] = (e.x_root, e.y_root)
@@ -310,11 +400,21 @@ class App:
             if not st["a"]:
                 return
             l, t, r, b = normalize_rect(*st["a"], e.x_root, e.y_root)
-            if st["r"]:
-                cv.delete(st["r"], st["t"])
-            st["r"] = cv.create_rectangle(l - vx, t - vy, r - vx, b - vy, outline="#60a5fa", width=2, fill="white")
-            st["t"] = cv.create_text(l - vx, t - vy - self.px(10), anchor="w", text=f"{r - l} × {b - t}", fill="white",
-                                     font=(FONT, -self.px(12)))
+            for it in st["items"]:
+                cv.delete(it)
+            st["imgs"] = [dark]
+            st["items"] = []
+            if r - l > 1 and b - t > 1:
+                bright = ImageTk.PhotoImage(shot.crop((l - vx, t - vy, r - vx, b - vy)))
+                st["imgs"].append(bright)
+                st["items"].append(cv.create_image(l - vx, t - vy, anchor="nw", image=bright))
+            st["items"].append(cv.create_rectangle(l - vx, t - vy, r - vx, b - vy, outline="#60a5fa", width=2))
+            hs = self.px(4)
+            for hx, hy in ((l, t), (r, t), (l, b), (r, b), ((l + r) // 2, t), ((l + r) // 2, b), (l, (t + b) // 2), (r, (t + b) // 2)):
+                st["items"].append(cv.create_rectangle(hx - vx - hs, hy - vy - hs, hx - vx + hs, hy - vy + hs,
+                                                       fill="white", outline="#60a5fa"))
+            st["items"].append(cv.create_text(l - vx, t - vy - self.px(12), anchor="w", text=f"{r - l} × {b - t}",
+                                              fill="white", font=(FONT, -self.px(12))))
 
         def up(e):
             if not st["a"]:
@@ -322,7 +422,8 @@ class App:
             rect = normalize_rect(*st["a"], e.x_root, e.y_root)
             self.end_select()
             if rect[2] - rect[0] >= MIN_SEL and rect[3] - rect[1] >= MIN_SEL:
-                self.translate(rect)
+                l, t, r, b = rect
+                self.translate(rect, png=to_png(shot.crop((l - vx, t - vy, r - vx, b - vy))))
 
         cv.bind("<ButtonPress-1>", down)
         cv.bind("<B1-Motion>", move)
@@ -337,15 +438,18 @@ class App:
             self.root.update()
 
     # Chụp + dịch
-    def translate(self, rect):
-        self.fab.withdraw()  # không để nút nổi/lớp chọn lọt vào ảnh
-        self.root.update()
-        time.sleep(0.15)
-        try:
-            png, _size = capture_png(rect)
-        finally:
-            self.fab.deiconify()
-        self.last = {"rect": rect, "result": None}
+    def translate(self, rect, png=None):
+        if png is None:  # "Dịch lại": chụp lại vùng cũ
+            png = self.last["png"] if self.last and self.last.get("rect") == rect and self.last.get("png") else None
+        if png is None:
+            self.fab.withdraw()  # không để nút nổi lọt vào ảnh
+            self.root.update()
+            time.sleep(0.15)
+            try:
+                png, _size = capture_png(rect)
+            finally:
+                self.fab.deiconify()
+        self.last = {"rect": rect, "result": None, "png": png}
         self.cancel_flag = False
         self.busy = True
         self.show_popup(loading="CREATED")
@@ -429,7 +533,7 @@ class App:
         body.pack(fill="both", expand=True)
         if loading:
             body.insert("end", STAGES.get(loading, "Đang xử lý…") + "\n\n")
-            body.insert("end", "Xử lý ngay trên máy này, không gửi dữ liệu ra ngoài.", "muted")
+            body.insert("end", f"Đang gửi tới ZEROXAI ({BASE.split('//')[-1]}), không qua dịch vụ đám mây.", "muted")
             btn("Huỷ", self._cancel)
         elif error:
             body.insert("end", error, "err")
@@ -479,9 +583,12 @@ class App:
     def _copy(self, original):
         res = self.last["result"]
         text = "\n\n".join(p["text"] if original or not p.get("translatedText") else p["translatedText"] for p in res["paragraphs"])
-        self.root.clipboard_clear()
-        self.root.clipboard_append(text)
-        self.root.update()
+        try:
+            set_clipboard(text, result_html(res["paragraphs"], original))
+        except Exception:  # noqa: BLE001 — clipboard Windows lỗi thì vẫn chép chữ thường
+            self.root.clipboard_clear()
+            self.root.clipboard_append(text)
+            self.root.update()
 
     def _to_overlay(self):
         self.mode = self.state["mode"] = "overlay"
@@ -576,7 +683,10 @@ def selftest():
 
 
 def main():
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if sys.stdout is None:  # bản .exe --windowed không có console
+        sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    else:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if "--selftest" in sys.argv:
         selftest()
         return
@@ -584,6 +694,7 @@ def main():
         print("Screen Translator đang chạy.")
         return
     enable_dpi_awareness()
+    register_protocol()
     App().run()
 
 

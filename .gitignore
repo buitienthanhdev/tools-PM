@@ -67,3 +67,6 @@ data/*.db-shm
 data/*.db-wal
 data/jobs.json.migrated
 data/doc_rag/
+
+# Bản .exe Screen Translator (build bằng scripts/build_screen_translator_exe.ps1)
+data/screen_translator/*.exe

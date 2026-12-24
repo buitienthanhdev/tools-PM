@@ -158,7 +158,10 @@ def group_paragraphs(blocks):
             below = -lh * 0.5 <= bb["y"] - (last["y"] + last["height"]) <= lh * 0.9
             ub = p["boundingBox"]
             overlap_x = min(ub["x"] + ub["width"], bb["x"] + bb["width"]) - max(ub["x"], bb["x"]) > 0
-            if (same_line and -lh <= gap_x <= lh * 1.5) or (below and overlap_x):
+            # Dòng trên ngắn hơn hẳn dòng dưới (tiêu đề, dòng ngắt chủ động) hoặc cỡ chữ khác hẳn → đoạn mới
+            similar_size = max(last["height"], bb["height"]) <= min(last["height"], bb["height"]) * 1.3
+            line_full = ub["width"] >= bb["width"] * 0.6
+            if (same_line and -lh <= gap_x <= lh * 1.5) or (below and overlap_x and similar_size and line_full):
                 target = p
                 break
         if target is None:
