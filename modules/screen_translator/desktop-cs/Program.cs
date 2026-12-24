@@ -320,7 +320,8 @@ class App
                 if (Fmt.B(st?["underline"]) || on.Contains('u')) fs |= FontStyle.Underline;
                 c.Write(text, Theme.Ink, pt, fs, fam, align, indent);
             }
-            c.Write("\n", Theme.Ink, 6f);
+            c.Write("\n", Theme.Ink, pt);
+            c.Write("\n", Theme.Ink, 5f); // khoảng cách nhỏ giữa các đoạn
         }
         if (paras.Count > 0 && result?["warnings"] is JsonArray w && w.Count > 0)
             c.Write("\n" + string.Join("\n", w.Select(Fmt.S)), Theme.Warn, 9f);

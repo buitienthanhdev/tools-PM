@@ -439,6 +439,7 @@ class CardForm : Floating
         };
         var inner = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Padding = new Padding((int)(16 * S), (int)(10 * S), (int)(8 * S), (int)(6 * S)) };
         inner.Controls.Add(Body);
+        Body.GotFocus += (_, _) => HideCaret(Body.Handle); // chỉ đọc: không hiện con trỏ nhấp nháy
         var l1 = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.Line };
         var l2 = new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = Theme.Line };
         Controls.Add(inner); Controls.Add(l1); Controls.Add(l2); Controls.Add(Head); Controls.Add(Foot);
@@ -459,6 +460,8 @@ class CardForm : Floating
         if (r.Top - g - h >= wa.Top) return new(cx(r.Left), r.Top - g - h, w, h);
         return new(cx(r.Right - w), cy(r.Bottom - h), w, h);
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool HideCaret(IntPtr h);
 
     public void Relayout() { Head.DoLayout(); Foot.DoLayout(); }
 
