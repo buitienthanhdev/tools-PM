@@ -3,8 +3,10 @@ họ phông (có chân / không chân), ký hiệu đầu dòng, canh lề và t
 
 Kết quả là ước lượng: họ phông chỉ phân được serif (→ Times New Roman) và sans (→ Arial); tên phông chính xác
 không đọc được từ ảnh. Ngưỡng đã chỉnh trên Arial/Arial Bold/Arial Italic/Times New Roman ở 14–40px.
+Chữ nghiêng nhận họ phông bằng cách vẽ lại chính dòng chữ OCR bằng Times Italic / Arial Italic rồi so hình.
 """
 
+import os
 import re
 
 import numpy as np
@@ -40,24 +42,99 @@ def _runs(v):
     return np.nonzero(d == -1)[0] - np.nonzero(d == 1)[0]
 
 
-def _italic_angle(ink):
-    """Góc nghiêng (độ) làm hình chiếu dọc sắc nhất: chữ nghiêng thẳng lại khi bị xén ngược đúng góc."""
+def _deshear(ink, a):
+    """Xén ngược góc nghiêng a (độ): chữ nghiêng đứng thẳng lại."""
     import cv2
 
     h, w = ink.shape
+    k = np.tan(np.radians(a))
+    m = np.float32([[1, k, -k * h / 2], [0, 1, 0]])
+    return cv2.warpAffine(ink, m, (w, h), flags=cv2.INTER_NEAREST)
+
+
+def _foot_ratio(body, stroke):
+    """Chân chữ (serif): ở đáy dải x-height, các đoạn nét ngang dài hơn hẳn độ dày nét."""
+    prof = body.sum(1)
+    band = np.nonzero(prof > prof.max() * 0.5)[0]
+    b1 = int(band.max())
+    foot = [_runs(r) for r in body[max(0, b1 - 1):b1 + 1]]
+    foot = np.concatenate(foot) if foot else np.array([])
+    return float(np.median(foot)) / max(stroke, 1e-3) if foot.size else 0.0
+
+
+def _italic_angle(ink):
+    """Góc nghiêng (độ) làm hình chiếu dọc sắc nhất: chữ nghiêng thẳng lại khi bị xén ngược đúng góc."""
     best, best_a = -1.0, 0
     for a in range(0, 21, 2):
-        k = np.tan(np.radians(a))
-        m = np.float32([[1, k, -k * h / 2], [0, 1, 0]])
-        sh = cv2.warpAffine(ink, m, (w, h), flags=cv2.INTER_NEAREST)
+        sh = _deshear(ink, a)
         score = float((sh.sum(0).astype(np.float64) ** 2).sum())
         if score > best * 1.02:  # ưu tiên góc nhỏ khi ngang nhau
             best, best_a = score, a
     return best_a
 
 
-def analyze_line(img, box, scale=1.0):
-    """img: mảng RGB (ảnh đã phóng), box: [x, y, w, h] theo toạ độ ảnh đó. → dict định dạng của dòng."""
+_FONT_DIR = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+# Phông nghiêng mẫu cho từng họ (thường, đậm): so với nhiều phông để Segoe/Calibri/Verdana nghiêng không bị nhận nhầm
+# thành Times chỉ vì khác Arial
+_ITALIC_FONTS = {
+    "sans": [("ariali.ttf", "arialbi.ttf"), ("segoeuii.ttf", "segoeuiz.ttf"), ("calibrii.ttf", "calibriz.ttf"),
+             ("verdanai.ttf", "verdanaz.ttf")],
+    "serif": [("timesi.ttf", "timesbi.ttf"), ("georgiai.ttf", "georgiaz.ttf"), ("cambriai.ttf", "cambriaz.ttf")],
+}
+
+
+def _render_mask(text, fname, h, w):
+    """Vẽ dòng chữ bằng phông fname, xén sát nét rồi co về đúng khung h×w của dòng trong ảnh. None nếu thiếu phông."""
+    import cv2
+    from PIL import Image, ImageDraw, ImageFont
+
+    path = os.path.join(_FONT_DIR, fname)
+    if not os.path.exists(path):
+        return None
+    font = ImageFont.truetype(path, 64)
+    l, t, r, b = font.getbbox(text)
+    im = Image.new("L", (r - l + 20, b - t + 20), 0)
+    ImageDraw.Draw(im).text((10 - l, 10 - t), text, font=font, fill=255)
+    a = np.array(im) > 127
+    ys, xs = np.nonzero(a)
+    if not len(ys):
+        return None
+    a = a[ys.min():ys.max() + 1, xs.min():xs.max() + 1].astype(np.float32)
+    return cv2.resize(a, (w, h), interpolation=cv2.INTER_AREA)
+
+
+def _serif_by_render(ink, text, bold):
+    """So ảnh dòng chữ nghiêng với chính dòng đó vẽ bằng Times Italic và Arial Italic (cùng khung, làm mờ nhẹ cho
+    chịu lệch vài pixel); hệ số tương quan cao hơn → họ phông đó."""
+    import cv2
+
+    text = split_marker(text.strip())[1] or text.strip()
+    h, w = ink.shape
+    if len(text) < 4 or h < 8 or w < 20:
+        return False
+    sig = max(1.0, h / 18)
+    src = cv2.GaussianBlur(ink.astype(np.float32), (0, 0), sig).ravel()
+    src -= src.mean()
+    score = {}
+    for fam, files in _ITALIC_FONTS.items():
+        best = None
+        for pair in files:
+            m = _render_mask(text, pair[1 if bold else 0], h, w)
+            if m is None:  # máy thiếu phông này: bỏ qua
+                continue
+            v = cv2.GaussianBlur(m, (0, 0), sig).ravel()
+            v -= v.mean()
+            s = float(src @ v / (np.linalg.norm(src) * np.linalg.norm(v) + 1e-6))
+            best = s if best is None else max(best, s)
+        if best is None:
+            return False
+        score[fam] = best
+    return score["serif"] > score["sans"] + 0.01
+
+
+def analyze_line(img, box, scale=1.0, text=None):
+    """img: mảng RGB (ảnh đã phóng), box: [x, y, w, h] theo toạ độ ảnh đó; text: chữ OCR của dòng (dùng để nhận
+    phông chữ nghiêng). → dict định dạng của dòng."""
     import cv2
 
     x, y, w, h = [int(v) for v in box]
@@ -67,7 +144,7 @@ def analyze_line(img, box, scale=1.0):
     if crop.size and 6 <= y1 - y0 < 40:  # chữ nhỏ: phóng 2× để đo nét/chân chữ (ngưỡng chỉnh ở độ phân giải này)
         win = img[y0:min(H, y1 + max(3, h // 5)), x0:x1]
         big = cv2.resize(win, (win.shape[1] * 2, win.shape[0] * 2), interpolation=cv2.INTER_LANCZOS4)
-        return analyze_line(big, [0, 0, (x1 - x0) * 2, (y1 - y0) * 2], scale * 2)
+        return analyze_line(big, [0, 0, (x1 - x0) * 2, (y1 - y0) * 2], scale * 2, text)
     if crop.size == 0 or h < 6 or w < 6:
         return {"size": max(8, round(h / scale * 0.8))}
     gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
@@ -114,15 +191,17 @@ def analyze_line(img, box, scale=1.0):
     b1 = int(band.max())
     xh = max(1, b1 - int(band.min()) + 1)
     bold_ratio = stroke / xh
-    # Chân chữ (serif): ở đáy dải x-height, các đoạn nét ngang dài hơn hẳn độ dày nét
-    foot = [_runs(r) for r in ink_body[max(0, b1 - 1):b1 + 1]]
-    foot = np.concatenate(foot) if foot else np.array([])
-    foot_ratio = float(np.median(foot)) / max(stroke, 1e-3) if foot.size else 0.0
+    foot_ratio = _foot_ratio(ink_body, stroke)
     italic = _italic_angle(ink_body) >= 8
     # Cỡ phông: chiều cao từ đỉnh chữ hoa tới đuôi g,p ≈ 0.95 cỡ; dòng thiếu nét lên/xuống thì suy từ x-height
     size = round((bh * 1.05 if bh >= xh * 1.5 else xh * 1.9) / scale)
-    serif = foot_ratio >= 1.9 and size >= 16 and not italic  # chữ nhỏ hơn: răng cưa làm giả chân chữ
     bold = bold_ratio >= (0.207 if size < 17 else 0.195)
+    if italic:
+        # Chữ nghiêng: chân chữ Times Italic chỉ là nét móc nhỏ, đo "chân" không phân biệt được với Arial Italic
+        # → vẽ lại đúng dòng chữ OCR đọc được bằng hai phông rồi so hình với ảnh, phông nào giống hơn thì chọn
+        serif = _serif_by_render(ink_body, text, bold) if text else False
+    else:
+        serif = foot_ratio >= 1.9 and size >= 16  # chữ nhỏ hơn: răng cưa làm giả chân chữ
     return {
         "size": max(8, size), "color": _hex(color), "bg": _hex(bg),
         "bold": bool(bold), "italic": bool(italic), "underline": underline,

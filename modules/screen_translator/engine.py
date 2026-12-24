@@ -199,7 +199,7 @@ def ocr(arr, scale=1.0, should_abort=None):
         if not text:
             continue
         try:
-            st = style.analyze_line(arr, [x, y, w, h], scale)
+            st = style.analyze_line(arr, [x, y, w, h], scale, text)
         except Exception as e:  # noqa: BLE001 — định dạng chỉ là phần thêm, không được làm hỏng lượt dịch
             _log(f"[screen-translator] bỏ qua phân tích định dạng: {e}")
             st = {"size": max(8, round(h / scale * 0.8))}

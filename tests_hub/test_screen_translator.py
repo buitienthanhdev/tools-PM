@@ -144,6 +144,22 @@ def test_style_detection(font, want):
     assert 21 <= st["size"] <= 27
 
 
+@pytest.mark.parametrize("font,want", [
+    ("timesi.ttf", "serif"), ("timesbi.ttf", "serif"), ("ariali.ttf", "sans"), ("arialbi.ttf", "sans"),
+    ("segoeuii.ttf", "sans"),
+])
+def test_italic_font_family_by_render(font, want):
+    """Chữ nghiêng: họ phông nhận bằng cách vẽ lại dòng OCR và so hình (kể cả khi OCR sai một ký tự)."""
+    from modules.screen_translator import style
+
+    text = "The update requires version 2.4 and a restart."
+    arr, box = _line(text, font)
+    for ocr in (text, text.replace("e", "c", 1)):
+        st = style.analyze_line(arr, box, 1.0, ocr)
+        assert st["italic"] and st["font"] == want, (ocr, st)
+    assert style.analyze_line(arr, box)["font"] == "sans"  # không có chữ OCR: giữ mặc định cũ
+
+
 def test_style_underline_and_dark_background():
     from modules.screen_translator import style
 
