@@ -24,7 +24,7 @@ def _log(msg):
 MAX_BYTES = 12 * 1024 * 1024
 MAX_SIDE = 4096
 MIN_SIDE = 8
-UPSCALE_BELOW = 700  # cạnh dài < 700px → phóng 2x cho OCR đọc chữ nhỏ tốt hơn
+UPSCALE_BELOW = 1600  # cạnh dài < 1600px → phóng 2x: chữ giao diện 12-14px đọc đúng dấu tiếng Việt hơn hẳn
 
 OCR_LANGS = ("en", "vi")  # EasyOCR Reader(["vi","en"]) dùng chung với Kế toán/Legal
 LANG_NAMES = {"vi": "Tiếng Việt", "en": "English", "zh": "中文", "ja": "日本語", "ko": "한국어", "fr": "Français",

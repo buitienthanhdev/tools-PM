@@ -65,7 +65,7 @@ def test_load_image_validation():
 def test_preprocess_upscales_small_and_maps_back():
     arr, scale = engine.preprocess(Image.new("RGB", (300, 100)))
     assert scale == 2.0 and arr.shape[:2] == (200, 600)
-    assert engine.preprocess(Image.new("RGB", (1200, 400)))[1] == 1.0
+    assert engine.preprocess(Image.new("RGB", (1800, 400)))[1] == 1.0
 
 
 def test_llm_must_be_local(monkeypatch):
