@@ -427,6 +427,8 @@ class OverlayForm : Floating
         }
     }
     protected override void OnMouseUp(MouseEventArgs e) { grab = null; Capture = false; }
+    // mất capture (Alt+Tab, hộp thoại hệ thống) giữa lúc kéo: thôi kéo, không để ảnh dịch bám theo chuột
+    protected override void OnMouseCaptureChanged(EventArgs e) { if (!Capture) grab = null; base.OnMouseCaptureChanged(e); }
 }
 
 /// <summary>Thẻ kết quả dạng chữ (khi đang dịch, khi lỗi, hoặc khi chọn "Dạng chữ").</summary>

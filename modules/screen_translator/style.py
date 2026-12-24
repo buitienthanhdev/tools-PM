@@ -161,12 +161,14 @@ def match_font(ink, text, bold, italic):
     (bề rộng chữ là dấu hiệu mạnh nhất phân biệt Arial/Segoe/Verdana…); so cả dòng và từng từ, lấy điểm cao hơn.
     Đo trên 87 phông (18 Windows + 69 Google Fonts) × thường/đậm/nghiêng: đúng tên 12px 54%, 16px 85%, 24px 90%, 32px 96%
     (chỉ 18 phông Windows: 92.6%). Vòng loại nhanh chọn TOP_K phông rồi mới so kỹ.
-    → (tên, họ, điểm, điểm phông thứ hai) hoặc None."""
+    → (tên, họ, điểm, điểm phông thứ hai, chiều cao dòng / cỡ chữ của phông đó) hoặc None."""
     from . import fonts
 
-    text = (split_marker(text.strip())[1] or text.strip())
+    text = text.strip()  # giữ cả ký hiệu đầu dòng: nét của nó cũng nằm trong ảnh dòng
     h, w = ink.shape
-    if len(text) < 4 or h < 8 or w < 20 or len(LATIN_RE.findall(text)) < len(text.replace(" ", "")) * 0.6:
+    letters = [c for c in text if c.isalpha()]
+    if len(text) < 4 or h < 8 or w < 20 or len(letters) < 3 or \
+            sum(1 for c in letters if not LATIN_RE.match(c)) > len(letters) * 0.4:
         return None  # chữ Hán/Nhật/Hàn/Thái: danh mục chỉ có phông Latin
     sig = max(1.0, h / SIG_DIV)
     # So thêm từng từ riêng rồi lấy điểm cao hơn: ở cỡ nhỏ giãn chữ/hinting làm cả dòng trôi lệch dần, so theo từ thì không
@@ -187,7 +189,8 @@ def match_font(ink, text, bold, italic):
         # thử cả bản thường lẫn bản đậm: đo đậm bằng độ dày nét dễ sai ở phông nét mảnh/dày tự nhiên (Verdana, Tahoma…)
         for b in ((bold, not bold) if BOTH_WEIGHTS else (bold,)):
             p = fonts.file_for(name, b, italic)
-            s = _shape_score(ink, _render_tight(text, p), sig) if p else None
+            r = _render_tight(text, p) if p else None
+            s = _shape_score(ink, r, sig)
             if s is None:
                 continue
             if segs:
@@ -200,13 +203,15 @@ def match_font(ink, text, bold, italic):
                 if ws:
                     s = max(s, tot / ws)
             s -= WEIGHT_PEN if b != bold else 0
-            best = s if best is None else max(best, s)
+            if best is None or s > best[0]:
+                best = (s, r.shape[0] / 48.0)  # chiều cao dòng vẽ ở cỡ 48 / 48 → suy ra cỡ chữ thật
         if best is not None:
-            scores.append((best, name, fam))
+            scores.append((best[0], name, fam, best[1]))
     if not scores:
         return None
     scores.sort(reverse=True)
-    return scores[0][1], scores[0][2], scores[0][0], scores[1][0] if len(scores) > 1 else -1.0
+    top = scores[0]
+    return top[1], top[2], top[0], scores[1][0] if len(scores) > 1 else -1.0, top[3]
 
 
 PRE_SIZE = 48  # cỡ vẽ ở vòng loại (24 nhanh hơn nhưng loại nhầm phông đúng)
@@ -287,6 +292,8 @@ def analyze_line(img, box, scale=1.0, text=None):
     name = None
     if m and m[2] >= MATCH_MIN:
         name, fam = m[0], m[1]
+        if m[4] > 0.2:  # cỡ chữ đúng theo phông đã nhận: không phụ thuộc dòng có nét lên/xuống hay không
+            size = round(bh / m[4] / scale)
         serif = fam == "serif"
     out = {
         "size": max(8, size), "color": _hex(color), "bg": _hex(bg),

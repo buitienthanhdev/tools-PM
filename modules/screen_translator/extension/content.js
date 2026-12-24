@@ -24,7 +24,7 @@
     if (st.italic) c.push('font-style:italic');
     if (st.underline) c.push('text-decoration:underline');
     if (st.align === 'center' || st.align === 'right') c.push(`text-align:${st.align}`);
-    if (st.indent) c.push(`margin-left:${Math.min(80, st.indent)}px`);
+    if (st.indent) c.push(`margin-left:${Math.min(40, st.indent)}px`);
     return c.join(';');
   };
   const paraColors = (p) => {
@@ -220,7 +220,7 @@
     const langSel = `<select id="tl" aria-label="Ngôn ngữ đích">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === prefs.target ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
     let body = '', foot = '', warn = '';
     if (st.loading) {
-      body = `<div><span class="spin"></span>${esc(STAGES[st.loading] || 'Đang xử lý…')}</div><div class="muted" style="margin-top:6px">Xử lý ngay trên máy này, không gửi dữ liệu ra ngoài.</div>`;
+      body = `<div><span class="spin"></span>${esc(STAGES[st.loading] || 'Đang xử lý…')}</div><div class="muted" style="margin-top:6px">Xử lý trên máy chủ ZEROXAI, không qua dịch vụ đám mây.</div>`;
       foot = '<button class="btn" data-a="cancel">Huỷ</button>';
     } else if (st.error) {
       const unavailable = ['model_unavailable', 'not_local', 'offline'].includes(st.code);

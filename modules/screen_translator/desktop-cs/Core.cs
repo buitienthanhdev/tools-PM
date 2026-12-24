@@ -223,16 +223,23 @@ class Api
 
     async Task<JsonNode> Call(HttpMethod m, string path, HttpContent body = null, bool retry = true, CancellationToken ct = default)
     {
-        if (token == null)
-        {
-            var p = JsonNode.Parse(await (await http.PostAsync(Url("/pair"), null, ct)).Content.ReadAsStringAsync(ct));
-            token = (string)p["token"] ?? throw new ApiError((string)p["error"] ?? "Không ghép nối được ZEROXAI", (string)p["code"]);
-        }
-        var req = new HttpRequestMessage(m, Url(path)) { Content = body };
-        req.Headers.Add("X-ST-Token", token);
         HttpResponseMessage res;
-        try { res = await http.SendAsync(req, ct); }
-        catch (HttpRequestException) { throw new ApiError($"Không kết nối được ZEROXAI ({Base}). Kiểm tra mạng rồi thử lại.", "offline"); }
+        try
+        {
+            if (token == null)
+            {
+                JsonNode p;
+                try { p = JsonNode.Parse(await (await http.PostAsync(Url("/pair"), null, ct)).Content.ReadAsStringAsync(ct)); }
+                catch (JsonException) { throw new ApiError("ZEROXAI trả lời không hợp lệ khi ghép nối, thử lại sau.", "bad_reply"); }
+                token = (string)p?["token"] ?? throw new ApiError((string)p?["error"] ?? "Không ghép nối được ZEROXAI", (string)p?["code"]);
+            }
+            var req = new HttpRequestMessage(m, Url(path)) { Content = body };
+            req.Headers.Add("X-ST-Token", token);
+            res = await http.SendAsync(req, ct);
+        }
+        catch (HttpRequestException) { throw new ApiError($"Không kết nối được ZEROXAI ({new Uri(Base).Host}). Kiểm tra mạng rồi thử lại.", "offline"); }
+        // HttpClient hết giờ cũng ném TaskCanceledException: phải báo lỗi, không coi là người dùng huỷ
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested) { throw new ApiError("ZEROXAI phản hồi quá chậm, thử lại sau.", "offline"); }
         if ((int)res.StatusCode == 401 && retry) { token = null; return await Call(m, path, body, false, ct); }
         JsonNode d;
         try { d = JsonNode.Parse(await res.Content.ReadAsStringAsync(ct)); } catch { d = new JsonObject(); }
@@ -254,11 +261,14 @@ class Api
         var job = (await Call(HttpMethod.Post, "/jobs", form, ct: ct))["job"];
         var id = (string)job["id"];
         var start = DateTime.UtcNow;
+        int fails = 0;
         while ((DateTime.UtcNow - start).TotalSeconds < 200)
         {
             try { await Task.Delay(450, ct); }
             catch (OperationCanceledException) { try { await Call(HttpMethod.Post, $"/jobs/{id}/cancel"); } catch { } throw; }
-            var j = (await Call(HttpMethod.Get, $"/jobs/{id}", ct: ct))["job"];
+            JsonNode j;
+            try { j = (await Call(HttpMethod.Get, $"/jobs/{id}", ct: ct))["job"]; fails = 0; }
+            catch (ApiError e) when (e.Code == "offline" && ++fails <= 4) { continue; } // mạng chập chờn: job vẫn chạy trên máy chủ
             var st = (string)j["state"];
             onState(st);
             if (st == "COMPLETED") return j["result"];

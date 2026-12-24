@@ -179,7 +179,10 @@ def _fit(words, family, size, box_w, box_h, max_h, lang):
     while True:
         lines = _layout(words, family, s, box_w, lang)
         lh = round(s * 1.25)
-        if len(lines) * lh <= box_h * 1.08 or s <= MIN_SIZE:
+        # Một dòng vừa bề ngang thì giữ cỡ gốc: khung OCR của dòng không có nét lên/xuống (a, c, e…) thấp hơn
+        # 1.25 × cỡ chữ, so theo chiều cao sẽ co chữ nhỏ hẳn so với dòng bên cạnh
+        one_line = len(lines) == 1 and sum(t[5] for t in lines[0]) <= box_w * 1.02
+        if one_line or len(lines) * lh <= box_h * 1.08 or s <= MIN_SIZE:
             return s, lines, lh, len(lines) * lh <= max_h
         s -= 1
 

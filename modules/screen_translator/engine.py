@@ -521,7 +521,8 @@ def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=
         "Giữ nguyên: số, đơn vị, URL, email, mã sản phẩm, tên biến/hàm/lệnh, phím tắt, tên riêng và thương hiệu.",
         "Chữ nguồn đọc bằng OCR nên có thể sai dấu câu (dấu phẩy thành ';', dấu chấm thành ':', '-' hay '_'): "
         "dịch theo nghĩa đúng và dùng dấu câu chuẩn trong bản dịch.",
-        "Đoạn có thẻ <b>, <i>, <u> (đậm, nghiêng, gạch chân): giữ đúng các thẻ đó quanh phần dịch tương ứng.",
+        "Đoạn có thẻ <b>, <i>, <u> (đậm, nghiêng, gạch chân): giữ đúng các thẻ đó quanh phần dịch tương ứng; "
+        "đoạn không có thẻ thì không tự thêm thẻ.",
         "Không thêm giải thích. Không gộp hay tách đoạn. Đoạn đã ở ngôn ngữ đích thì giữ nguyên.",
         'Trả về JSON đúng dạng {"translations":[{"id":"p1","text":"..."}]} với đủ mọi id.',
     ]
@@ -557,8 +558,8 @@ def render_translation(p, translated):
     """Bản dịch (có thể có thẻ) → {translatedText: chữ thuần kèm ký hiệu đầu dòng, html: an toàn, giữ thẻ}."""
     if "<" in (p.get("tagged") or ""):
         html, plain = sanitize_tagged(translated)
-    else:
-        plain = translated.strip()
+    else:  # gốc không có thẻ: bỏ thẻ <b><i><u> model tự thêm (đậm/nghiêng của cả đoạn đã nằm trong style)
+        plain = re.sub(r"</?[biuBIU]>", "", translated).strip()
         html = html_escape(plain)
     marker = (p.get("style") or {}).get("marker")
     if marker:
@@ -621,10 +622,10 @@ def run_pipeline(data: bytes, target: str, *, settings=None, on_state=None, shou
                 lost = missing_tokens(p["text"], out["translatedText"])
                 result["paragraphs"].append({**p, **out, "status": "ok", "missingTokens": lost})
                 if lost:
-                    result["warnings"].append(f"Đoạn {p['id']}: bản dịch thiếu {', '.join(lost[:5])}.")
+                    result["warnings"].append(f"Đoạn {p['id'][1:]}: bản dịch thiếu {', '.join(lost[:5])}.")
             else:
                 result["paragraphs"].append({**p, "translatedText": None, "status": "not_translated"})
-                result["warnings"].append(f"Đoạn {p['id']} chưa được AI dịch (hiển thị chữ gốc).")
+                result["warnings"].append(f"Đoạn {p['id'][1:]} chưa được AI dịch (hiển thị chữ gốc).")
     if any(p.get("status") == "ok" for p in result["paragraphs"]):
         step("RENDERING")
         t = time.perf_counter()

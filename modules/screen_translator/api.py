@@ -18,7 +18,7 @@ from flask import Blueprint, jsonify, request
 
 from core import auth, config
 
-from . import engine
+from . import engine, paddle_ocr
 
 bp = Blueprint("screen_translator", __name__, url_prefix="/api/screen-translator")
 
@@ -27,7 +27,7 @@ EXTENSION_IDS = {"lnacgemoahmgcjnfamcbaiopapnlgeen"}
 SETTINGS_PATH = os.path.join(config.DATA_DIR, "screen_translator", "settings.json")
 TOKEN_PATH = os.path.join(os.path.dirname(auth.SECRET_PATH) or ".", "screen_translator.token")
 TARGETS = ("vi", "en", "zh", "ja", "ko", "fr", "de", "es", "th")
-DEFAULTS = {"target_lang": "vi", "display_mode": "popup", "glossary": {}, "preserve_terms": [], "verified": {}}
+DEFAULTS = {"target_lang": "vi", "display_mode": "overlay", "glossary": {}, "preserve_terms": [], "verified": {}}
 JOB_TIMEOUT = 180
 MAX_JOBS = 50
 MAX_ACTIVE = 3
@@ -221,8 +221,9 @@ def capabilities():
     verified = {k: v for k, v in (s.get("verified") or {}).items() if v.get("model") == model}
     return jsonify({
         "ok": True,
-        "ocr": {"engine": "EasyOCR", "device": engine.ocr_device(), "languages": list(engine.OCR_LANGS),
-                "note": "Đọc chữ Latin (Anh, Việt...)"},
+        "ocr": {"engine": "PaddleOCR + EasyOCR" if paddle_ocr.available() else "EasyOCR", "device": engine.ocr_device(),
+                "languages": ["vi", "en", "zh", "ja", "ko"] if paddle_ocr.available() else list(engine.OCR_LANGS),
+                "note": "Chữ Latin (Việt, Anh, Pháp…), Trung, Nhật, Hàn" if paddle_ocr.available() else "Chữ Latin (Việt, Anh…)"},
         "translation": llm,
         "targets": [{"id": t, "name": engine.LANG_NAMES[t], "verified": t in verified,
                      "verified_at": (verified.get(t) or {}).get("at")} for t in TARGETS],

@@ -19,16 +19,16 @@ const paraHtml = (p, orig) => {
   const m = p.style?.marker;
   return p.tagged && p.tagged.includes('<') ? onlyBIU((m ? `${esc(m)} ` : '') + p.tagged) : esc(p.text);
 };
-const paraCss = (p, min = 11, max = 26) => {
+const paraCss = (p, min = 12, max = 22, k = 1) => {
   const st = p.style || {}, c = [];
-  if (st.size) c.push(`font-size:${Math.max(min, Math.min(max, st.size))}px`);
+  if (st.size) c.push(`font-size:${Math.max(min, Math.min(max, Math.round(st.size * k)))}px`);
   const fn = /^[A-Za-z0-9 ]{2,40}$/.test(st.fontName || "") ? `'${st.fontName}',` : "";
   if (st.font || fn) c.push(`font-family:${fn}${FAM[st.font] || FAM.sans}`);
   if (st.bold) c.push('font-weight:700');
   if (st.italic) c.push('font-style:italic');
   if (st.underline) c.push('text-decoration:underline');
   if (st.align === 'center' || st.align === 'right') c.push(`text-align:${st.align}`);
-  if (st.indent) c.push(`margin-left:${Math.min(80, st.indent)}px`);
+  if (st.indent) c.push(`margin-left:${Math.min(40, st.indent)}px`);
   return c.join(';');
 };
 const paraColors = (p) => {
@@ -46,19 +46,19 @@ const copyRich = (plain, html) => {
 const richHtml = (paras, orig) => paras.map((p) => `<p style="margin:0 0 .6em;${paraCss(p, 9, 48)}${paraColors(p)}">${paraHtml(p, orig)}</p>`).join('');
 
 const CSS = `
-.st-wrap{max-width:1180px;margin:0 auto;padding:0 24px 40px}
+.st-wrap{margin:0 auto;padding:0 0 40px}
 .st-launch{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:18px}
 .st-fab-demo{width:52px;height:52px;border-radius:50%;background:#111827;color:#fff;display:grid;place-items:center;font-size:22px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.25);flex:none}
-.st-tabs{display:flex;gap:4px;margin:4px 0 16px;border-bottom:1px solid var(--border-primary)}
-.st-tabs button{border:0;background:none;padding:10px 14px;font:inherit;font-size:13.5px;color:var(--text-secondary);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.st-tabs{display:flex;gap:4px;margin:4px 0 16px;border-bottom:1px solid var(--border-primary);overflow-x:auto;scrollbar-width:none}
+.st-tabs button{border:0;background:none;padding:10px 14px;font:inherit;font-size:13.5px;color:var(--text-secondary);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
 .st-tabs button.on{color:var(--text-primary);border-bottom-color:var(--accent-primary);font-weight:600}
 .st-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:16px}
 @media(max-width:1180px){.st-grid{grid-template-columns:1fr}}
 .st-card{background:var(--bg-surface);border:1px solid var(--border-primary);border-radius:12px;padding:16px}
 .st-drop{border:1.5px dashed var(--border-strong);border-radius:10px;min-height:280px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:var(--text-secondary);text-align:center;padding:24px;cursor:pointer}
 .st-drop.over{border-color:var(--accent-primary);background:var(--accent-tint)}
-.st-stage{position:relative;display:inline-block;max-width:100%;user-select:none;cursor:crosshair;line-height:0}
-.st-stage img{max-width:100%;max-height:62vh;display:block;border-radius:6px;border:1px solid var(--border-primary)}
+.st-stage{position:relative;display:inline-block;max-width:100%;user-select:none;cursor:crosshair;line-height:0;border:1px solid var(--border-primary);border-radius:8px;overflow:hidden}
+.st-stage img{max-width:100%;max-height:62vh;display:block}
 .st-rect{position:absolute;border:2px solid var(--accent-primary);background:rgba(36,99,235,.08);pointer-events:none}
 .st-ovimg{position:absolute;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;pointer-events:none}
 .st-ovb{position:absolute;background:rgba(255,255,255,.96);color:#111;border-radius:3px;padding:1px 3px;line-height:1.2;box-shadow:0 0 0 1px rgba(36,99,235,.35);overflow:hidden;word-break:break-word;pointer-events:auto;cursor:default}
@@ -154,7 +154,7 @@ export const screenTranslatorModule = {
       word: '譯',
       meta: ['OCR trên máy chủ', 'AI dịch riêng', 'Không lưu ảnh và lịch sử'],
     });
-    const tabs = [['translate', 'Dịch ảnh'], ['settings', 'Cài đặt & model'], ['apps', 'Ứng dụng Windows & tiện ích trình duyệt']];
+    const tabs = [['translate', 'Dịch ảnh'], ['settings', 'Cài đặt & model'], ['apps', 'Ứng dụng & tiện ích']];
     s.el.innerHTML = `${hero}<div class="st-wrap">
       <div class="st-card st-launch">
         <div class="st-fab-demo">文</div>
@@ -198,7 +198,7 @@ export const screenTranslatorModule = {
       : tr.ok ? `<span class="st-badge">● Cục bộ · ${esc(tr.model)}</span>` : `<span class="st-badge bad">Chưa dịch được: ${esc(tr.error)}</span>`;
     body.innerHTML = `<div class="st-grid">
       <div class="st-card">
-        ${panelHead('01', 'Ảnh', 'dán (Ctrl+V), kéo thả hoặc chọn tệp; kéo chuột trên ảnh để dịch một vùng')}
+        ${panelHead('01', 'Ảnh', 'kéo chuột trên ảnh để chỉ dịch một vùng')}
         <div id="stImgArea" style="margin-top:12px"></div>
       </div>
       <div class="st-card">
@@ -329,13 +329,13 @@ export const screenTranslatorModule = {
         <span class="st-seg" role="group" aria-label="Xem ảnh"><button data-view="tr" class="${(s.view || 'tr') === 'tr' ? 'on' : ''}">Bản dịch</button><button data-view="orig" class="${s.view === 'orig' ? 'on' : ''}">Gốc</button><button data-view="cmp" class="${s.view === 'cmp' ? 'on' : ''}">So sánh</button></span>
         ${s.view === 'cmp' ? `<input type="range" id="stCmp" min="0" max="100" value="${s.cmp ?? 50}" aria-label="Thanh so sánh trước/sau" style="width:140px">` : ''}
         <button class="btn btn-secondary btn-sm" id="stCopyImg">Chép ảnh</button><a class="btn btn-secondary btn-sm" id="stSave" href="${r.translatedImage}" download="ban-dich.png">Lưu ảnh</a></div>` : ''}
-      <div class="st-out">${paras.length ? paras.map((p) => `<p style="${paraCss(p)}">${paraHtml(p, s.showOriginal)}</p>`).join('') : '<span class="st-muted">Không tìm thấy chữ.</span>'}</div>
+      <div class="st-out">${paras.length ? paras.map((p) => `<p style="${paraCss(p, 12, 20, 0.8)}">${paraHtml(p, s.showOriginal)}</p>`).join('') : '<span class="st-muted">Không tìm thấy chữ.</span>'}</div>
       ${r.warnings.length ? `<div class="st-warn">${r.warnings.map(esc).join('<br>')}</div>` : ''}
       <div class="st-row" style="margin-top:12px">
-        <button class="btn btn-primary" id="stCopy" ${paras.some((p) => p.translatedText) ? '' : 'disabled'}>Sao chép bản dịch</button>
-        <button class="btn btn-secondary" id="stCopyO">Sao chép gốc</button>
-        <button class="btn btn-secondary" id="stToggle">${s.showOriginal ? 'Xem bản dịch' : 'Xem gốc'}</button>
-        <button class="btn btn-secondary" id="stAgain">Dịch lại</button>
+        <button class="btn btn-primary btn-sm" id="stCopy" ${paras.some((p) => p.translatedText) ? '' : 'disabled'}>Sao chép bản dịch</button>
+        <button class="btn btn-secondary btn-sm" id="stCopyO">Sao chép gốc</button>
+        <button class="btn btn-secondary btn-sm" id="stToggle">${s.showOriginal ? 'Xem bản dịch' : 'Xem gốc'}</button>
+        <button class="btn btn-secondary btn-sm" id="stAgain">Dịch lại</button>
       </div>`;
     const copy = (orig, btn) => copyRich(text(orig), richHtml(paras, orig)).then(() => { const t = btn.textContent; btn.textContent = 'Đã sao chép'; setTimeout(() => { btn.textContent = t; }, 1300); });
     out.querySelector('#stCopy').onclick = (e) => copy(false, e.target);
@@ -390,6 +390,7 @@ export const screenTranslatorModule = {
       fd.append('image', blob, 'image.png');
       fd.append('target', s.target);
       const { job } = await this._call('/jobs', { method: 'POST', body: fd });
+      s.pollErr = 0;
       s.job = job.id;
       this._draw();
       const tick = async () => {
@@ -397,11 +398,16 @@ export const screenTranslatorModule = {
         try {
           const { job: j } = await this._call(`/jobs/${job.id}`);
           if (!this._s) return;
+          s.pollErr = 0;
           if (j.state === 'COMPLETED') { s.job = null; s.result = { ...j.result, _offset: offset }; this._draw(); return; }
           if (['FAILED', 'CANCELLED', 'TIMEOUT'].includes(j.state)) { s.job = null; s.error = j.state === 'CANCELLED' ? 'Đã huỷ.' : (j.error || j.state); this._draw(); return; }
           if (j.state !== s.stage) { s.stage = j.state; this._draw(); }
           s.poll = setTimeout(tick, 700);
-        } catch (e) { s.job = null; s.error = e.message; this._draw(); }
+        } catch (e) {
+          // mạng chập chờn: thử lại vài lần trước khi báo lỗi (tác vụ vẫn chạy trên máy chủ)
+          if ((s.pollErr = (s.pollErr || 0) + 1) <= 5 && this._s && s.job === job.id) { s.poll = setTimeout(tick, 1500); return; }
+          s.job = null; s.error = e.message; this._draw();
+        }
       };
       s.poll = setTimeout(tick, 600);
     } catch (e) {
@@ -423,7 +429,7 @@ export const screenTranslatorModule = {
           <tr><td>AI dịch</td><td>${c.translation.ok ? `<span class="st-badge">● ${esc(c.translation.model)} · Ollama trên máy chủ ZEROXAI</span>` : `<span class="st-badge bad">${esc(c.translation.error)}</span>`}</td></tr>
           <tr><td>Quyền riêng tư</td><td>Không gửi sang dịch vụ đám mây · không lưu ảnh · không lưu lịch sử dịch</td></tr>
         </table>
-        ${panelHead('02', 'Ngôn ngữ đích', 'chỉ ngôn ngữ đã kiểm chứng với model hiện tại mới có dấu ✓')}
+        <div style="margin-top:24px">${panelHead('02', 'Ngôn ngữ đích', 'chỉ ngôn ngữ đã kiểm chứng với model hiện tại mới có dấu ✓')}</div>
         <table class="st-table" style="margin-top:10px">${c.targets.map((t) => `<tr>
           <td>${esc(t.name)}</td>
           <td>${t.verified ? `<span class="st-badge">✓ Đã kiểm chứng</span>` : '<span class="st-muted">Chưa kiểm chứng</span>'}</td>
@@ -434,9 +440,9 @@ export const screenTranslatorModule = {
         ${panelHead('03', 'Mặc định')}
         <div class="st-row" style="margin:12px 0">
           <label for="sDef">Dịch sang</label><select id="sDef" class="st-select">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === c.settings.target_lang ? 'selected' : ''}>${v}</option>`).join('')}</select>
-          <label for="sMode">Hiển thị</label><select id="sMode" class="st-select"><option value="popup">Popup</option><option value="overlay" ${c.settings.display_mode === 'overlay' ? 'selected' : ''}>Dịch tại chỗ</option></select>
+          <label for="sMode">Hiển thị</label><select id="sMode" class="st-select"><option value="overlay">Ảnh dịch</option><option value="popup" ${c.settings.display_mode === 'popup' ? 'selected' : ''}>Chỉ chữ</option></select>
         </div>
-        ${panelHead('04', 'Bảng thuật ngữ', 'mỗi dòng: thuật ngữ = bản dịch')}
+        <div style="margin-top:24px">${panelHead('04', 'Bảng thuật ngữ', 'mỗi dòng: thuật ngữ = bản dịch')}</div>
         <textarea id="sGloss" class="st-ta" style="margin-top:10px" placeholder="Invoice = Hoá đơn">${esc(gl)}</textarea>
         <div style="margin-top:12px"><label class="st-muted" for="sKeep">Giữ nguyên, không dịch (phân cách bằng dấu phẩy)</label>
         <input id="sKeep" class="st-select" style="width:100%;margin-top:6px" value="${esc((c.settings.preserve_terms || []).join(', '))}" placeholder="ZEROXAI, Kubernetes"></div>
@@ -484,8 +490,8 @@ export const screenTranslatorModule = {
           <li><a href="${API}/download/exe">Tải ZEROXAI-ScreenTranslator.exe</a> và chạy (không cần cài gì thêm). Windows SmartScreen có thể hỏi: chọn <b>Thông tin thêm → Vẫn chạy</b>.</li>
           <li>Lần sau bấm <b>Bật nút nổi</b> ở đầu trang này là mở được.</li>
           <li>Nút tròn <b>文</b> hiện ở mép phải màn hình. Kéo để đổi chỗ; bấm để chọn vùng, hoặc nhấn <b>Ctrl+Alt+T</b>.</li>
-          <li>Kéo chọn vùng chữ, kết quả hiện ở popup hoặc ngay trên vùng đó. Esc để huỷ.</li>
-          <li>Chuột phải vào nút để mở cài đặt hoặc thoát.</li>
+          <li>Kéo chọn vùng chữ: ảnh dịch phủ đúng lên vùng đó, thanh công cụ ở dưới (đổi ngôn ngữ, xem gốc, chép), bên phải là bản dịch dạng văn bản. Esc để đóng.</li>
+          <li>Chuột phải vào nút để chọn ngôn ngữ đích, mở trang này hoặc thoát.</li>
         </ol>
         <p class="st-muted" style="margin-top:10px">Ứng dụng tự dùng ZEROXAI trên máy nếu có, không thì dùng sonxit.io.vn (cần Internet).</p>
       </div>

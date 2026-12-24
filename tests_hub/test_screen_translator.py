@@ -92,6 +92,14 @@ def test_llm_must_be_local(monkeypatch):
     assert e.value.code == "not_local"
 
 
+def test_model_added_tags_stripped_when_source_untagged():
+    p = {"text": "Account settings", "tagged": "Account settings", "style": {"bold": True}}
+    out = engine.render_translation(p, "<b>Cài đặt tài khoản</b>")
+    assert out == {"translatedText": "Cài đặt tài khoản", "html": "Cài đặt tài khoản"}
+    tagged = {"text": "Click Save now", "tagged": "Click <b>Save</b> now", "style": {}}
+    assert engine.render_translation(tagged, "Bấm <b>Lưu</b> ngay")["html"] == "Bấm <b>Lưu</b> ngay"
+
+
 def test_pipeline_maps_paragraphs_and_flags_untranslated(monkeypatch):
     blocks = engine.order_blocks([{"text": "Open file", "confidence": 0.9, "boundingBox": _bb(10, 10, 80, 20)},
                                   {"text": "Cancel", "confidence": 0.8, "boundingBox": _bb(300, 100, 60, 20)}])
@@ -101,7 +109,7 @@ def test_pipeline_maps_paragraphs_and_flags_untranslated(monkeypatch):
     assert res["sourceLanguage"] == "en"
     assert res["paragraphs"][0]["translatedText"] == "Mở tệp" and res["paragraphs"][0]["status"] == "ok"
     assert res["paragraphs"][1]["translatedText"] is None and res["paragraphs"][1]["status"] == "not_translated"
-    assert any("p2" in w for w in res["warnings"])
+    assert any("Đoạn 2 " in w for w in res["warnings"])
     assert set(res["processingMetrics"]) >= {"preprocessingMs", "ocrMs", "translationMs", "totalMs"}
 
 

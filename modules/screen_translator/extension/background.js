@@ -59,9 +59,14 @@ async function translate(tab, msg, send) {
   const { job } = await api('/jobs', { method: 'POST', body: fd });
   running.set(tab.id, job.id);
   const started = Date.now();
+  let fails = 0;
   while (Date.now() - started < 200000) {
     await new Promise((r) => setTimeout(r, 700));
-    const { job: j } = await api(`/jobs/${job.id}`);
+    let j;
+    try { ({ job: j } = await api(`/jobs/${job.id}`)); fails = 0; } catch (e) {
+      if (e.code === 'offline' && ++fails <= 4) continue; // mạng chập chờn: job vẫn chạy trên máy chủ
+      throw e;
+    }
     send({ type: 'state', state: j.state });
     if (j.state === 'COMPLETED') return { result: j.result, scale };
     if (['FAILED', 'CANCELLED', 'TIMEOUT'].includes(j.state)) throw Object.assign(new Error(j.error || j.state), { code: j.code || j.state.toLowerCase() });
