@@ -1,0 +1,231 @@
+"""Dựng ảnh dịch kiểu Google Lens: xoá chữ gốc (mặt nạ nét chữ + phục hồi nền), rồi vẽ bản dịch vào đúng khung đoạn
+với phông gần nhất (có chân/không chân, đậm/nghiêng/gạch chân theo đoạn và theo từng phần <b><i><u>), màu chữ và canh lề gốc.
+
+Ảnh gốc không bị sửa: hàm nhận ảnh gốc, trả ảnh mới cùng kích thước. Toàn bộ chạy cục bộ (OpenCV + Pillow).
+Giới hạn: phông chính xác không khôi phục được từ điểm ảnh; nền ảnh chụp/hoa văn phức tạp chỉ phục hồi gần đúng
+(cv2.inpaint); bản dịch dài hơn khung được ngắt dòng, co chữ tới 9px rồi mới cho tràn xuống dưới.
+"""
+
+import io
+import os
+import re
+from html import unescape
+
+import numpy as np
+
+FONT_DIR = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+# (họ, đậm, nghiêng) → tệp phông; thiếu tệp thì lùi về bản thường của họ đó rồi Arial
+FONTS = {
+    ("sans", False, False): "arial.ttf", ("sans", True, False): "arialbd.ttf",
+    ("sans", False, True): "ariali.ttf", ("sans", True, True): "arialbi.ttf",
+    ("serif", False, False): "times.ttf", ("serif", True, False): "timesbd.ttf",
+    ("serif", False, True): "timesi.ttf", ("serif", True, True): "timesbi.ttf",
+}
+CJK_FONTS = {"zh": ("msyh.ttc", "msyhbd.ttc"), "ja": ("msgothic.ttc", "msgothic.ttc"),
+             "ko": ("malgun.ttf", "malgunbd.ttf"), "th": ("LEELAWAD.TTF", "LEELAWAD.TTF")}
+MIN_SIZE = 9
+_TAG = re.compile(r"<(/?)([biu])>")
+_cache = {}
+
+
+def _font(family, bold, italic, size, lang=None):
+    from PIL import ImageFont
+
+    if lang in CJK_FONTS:
+        name = CJK_FONTS[lang][1 if bold else 0]
+    else:
+        name = FONTS.get((family if family in ("sans", "serif") else "sans", bold, italic))
+    key = (name, size)
+    if key not in _cache:
+        for cand in (name, FONTS[("sans", bold, False)], "arial.ttf"):
+            try:
+                _cache[key] = ImageFont.truetype(os.path.join(FONT_DIR, cand), size)
+                break
+            except OSError:
+                continue
+        else:
+            _cache[key] = ImageFont.load_default()
+    return _cache[key]
+
+
+def _hex_rgb(h, default=(17, 17, 17)):
+    try:
+        h = h.lstrip("#")
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    except (AttributeError, ValueError):
+        return default
+
+
+# ── Xoá chữ gốc ───────────────────────────────────────────────
+def text_mask(img_arr, boxes):
+    """Mặt nạ các điểm ảnh nét chữ (kể cả viền khử răng cưa) trong các khung chữ. → uint8 0/255."""
+    import cv2
+
+    H, W = img_arr.shape[:2]
+    gray = cv2.cvtColor(img_arr, cv2.COLOR_RGB2GRAY)
+    mask = np.zeros((H, W), np.uint8)
+    for b in boxes:
+        pad = max(2, round(b["height"] * 0.12))
+        x0, y0 = max(0, b["x"] - pad), max(0, b["y"] - pad)
+        x1, y1 = min(W, b["x"] + b["width"] + pad), min(H, b["y"] + b["height"] + pad)
+        if x1 - x0 < 3 or y1 - y0 < 3:
+            continue
+        g = gray[y0:y1, x0:x1]
+        _, th = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        if (th > 0).mean() > 0.5:
+            th = 255 - th
+        k = max(1, round(b["height"] / 12))
+        mask[y0:y1, x0:x1] |= cv2.dilate(th, np.ones((2 * k + 1, 2 * k + 1), np.uint8))
+    return mask
+
+
+def restore_background(img_arr, boxes, mask):
+    """Nền đơn sắc trong khung → tô màu nền (sạch, không nhoè); nền phức tạp → cv2.inpaint (Telea).
+    → (ảnh đã xoá chữ, số khung phải dùng inpaint)."""
+    import cv2
+
+    out = img_arr.copy()
+    H, W = out.shape[:2]
+    need = np.zeros_like(mask)
+    complex_n = 0
+    for b in boxes:
+        pad = max(2, round(b["height"] * 0.12))
+        x0, y0 = max(0, b["x"] - pad), max(0, b["y"] - pad)
+        x1, y1 = min(W, b["x"] + b["width"] + pad), min(H, b["y"] + b["height"] + pad)
+        m = mask[y0:y1, x0:x1] > 0
+        region = out[y0:y1, x0:x1]
+        bgpx = region[~m]
+        if bgpx.size == 0:
+            continue
+        if bgpx.reshape(-1, 3).std(0).max() < 10:  # nền phẳng
+            region[m] = np.median(bgpx.reshape(-1, 3), axis=0).astype(np.uint8)
+        else:
+            need[y0:y1, x0:x1] |= mask[y0:y1, x0:x1]
+            complex_n += 1
+    if need.any():
+        out = cv2.inpaint(out, need, 5, cv2.INPAINT_TELEA)
+    return out, complex_n
+
+
+# ── Vẽ bản dịch ───────────────────────────────────────────────
+def _runs(p):
+    """Đoạn → [(từ, bold, italic, underline)] từ html bản dịch (đã lọc chỉ còn <b><i><u>) và kiểu của đoạn."""
+    st = p.get("style") or {}
+    src = p.get("html") or ""
+    if not src:
+        from .engine import html_escape
+
+        src = html_escape(p.get("translatedText") or "")
+    on, pos, words = set(), 0, []
+
+    def add(seg):
+        for w in re.split(r"(\s+)", unescape(seg)):
+            if w and not w.isspace():
+                words.append((w, bool(st.get("bold")) or "b" in on, bool(st.get("italic")) or "i" in on,
+                              bool(st.get("underline")) or "u" in on, False))
+            elif w:
+                words.append((" ", False, False, False, True))
+
+    for m in _TAG.finditer(src):
+        add(src[pos:m.start()])
+        (on.discard if m.group(1) else on.add)(m.group(2))
+        pos = m.end()
+    add(src[pos:])
+    return words
+
+
+def _layout(words, family, size, width, lang):
+    """Ngắt dòng theo bề rộng. Chữ không dấu cách (Hán/Nhật) được ngắt theo từng ký tự."""
+    lines, cur, cur_w = [], [], 0.0
+    space = _font(family, False, False, size, lang).getlength(" ")
+    pieces = []
+    for w, b, i, u, is_space in words:
+        if is_space:
+            pieces.append(None)
+        elif lang in ("zh", "ja") or re.search(r"[\u3040-\u30ff\u3400-\u9fff]", w):
+            pieces.extend((ch, b, i, u) for ch in w)
+        else:
+            pieces.append((w, b, i, u))
+    pending_space = False
+    for pc in pieces:
+        if pc is None:
+            pending_space = bool(cur)
+            continue
+        w, b, i, u = pc
+        f = _font(family, b, i, size, lang)
+        ww = f.getlength(w)
+        add = ww + (space if pending_space and cur else 0)
+        if cur and cur_w + add > width:
+            lines.append(cur)
+            cur, cur_w = [], 0.0
+            add = ww
+        elif pending_space and cur:
+            cur.append((" ", b, i, u, f, space))
+        cur.append((w, b, i, u, f, ww))
+        cur_w += add
+        pending_space = False
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def _fit(words, family, size, box_w, box_h, max_h, lang):
+    """Cỡ lớn nhất ≤ cỡ gốc mà đoạn vừa khung; không vừa ở MIN_SIZE thì cho cao tới max_h."""
+    s = max(MIN_SIZE, int(size))
+    while True:
+        lines = _layout(words, family, s, box_w, lang)
+        lh = round(s * 1.25)
+        if len(lines) * lh <= box_h * 1.08 or s <= MIN_SIZE:
+            return s, lines, lh, len(lines) * lh <= max_h
+        s -= 1
+
+
+def render_translation(img, paragraphs, target=None):
+    """img: PIL RGB (ảnh gốc, không bị sửa); paragraphs: kết quả run_pipeline (toạ độ ảnh gốc).
+    → (PIL ảnh dịch, thông tin {masked, inpainted, overflow})."""
+    from PIL import Image, ImageDraw
+
+    arr = np.asarray(img.convert("RGB"))
+    todo = [p for p in paragraphs if p.get("translatedText") and p.get("status") == "ok"]
+    lang = target if target in CJK_FONTS else None
+    boxes = [p["boundingBox"] for p in todo]
+    line_boxes = [b for p in todo for b in (p.get("lineBoxes") or [p["boundingBox"]])]
+    mask = text_mask(arr, line_boxes)
+    clean, n_inpaint = restore_background(arr, line_boxes, mask)
+    out = Image.fromarray(clean)
+    draw = ImageDraw.Draw(out)
+    W, H = out.size
+    overflow = 0
+    for idx, p in enumerate(todo):
+        st = p.get("style") or {}
+        b = p["boundingBox"]
+        # Khoảng trống bên dưới tới đoạn kế tiếp: chỗ cho bản dịch dài hơn
+        below = [q["y"] for q in boxes if q is not b and q["y"] >= b["y"] + b["height"] * 0.5
+                 and min(q["x"] + q["width"], b["x"] + b["width"]) > max(q["x"], b["x"])]
+        max_h = (min(below) if below else H) - b["y"]
+        box_w = max(b["width"], 20)
+        size = st.get("size") or max(10, round(b["height"] / max(1, len(p.get("blockIds") or [1])) * 0.8))
+        words = _runs(p)
+        s, lines, lh, fits = _fit(words, st.get("font", "sans"), size, box_w, b["height"], max_h, lang)
+        overflow += 0 if fits else 1
+        color = _hex_rgb(st.get("color"))
+        y = b["y"] + max(0, (b["height"] - len(lines) * lh) // 2) if len(lines) == 1 else b["y"]
+        for ln in lines:
+            lw = sum(t[5] for t in ln)
+            x = b["x"] + ((box_w - lw) / 2 if st.get("align") == "center" else (box_w - lw) if st.get("align") == "right" else 0)
+            for w, bold, it, ul, f, ww in ln:
+                draw.text((x, y + (lh - s * 1.15) / 2), w, font=f, fill=color)
+                if ul:
+                    uy = y + lh * 0.9
+                    draw.line([(x, uy), (x + ww, uy)], fill=color, width=max(1, s // 14))
+                x += ww
+            y += lh
+            if y > H:
+                break
+    return out, {"masked": int((mask > 0).sum()), "inpaintedRegions": n_inpaint, "overflowParagraphs": overflow}
+
+
+def to_png(img):
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=False)
+    return buf.getvalue()

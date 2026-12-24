@@ -216,6 +216,35 @@ def test_paddle_failure_falls_back_to_easyocr(monkeypatch):
     assert [b["text"] for b in blocks] == ["Hi"] and "style" in blocks[0]
 
 
+def test_render_translation_replaces_text_and_keeps_original():
+    import numpy as np
+    from PIL import ImageDraw, ImageFont
+
+    from modules.screen_translator import render
+
+    try:
+        f = ImageFont.truetype(os.path.join(render.FONT_DIR, "arial.ttf"), 24)
+    except OSError:
+        pytest.skip("thiếu arial.ttf")
+    img = Image.new("RGB", (400, 120), "#f0f4ff")
+    d = ImageDraw.Draw(img)
+    d.rectangle([300, 80, 390, 110], fill="#dc2626")  # vật thể không phải chữ, phải giữ nguyên
+    d.text((10, 10), "Save changes", font=f, fill="#111111")
+    x0, y0, x1, y1 = d.textbbox((10, 10), "Save changes", font=f)
+    before = np.asarray(img).copy()
+    para = {"status": "ok", "translatedText": "Lưu", "html": "<b>Lưu</b>", "blockIds": ["b1"],
+            "boundingBox": _bb(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4), "lineBoxes": [_bb(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4)],
+            "style": {"size": 24, "color": "#111111", "bg": "#f0f4ff", "font": "sans"}}
+    out, info = render.render_translation(img, [para], "vi")
+    a = np.asarray(out)
+    assert out.size == img.size and (np.asarray(img) == before).all()  # ảnh gốc không đổi
+    assert (a[80:111, 300:391] == before[80:111, 300:391]).all()      # vật thể ngoài vùng chữ giữ nguyên
+    tail = a[y0:y1, x0 + 70:x1]  # phần đuôi chữ cũ ("changes") đã bị xoá về màu nền
+    assert np.abs(tail.astype(int) - [240, 244, 255]).max() < 12
+    assert (a[y0:y1, x0:x0 + 40].sum(2) < 200).any()                   # chữ mới "Lưu" đã được vẽ
+    assert info["overflowParagraphs"] == 0
+
+
 # ── api ──────────────────────────────────────────────────────
 @pytest.fixture
 def client(tmp_path, monkeypatch):

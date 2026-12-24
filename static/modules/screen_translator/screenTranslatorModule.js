@@ -7,7 +7,7 @@ import { pageHero, panelHead } from '../../components/pageHero.js';
 
 const API = '/api/screen-translator';
 const LANGS = { vi: 'Tiếng Việt', en: 'English', zh: '中文', ja: '日本語', ko: '한국어', fr: 'Français', de: 'Deutsch', es: 'Español', th: 'ไทย' };
-const STAGES = { CREATED: 'Đang chuẩn bị…', PREPROCESSING: 'Đang xử lý ảnh…', OCR_PROCESSING: 'Đang đọc chữ…', LANGUAGE_DETECTION: 'Đang nhận diện ngôn ngữ…', TRANSLATING: 'AI đang dịch…', RESULT_MAPPING: 'Đang ghép kết quả…' };
+const STAGES = { CREATED: 'Đang chuẩn bị…', PREPROCESSING: 'Đang xử lý ảnh…', OCR_PROCESSING: 'Đang đọc chữ…', LANGUAGE_DETECTION: 'Đang nhận diện ngôn ngữ…', TRANSLATING: 'AI đang dịch…', RESULT_MAPPING: 'Đang ghép kết quả…', RENDERING: 'Đang dựng ảnh dịch…' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Định dạng gốc của đoạn (server phân tích từ ảnh): phông, cỡ, đậm/nghiêng/gạch chân, màu, canh lề, thụt lề.
@@ -59,6 +59,7 @@ const CSS = `
 .st-stage{position:relative;display:inline-block;max-width:100%;user-select:none;cursor:crosshair;line-height:0}
 .st-stage img{max-width:100%;max-height:62vh;display:block;border-radius:6px;border:1px solid var(--border-primary)}
 .st-rect{position:absolute;border:2px solid var(--accent-primary);background:rgba(36,99,235,.08);pointer-events:none}
+.st-ovimg{position:absolute;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;pointer-events:none}
 .st-ovb{position:absolute;background:rgba(255,255,255,.96);color:#111;border-radius:3px;padding:1px 3px;line-height:1.2;box-shadow:0 0 0 1px rgba(36,99,235,.35);overflow:hidden;word-break:break-word;pointer-events:auto;cursor:default}
 .st-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .st-row label{font-size:12.5px;color:var(--text-secondary)}
@@ -205,8 +206,8 @@ export const screenTranslatorModule = {
           <label for="stTarget">Dịch sang</label>
           <select id="stTarget" class="st-select">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === s.target ? 'selected' : ''}>${v}</option>`).join('')}</select>
           <span class="st-seg" role="group" aria-label="Cách hiển thị">
-            <button data-mode="popup" class="${s.mode === 'popup' ? 'on' : ''}">Popup</button>
-            <button data-mode="overlay" class="${s.mode === 'overlay' ? 'on' : ''}">Dịch tại chỗ</button>
+            <button data-mode="overlay" class="${s.mode !== 'popup' ? 'on' : ''}">Ảnh dịch</button>
+            <button data-mode="popup" class="${s.mode === 'popup' ? 'on' : ''}">Chỉ chữ</button>
           </span>
         </div>
         <div id="stOut"></div>
@@ -247,9 +248,19 @@ export const screenTranslatorModule = {
       return d;
     };
     const paint = () => {
-      stage.querySelectorAll('.st-rect,.st-ovb').forEach((n) => n.remove());
-      if (s.rect) stage.appendChild(box(s.rect));
-      if (s.result && s.mode === 'overlay') {
+      stage.querySelectorAll('.st-rect,.st-ovb,.st-ovimg').forEach((n) => n.remove());
+      if (s.rect && !(s.result?.translatedImage && s.mode !== 'popup' && s.view !== 'orig')) stage.appendChild(box(s.rect));
+      if (s.result?.translatedImage && s.mode !== 'popup') {
+        // Ảnh dịch (đã xoá chữ gốc, vẽ bản dịch) đặt đúng vị trí vùng đã dịch; ảnh gốc bên dưới không bị sửa
+        if (s.view === 'orig') return;
+        const off = s.result._offset || { x: 0, y: 0 };
+        const im2 = document.createElement('img');
+        im2.className = 'st-ovimg'; im2.src = s.result.translatedImage; im2.alt = 'Ảnh đã dịch'; im2.draggable = false;
+        Object.assign(im2.style, { left: `${off.x * k()}px`, top: `${off.y * k()}px`, width: `${s.result.imageWidth * k()}px`,
+          height: `${s.result.imageHeight * k()}px` });
+        if (s.view === 'cmp') im2.style.clipPath = `inset(0 0 0 ${s.cmp ?? 50}%)`;
+        stage.appendChild(im2);
+      } else if (s.result && s.mode === 'overlay') {
         const off = s.result._offset || { x: 0, y: 0 };
         for (const p of s.result.paragraphs) {
           const bb = p.boundingBox;
@@ -313,7 +324,10 @@ export const screenTranslatorModule = {
     const text = (orig) => paras.map((p) => (orig || !p.translatedText ? p.text : p.translatedText)).join('\n\n');
     const src = r.sourceLanguage ? (LANGS[r.sourceLanguage] || r.sourceLanguage) : 'không rõ';
     out.innerHTML = `<div class="st-muted" style="margin-bottom:8px">Ngôn ngữ gốc: ${esc(src)} → ${esc(LANGS[r.targetLanguage])} · ${(r.processingMetrics.totalMs / 1000).toFixed(1)} giây</div>
-      ${s.mode === 'overlay' ? '<div class="st-muted" style="margin-bottom:8px">Bản dịch đang hiển thị ngay trên ảnh.</div>' : ''}
+      ${r.translatedImage && s.mode !== 'popup' ? `<div class="st-row" style="margin-bottom:10px">
+        <span class="st-seg" role="group" aria-label="Xem ảnh"><button data-view="tr" class="${(s.view || 'tr') === 'tr' ? 'on' : ''}">Bản dịch</button><button data-view="orig" class="${s.view === 'orig' ? 'on' : ''}">Gốc</button><button data-view="cmp" class="${s.view === 'cmp' ? 'on' : ''}">So sánh</button></span>
+        ${s.view === 'cmp' ? `<input type="range" id="stCmp" min="0" max="100" value="${s.cmp ?? 50}" aria-label="Thanh so sánh trước/sau" style="width:140px">` : ''}
+        <button class="btn btn-secondary btn-sm" id="stCopyImg">Chép ảnh</button><a class="btn btn-secondary btn-sm" id="stSave" href="${r.translatedImage}" download="ban-dich.png">Lưu ảnh</a></div>` : ''}
       <div class="st-out">${paras.length ? paras.map((p) => `<p style="${paraCss(p)}">${paraHtml(p, s.showOriginal)}</p>`).join('') : '<span class="st-muted">Không tìm thấy chữ.</span>'}</div>
       ${r.warnings.length ? `<div class="st-warn">${r.warnings.map(esc).join('<br>')}</div>` : ''}
       <div class="st-row" style="margin-top:12px">
@@ -324,6 +338,21 @@ export const screenTranslatorModule = {
       </div>`;
     const copy = (orig, btn) => copyRich(text(orig), richHtml(paras, orig)).then(() => { const t = btn.textContent; btn.textContent = 'Đã sao chép'; setTimeout(() => { btn.textContent = t; }, 1300); });
     out.querySelector('#stCopy').onclick = (e) => copy(false, e.target);
+    out.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => { s.view = b.dataset.view; this._draw(); }; });
+    out.querySelector('#stCmp')?.addEventListener('input', (e) => {
+      s.cmp = +e.target.value;
+      const im2 = s.el.querySelector('.st-ovimg'); if (im2) im2.style.clipPath = `inset(0 0 0 ${s.cmp}%)`;
+    });
+    out.querySelector('#stCopyImg')?.addEventListener('click', async (e) => {
+      const btn = e.target;
+      try {
+        const blob = await (await fetch(r.translatedImage)).blob();
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob, 'text/html': new Blob([richHtml(paras, false)], { type: 'text/html' }),
+          'text/plain': new Blob([text(false)], { type: 'text/plain' }) })]);
+        btn.textContent = 'Đã chép ảnh';
+      } catch { btn.textContent = 'Trình duyệt chặn chép ảnh'; }
+      setTimeout(() => { btn.textContent = 'Chép ảnh'; }, 1500);
+    });
     out.querySelector('#stCopyO').onclick = (e) => copy(true, e.target);
     out.querySelector('#stToggle').onclick = () => { s.showOriginal = !s.showOriginal; this._draw(); };
     out.querySelector('#stAgain').onclick = () => this._translate();

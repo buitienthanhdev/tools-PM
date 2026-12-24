@@ -9,6 +9,7 @@ Phím tắt toàn cục: Ctrl+Alt+T. Trang web mở app qua giao thức zeroxai-
 """
 
 import ctypes
+import io
 import json
 import os
 import queue
@@ -47,7 +48,8 @@ STATE_PATH = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("
 LANGS = {"vi": "Tiếng Việt", "en": "English", "zh": "中文", "ja": "日本語", "ko": "한국어", "fr": "Français",
          "de": "Deutsch", "es": "Español", "th": "ไทย"}
 STAGES = {"CREATED": "Đang chuẩn bị…", "PREPROCESSING": "Đang xử lý ảnh…", "OCR_PROCESSING": "Đang đọc chữ…",
-          "LANGUAGE_DETECTION": "Đang nhận diện ngôn ngữ…", "TRANSLATING": "AI đang dịch…", "RESULT_MAPPING": "Đang ghép kết quả…"}
+          "LANGUAGE_DETECTION": "Đang nhận diện ngôn ngữ…", "TRANSLATING": "AI đang dịch…", "RESULT_MAPPING": "Đang ghép kết quả…",
+          "RENDERING": "Đang dựng ảnh dịch…"}
 MIN_SEL = 12
 INK, MUTED, LINE, BG = "#111827", "#6b7280", "#e5e7eb", "#ffffff"
 FONT = "Segoe UI"
@@ -213,6 +215,14 @@ def para_runs(p, original=False):
     return runs or [("", set())]
 
 
+def translated_png(res):
+    """Ảnh dịch server dựng (data URL PNG) → bytes, hoặc None."""
+    import base64
+
+    u = (res or {}).get("translatedImage") or ""
+    return base64.b64decode(u.split(",", 1)[1]) if u.startswith("data:image/png;base64,") else None
+
+
 def para_size(p):
     st = p.get("style") or {}
     if st.get("size"):
@@ -257,8 +267,9 @@ def result_html(paragraphs, original=False):
     return "".join(parts)
 
 
-def set_clipboard(text, html=None):
-    """Đặt CF_UNICODETEXT và (nếu có) "HTML Format" để Word/Docs/Gmail dán ra đúng định dạng."""
+def set_clipboard(text, html=None, png=None):
+    """Một lần chép, nhiều định dạng: CF_UNICODETEXT, "HTML Format" (Word/Docs/Gmail giữ định dạng) và ảnh
+    (CF_DIB + "PNG" cho Paint/Photoshop/Word). Ứng dụng đích tự chọn định dạng nó hiểu."""
     k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
     k32.GlobalAlloc.restype = ctypes.c_void_p
     k32.GlobalLock.restype = ctypes.c_void_p
@@ -289,6 +300,14 @@ def set_clipboard(text, html=None):
             sf = n + body.index(b"<!--StartFragment-->") + len(b"<!--StartFragment-->")
             ef = n + body.index(b"<!--EndFragment-->")
             put(u32.RegisterClipboardFormatW("HTML Format"), head.format(n, n + len(body), sf, ef).encode() + body + b"\0")
+        if png:
+            from PIL import Image
+
+            im = Image.open(io.BytesIO(png)).convert("RGB")
+            bmp = io.BytesIO()
+            im.save(bmp, format="BMP")
+            put(8, bmp.getvalue()[14:])  # CF_DIB = BMP bỏ BITMAPFILEHEADER
+            put(u32.RegisterClipboardFormatW("PNG"), png)
     finally:
         u32.CloseClipboard()
 
@@ -321,7 +340,9 @@ class App:
         self.scale = self.root.winfo_fpixels("1i") / 96.0
         self.state = load_state()
         self.target = self.state.get("target", "vi")
-        self.mode = self.state.get("mode", "popup")
+        if not self.state.get("lens"):  # bản có ảnh dịch: mặc định phủ ảnh tại chỗ (một lần, sau đó theo lựa chọn)
+            self.state.update(mode="overlay", lens=True)
+        self.mode = self.state.get("mode", "overlay")  # kết quả chính là ảnh dịch phủ tại chỗ
         self.rt = Runtime()
         self.ui_q = queue.Queue()
         self.sel = self.popup = self.overlay = None
@@ -569,7 +590,7 @@ class App:
     def _done(self, res):
         self.busy = False
         self.last["result"] = res
-        if self.mode == "overlay" and any(p.get("translatedText") for p in res["paragraphs"]):
+        if self.mode == "overlay" and (res.get("translatedImage") or any(p.get("translatedText") for p in res["paragraphs"])):
             self.close_popup()
             self.show_overlay()
         else:
@@ -729,8 +750,9 @@ class App:
     def _copy(self, original):
         res = self.last["result"]
         text = "\n\n".join(p["text"] if original or not p.get("translatedText") else p["translatedText"] for p in res["paragraphs"])
+        img = self.last.get("png") if original else translated_png(res)
         try:
-            set_clipboard(text, result_html(res["paragraphs"], original))
+            set_clipboard(text, result_html(res["paragraphs"], original), img)
         except Exception:  # noqa: BLE001 — clipboard Windows lỗi thì vẫn chép chữ thường
             self.root.clipboard_clear()
             self.root.clipboard_append(text)
@@ -753,10 +775,15 @@ class App:
                 w.destroy()
             self.overlay = None
 
-    def show_overlay(self, original=False):
+    def show_overlay(self, original=False, alpha=None):
+        """Ảnh dịch (cùng ảnh với trang ZEROXAI) phủ đúng vị trí vùng đã chọn: lớp hiển thị riêng, không sửa ứng
+        dụng bên dưới. Thanh công cụ nhỏ bên dưới: Gốc/Bản dịch, độ mờ, chép, kéo để dời, đóng."""
+        res = self.last["result"]
+        png = self.last.get("png") if original else translated_png(res)
+        if png:
+            return self._image_overlay(png, original, alpha)
         self.close_overlay()
         l, t, r, b = self.last["rect"]
-        res = self.last["result"]
         win = tk.Toplevel(self.root)
         win.overrideredirect(True)
         win.attributes("-topmost", True)
@@ -798,6 +825,75 @@ class App:
             w.bind("<Escape>", lambda _e: self.close_overlay())
         bar.focus_force()
         self.overlay = [win, bar]
+
+    def _image_overlay(self, png, original, alpha):
+        from PIL import Image, ImageTk
+
+        self.close_overlay()
+        l, t, r, b = self.last["rect"]
+        alpha = self.state.get("overlay_alpha", 1.0) if alpha is None else alpha
+        im = Image.open(io.BytesIO(png)).convert("RGB")
+        if im.size != (r - l, b - t):  # ảnh gửi đi là đúng vùng chọn theo điểm ảnh vật lý
+            im = im.resize((r - l, b - t), Image.LANCZOS)
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        win.attributes("-alpha", alpha)
+        win.geometry(f"{r - l}x{b - t}+{l}+{t}")
+        photo = ImageTk.PhotoImage(im)
+        lab = tk.Label(win, image=photo, bd=0, cursor="fleur")
+        lab.image = photo
+        lab.pack()
+
+        def start(e):
+            win._drag = (e.x_root - win.winfo_x(), e.y_root - win.winfo_y())
+
+        def move(e):
+            dx, dy = win._drag
+            win.geometry(f"+{e.x_root - dx}+{e.y_root - dy}")
+            place_bar()
+
+        lab.bind("<ButtonPress-1>", start)
+        lab.bind("<B1-Motion>", move)
+        bar = tk.Toplevel(self.root)
+        bar.overrideredirect(True)
+        bar.attributes("-topmost", True)
+        bar.configure(bg=INK)
+
+        def b_(text, cmd):
+            tk.Button(bar, text=text, command=cmd, relief="flat", bg=INK, fg="white", activebackground="#374151",
+                      activeforeground="white", font=(FONT, 9), padx=self.px(7), cursor="hand2").pack(side="left", padx=1, pady=2)
+
+        b_("Bản dịch" if original else "Ảnh gốc", lambda: self.show_overlay(not original, win.attributes("-alpha")))
+        b_("Chép", lambda: (self._copy(original), self._flash_bar(bar)))
+        tk.Label(bar, text="Độ rõ", bg=INK, fg="#9ca3af", font=(FONT, 8)).pack(side="left", padx=(6, 0))
+        sc = tk.Scale(bar, from_=30, to=100, orient="horizontal", showvalue=False, length=self.px(70), bg=INK,
+                      highlightthickness=0, troughcolor="#374151", bd=0, sliderlength=self.px(12),
+                      command=lambda v: win.attributes("-alpha", int(v) / 100))
+        sc.set(int(alpha * 100))
+        sc.pack(side="left", padx=(2, 6))
+        sc.bind("<ButtonRelease-1>", lambda _e: (self.state.__setitem__("overlay_alpha", sc.get() / 100), save_state(self.state)))
+        b_("Dạng chữ", self._to_popup)
+        b_("Chụp tiếp", lambda: (self.close_overlay(), self.start_select()))
+        b_("✕", self.close_overlay)
+
+        def place_bar():
+            vx, vy, vw, vh = virtual_screen()
+            wx, wy, wh = win.winfo_x(), win.winfo_y(), win.winfo_height()
+            by = wy + wh + self.px(6) if wy + wh + self.px(40) < vy + vh else max(vy, wy - self.px(36))
+            bar.geometry(f"+{max(vx, wx)}+{by}")
+
+        win.update_idletasks()
+        place_bar()
+        for w in (win, bar):
+            w.bind("<Escape>", lambda _e: self.close_overlay())
+        bar.focus_force()
+        self.overlay = [win, bar]
+
+    def _flash_bar(self, bar):
+        lab = tk.Label(bar, text="✓ Đã chép", bg=INK, fg="#86efac", font=(FONT, 9))
+        lab.pack(side="left", padx=4)
+        self.root.after(1500, lambda: lab.winfo_exists() and lab.destroy())
 
     def _to_popup(self):
         self.mode = self.state["mode"] = "popup"

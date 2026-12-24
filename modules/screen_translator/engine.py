@@ -327,7 +327,8 @@ def group_paragraphs(blocks, region_w=None):
         if pst["marker"]:  # ký hiệu đầu dòng không đưa cho model dịch; thêm lại vào bản dịch
             lines[0]["text"] = style.split_marker(lines[0]["text"])[1]
         out.append({"id": f"p{i + 1}", "blockIds": p["blockIds"], "text": fix_ocr_text(" ".join(p["_texts"])),
-                    "tagged": fix_ocr_text(_tag_lines(lines, pst)), "boundingBox": p["boundingBox"], "style": pst})
+                    "tagged": fix_ocr_text(_tag_lines(lines, pst)), "boundingBox": p["boundingBox"], "style": pst,
+                    "lineBoxes": list(p["_boxes"])})
     return out
 
 
@@ -624,6 +625,23 @@ def run_pipeline(data: bytes, target: str, *, settings=None, on_state=None, shou
             else:
                 result["paragraphs"].append({**p, "translatedText": None, "status": "not_translated"})
                 result["warnings"].append(f"Đoạn {p['id']} chưa được AI dịch (hiển thị chữ gốc).")
+    if any(p.get("status") == "ok" for p in result["paragraphs"]):
+        step("RENDERING")
+        t = time.perf_counter()
+        try:
+            import base64
+
+            from . import render
+
+            out, info = render.render_translation(img, result["paragraphs"], target)
+            result["translatedImage"] = "data:image/png;base64," + base64.b64encode(render.to_png(out)).decode()
+            result["render"] = info
+            if info["overflowParagraphs"]:
+                result["warnings"].append(f"{info['overflowParagraphs']} đoạn dịch dài hơn khung gốc, chữ được co nhỏ.")
+        except Exception as e:  # noqa: BLE001 — ảnh dịch lỗi vẫn còn bản dịch chữ
+            _log(f"[screen-translator] dựng ảnh dịch lỗi: {e}")
+            result["warnings"].append("Không dựng được ảnh dịch; hiển thị bản dịch dạng chữ.")
+        m["renderMs"] = round((time.perf_counter() - t) * 1000)
     m["totalMs"] = round((time.perf_counter() - t0) * 1000)
     result["processingMetrics"] = m
     return result

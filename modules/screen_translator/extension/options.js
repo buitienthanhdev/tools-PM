@@ -6,7 +6,7 @@ const DEFAULT_SERVER = 'https://sonxit.io.vn';
   const s = await chrome.storage.sync.get(['target', 'mode', 'server']);
   $('target').innerHTML = Object.entries(LANGS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
   $('target').value = s.target || 'vi';
-  $('mode').value = s.mode || 'popup';
+  $('mode').value = s.mode || 'overlay';
   $('server').value = s.server || DEFAULT_SERVER;
   $('target').onchange = () => chrome.storage.sync.set({ target: $('target').value });
   $('mode').onchange = () => chrome.storage.sync.set({ mode: $('mode').value });

@@ -4,7 +4,7 @@
   if (window.__zxST) return; // đã nạp: background gửi tiếp tin 'start'
 
   const LANGS = { vi: 'Tiếng Việt', en: 'English', zh: '中文', ja: '日本語', ko: '한국어', fr: 'Français', de: 'Deutsch', es: 'Español', th: 'ไทย' };
-  const STAGES = { CREATED: 'Đang chuẩn bị…', PREPROCESSING: 'Đang xử lý ảnh…', OCR_PROCESSING: 'Đang đọc chữ…', LANGUAGE_DETECTION: 'Đang nhận diện ngôn ngữ…', TRANSLATING: 'AI đang dịch…', RESULT_MAPPING: 'Đang ghép kết quả…' };
+  const STAGES = { CREATED: 'Đang chuẩn bị…', PREPROCESSING: 'Đang xử lý ảnh…', OCR_PROCESSING: 'Đang đọc chữ…', LANGUAGE_DETECTION: 'Đang nhận diện ngôn ngữ…', TRANSLATING: 'AI đang dịch…', RESULT_MAPPING: 'Đang ghép kết quả…', RENDERING: 'Đang dựng ảnh dịch…' };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // Định dạng gốc của đoạn (server phân tích từ ảnh): phông, cỡ, đậm/nghiêng/gạch chân, màu, canh lề, thụt lề.
   // html của server đã thoát ký tự; chỉ giữ lại thẻ <b><i><u>.
@@ -84,12 +84,12 @@
   const ui = root.getElementById('ui');
 
   let fab = null, sel = null, card = null, ov = null, port = null, last = null, pinned = false;
-  const prefs = { target: 'vi', mode: 'popup', fabPos: null };
+  const prefs = { target: 'vi', mode: 'overlay', fabPos: null }; // kết quả chính: ảnh dịch phủ tại chỗ
 
   async function loadPrefs() {
     const s = await chrome.storage.sync.get(['target', 'mode']);
     const l = await chrome.storage.local.get(['fabPos']);
-    Object.assign(prefs, { target: s.target || 'vi', mode: s.mode || 'popup', fabPos: l.fabPos || null });
+    Object.assign(prefs, { target: s.target || 'vi', mode: s.mode || 'overlay', fabPos: l.fabPos || null });
   }
 
   function connect() {
@@ -273,7 +273,15 @@
     ov = document.createElement('div');
     ov.className = 'ov';
     Object.assign(ov.style, { left: `${doc.x}px`, top: `${doc.y}px`, width: `${rect.w}px`, height: `${rect.h}px` });
-    for (const p of res.paragraphs) {
+    if (!original && res.translatedImage) {
+      // Ảnh dịch (xoá chữ gốc, vẽ bản dịch) phủ đúng vùng đã chọn — lớp riêng, trang web bên dưới không bị sửa
+      const im = document.createElement('img');
+      im.src = res.translatedImage; im.alt = 'Ảnh đã dịch';
+      Object.assign(im.style, { position: 'absolute', left: '0', top: '0', width: `${rect.w}px`, height: `${rect.h}px`, pointerEvents: 'none' });
+      ov.appendChild(im);
+      ui.appendChild(ov);
+    }
+    for (const p of (!original && res.translatedImage) ? [] : res.paragraphs) {
       const bb = p.boundingBox;
       const el = document.createElement('div');
       el.className = 'ovb';
