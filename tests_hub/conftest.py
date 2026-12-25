@@ -9,6 +9,7 @@ os.environ.setdefault("PM_RATE_LIMIT", "0")  # test_security_hardening bật l�
 os.environ.setdefault("PM_MCP_AUTOREFRESH", "0")  # test không gọi mạng tới MCP server bên ngoài
 os.environ.setdefault("PM_MEMORY_SEMANTIC", "0")  # test không gọi Ollama embed
 os.environ.setdefault("PM_MEMORY_EXTRACT", "0")  # test không chạy model rút trích ký ức nền
+os.environ.setdefault("PM_WATCHERS", "0")  # test không chạy luồng theo dõi nền
 
 
 @pytest.fixture(scope="session")

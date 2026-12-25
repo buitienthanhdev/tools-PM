@@ -30,6 +30,7 @@ class BrainStudioModal {
     this._memories = [];
     this._skills = [];
     this._automations = [];
+    this._watchers = [];
     this._lessons = [];
     this._exps = [];
     this._stats = null;
@@ -74,6 +75,9 @@ class BrainStudioModal {
       } else if (this._tab === 'skills') {
         const d = await apiJson('/api/workspace/skills');
         this._skills = d.skills || [];
+      } else if (this._tab === 'watchers') {
+        const d = await apiJson('/api/workspace/watchers');
+        this._watchers = d.watchers || [];
       } else {
         const d = await apiJson('/api/workspace/automations');
         this._automations = d.automations || [];
@@ -198,6 +202,48 @@ class BrainStudioModal {
       `;
     }
 
+    if (this._tab === 'watchers') {
+      const KIND = { page: 'Trang web', news: 'Tin tức', github: 'GitHub', youtube: 'YouTube', value: 'Con số' };
+      const STATUS = { ok: ['Đang canh', 'mac-badge-green'], new: ['Chờ ghi mốc', 'mac-badge-blue'], retrying: ['Đang thử lại', ''], error: ['Lỗi', ''] };
+      const when = (ms) => (ms ? new Date(ms).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '—');
+      const every = (m) => (m % 60 === 0 ? `${m / 60} giờ` : `${m} phút`);
+      return `
+        <div style="font-size:12.5px;color:var(--text-secondary);">
+          Giao cho ZEROXAI canh một nguồn lâu dài — chỉ báo (chuông + cuộc trò chuyện “[Theo dõi] …”) khi có thay đổi đáng chú ý.
+          Có thể nhắn ngay trong chat, ví dụ: <em>“báo tôi khi có tin mới về VinFast”</em>, <em>“theo dõi https://… báo khi có chữ "tuyển kế toán"”</em>,
+          <em>“theo dõi giá vàng SJC ở https://… báo khi trên 160 triệu”</em>, <em>“theo dõi kênh https://youtube.com/@…”</em>.
+        </div>
+        <form id="zsWatchForm" class="zs-form-row">
+          <input class="zs-input" id="zsWatchReq" placeholder="Cần theo dõi gì? (vd: báo tôi khi có tin mới về giá điện)" required />
+          <button type="submit" class="mac-btn mac-btn-primary">+ Giao theo dõi</button>
+        </form>
+        ${this._watchers.length ? this._watchers.map((w) => {
+          const [stLabel, stCls] = w.enabled ? (STATUS[w.status] || STATUS.new) : ['Đang tắt', ''];
+          return `
+          <div class="zs-card">
+            <div style="min-width:0;flex:1;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <strong style="font-size:13.5px;">${esc(w.name)}</strong>
+                <span class="mac-badge" style="font-size:10.5px;">${esc(KIND[w.kind] || w.kind)} · mỗi ${every(w.interval_minutes)}</span>
+                <span class="mac-badge ${stCls}" style="font-size:10.5px;">${stLabel}</span>
+                ${w.alerts ? `<span class="mac-badge mac-badge-blue" style="font-size:10.5px;">🔔 ${w.alerts} lần báo</span>` : ''}
+              </div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:4px;word-break:break-all;">${esc(w.target)}</div>
+              <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">
+                Kiểm tra lần cuối: ${when(w.last_check_at)}${w.last_summary ? ` — ${esc(w.last_summary)}` : ''}
+                ${w.last_error ? `<br><span style="color:#e11d48;">Lỗi: ${esc(w.last_error)} (tự thử lại lúc ${when(w.next_check_at)})</span>` : ''}
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button type="button" class="mac-btn mac-btn-ghost" data-check-watch="${esc(w.id)}" style="font-size:12px;padding:5px 9px;">Kiểm tra ngay</button>
+              <button type="button" class="mac-btn mac-btn-ghost" data-toggle-watch="${esc(w.id)}" data-next-en="${w.enabled ? '0' : '1'}" style="font-size:12px;padding:5px 9px;">${w.enabled ? 'Tắt' : 'Bật'}</button>
+              <button type="button" class="mac-icon-btn" data-del-watch="${esc(w.id)}" title="Xoá theo dõi">${svgIcon('trash', 14, 1.8)}</button>
+            </div>
+          </div>`;
+        }).join('') : `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px;">Chưa có mục theo dõi nào.</div>`}
+      `;
+    }
+
     const projects = workspaceStore.projects || [];
     return `
       <div style="font-size:12.5px;color:var(--text-secondary);">
@@ -264,6 +310,7 @@ class BrainStudioModal {
               <button type="button" class="zs-tab ${this._tab === 'brain' ? 'active' : ''}" data-zs-tab="brain">Kinh nghiệm</button>
               <button type="button" class="zs-tab ${this._tab === 'skills' ? 'active' : ''}" data-zs-tab="skills">Skill Studio</button>
               <button type="button" class="zs-tab ${this._tab === 'automations' ? 'active' : ''}" data-zs-tab="automations">Lịch tự động</button>
+              <button type="button" class="zs-tab ${this._tab === 'watchers' ? 'active' : ''}" data-zs-tab="watchers">Theo dõi</button>
             </div>
           </div>
           <button type="button" class="mac-icon-btn" id="zsCloseBtn" title="Đóng">${svgIcon('x', 15, 2)}</button>
@@ -390,6 +437,54 @@ class BrainStudioModal {
     this._el.querySelectorAll('[data-del-sk]').forEach((b) => {
       b.addEventListener('click', async () => {
         await apiJson(`/api/workspace/skills/${encodeURIComponent(b.dataset.delSk)}`, { method: 'DELETE' });
+        await this._loadCurrent();
+      });
+    });
+
+    // Watcher handlers
+    this._el.querySelector('#zsWatchForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const request = this._el.querySelector('#zsWatchReq')?.value?.trim();
+      if (!request) return;
+      try {
+        const d = await apiJson('/api/workspace/watchers', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request }),
+        });
+        eventBus.emit('toast:show', { message: `Đã giao theo dõi: ${d.description}`, type: 'success' });
+        await this._loadCurrent();
+      } catch (err) {
+        eventBus.emit('toast:show', { message: err.message, type: 'error' });
+      }
+    });
+    this._el.querySelectorAll('[data-check-watch]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        b.textContent = 'Đang kiểm tra…';
+        try {
+          const r = await fetch(`/api/workspace/watchers/${encodeURIComponent(b.dataset.checkWatch)}/check`, { method: 'POST' });
+          const d = await r.json().catch(() => ({}));
+          if (d.ok) {
+            eventBus.emit('toast:show', { message: d.alerted ? `Có thay đổi: ${d.summary} — đã ghi vào Chat` : d.summary, type: 'success' });
+            if (d.alerted) workspaceStore.loadAll().catch(() => {});
+          } else {
+            eventBus.emit('toast:show', { message: d.error || `Lỗi ${r.status}`, type: 'error' });
+          }
+        } finally {
+          await this._loadCurrent();
+        }
+      });
+    });
+    this._el.querySelectorAll('[data-toggle-watch]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await apiJson(`/api/workspace/watchers/${encodeURIComponent(b.dataset.toggleWatch)}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: b.dataset.nextEn === '1' }),
+        });
+        await this._loadCurrent();
+      });
+    });
+    this._el.querySelectorAll('[data-del-watch]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await apiJson(`/api/workspace/watchers/${encodeURIComponent(b.dataset.delWatch)}`, { method: 'DELETE' });
         await this._loadCurrent();
       });
     });

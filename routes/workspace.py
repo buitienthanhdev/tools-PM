@@ -14,7 +14,7 @@ from pathlib import Path
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 from werkzeug.utils import secure_filename
 
-from core import agent_orchestrator, artifacts, auth, automation_runner, config, llm, memory_store, notify, skills_loader, tool_registry
+from core import agent_orchestrator, artifacts, auth, automation_runner, config, llm, memory_store, notify, skills_loader, tool_registry, watchers
 from core.jobs import UPLOAD_DIR
 
 bp = Blueprint("workspace", __name__, url_prefix="/api/workspace")
@@ -26,6 +26,7 @@ os.makedirs(WORKSPACE_DIR, exist_ok=True)
 @bp.record_once
 def _start_auto_scheduler(state):
     automation_runner.start_scheduler(state.app, WORKSPACE_DIR)
+    watchers.start_loop(state.app, WORKSPACE_DIR)
 
 
 def _user_dir():
@@ -761,6 +762,48 @@ def automation_detail_api(auto_id):
     if not it:
         return jsonify({"error": "Không tìm thấy tác vụ tự động"}), 404
     return jsonify({"automation": it})
+
+
+# ── Agent theo dõi ────────────────────────────────────────────
+@bp.route("/watchers", methods=["GET"])
+def list_watchers_api():
+    return jsonify({"watchers": [watchers.public(w) for w in watchers.list_watchers(_user_dir())]})
+
+
+@bp.route("/watchers", methods=["POST"])
+def create_watcher_api():
+    d = request.get_json(silent=True) or {}
+    user = auth.current_user() or {}
+    if not auth.is_account(user):
+        return jsonify({"error": "Cần đăng nhập tài khoản để giao việc theo dõi."}), 403
+    spec = watchers.parse_request(str(d.get("request") or ""))
+    if spec.get("error"):
+        return jsonify({"error": spec["error"]}), 400
+    try:
+        it = watchers.create(_user_dir(), spec, user.get("email") or "", name=str(d.get("name") or ""))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"watcher": watchers.public(it), "description": watchers.describe(it)}), 201
+
+
+@bp.route("/watchers/<wid>", methods=["PATCH", "DELETE"])
+def watcher_detail_api(wid):
+    if request.method == "DELETE":
+        if not watchers.delete(_user_dir(), wid):
+            return jsonify({"error": "Không tìm thấy mục theo dõi"}), 404
+        return jsonify({"ok": True})
+    it = watchers.update(_user_dir(), wid, request.get_json(silent=True) or {})
+    if not it:
+        return jsonify({"error": "Không tìm thấy mục theo dõi"}), 404
+    return jsonify({"watcher": watchers.public(it)})
+
+
+@bp.route("/watchers/<wid>/check", methods=["POST"])
+def check_watcher_api(wid):
+    if not auth.is_account(auth.current_user() or {}):
+        return jsonify({"error": "Cần đăng nhập tài khoản."}), 403
+    res = watchers.check_now(current_app._get_current_object(), _user_dir(), wid)
+    return jsonify(res), (200 if res.get("ok") or res.get("watcher") else 404)
 
 
 @bp.route("/automations/<auto_id>/run", methods=["POST"])

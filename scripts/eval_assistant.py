@@ -30,6 +30,10 @@ FAST_PATH_CASES = [
     ("mỗi sáng 8h tóm tắt tin tức kinh tế", "automation.schedule"),
     ("thứ 2 hằng tuần 9h lập kế hoạch tuần", "automation.schedule"),
     ("hôm qua mình đã hỏi bạn về hợp đồng thuê nhà, nhắc lại giúp", "memory.recall_chats"),
+    ("báo tôi khi có tin mới về VinFast", "watch.manage"),
+    ("theo dõi giá vàng SJC ở https://sjc.com.vn báo khi trên 160 triệu", "watch.manage"),
+    ("theo dõi kênh https://www.youtube.com/@GaExcel", "watch.manage"),
+    ("cách theo dõi công nợ khách hàng", None),
     ("tìm trên mạng lịch nghỉ tết 2027", "web.search"),
     ("giá vàng hôm nay bao nhiêu", "web.search"),
     # Không có fast path → LLM tự lập kế hoạch

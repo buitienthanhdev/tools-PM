@@ -69,6 +69,16 @@ def _is_schedule_request(p: str) -> bool:
     return bool(_SCHED_EXPLICIT.search(p) or _SCHED_LEAD.search(p.strip()))
 
 
+_WATCH_ALERT = re.compile(r"(?:báo|thông báo|nhắc|ping)\s+(?:cho\s+)?(?:tôi|mình|em)\s+(?:ngay\s+)?(?:khi|nếu|lúc|mỗi khi)\s+(?:nào\s+)?"
+                          r"(?:có|giá|tỷ giá|tỉ giá|trang|repo|kênh|video|bài|nó|.{0,40}?(?:vượt|xuống dưới|dưới|trên|thay đổi|cập nhật|mới))")
+_WATCH_LEAD = re.compile(r"^(?:hãy\s+|giúp\s+(?:tôi|mình)\s+|nhờ\s+bạn\s+)?(?:theo dõi|canh|giám sát)\s+(?:giúp\s+)?"
+                         r"(?:(?:trang|link|giá|tỷ giá|tin|kênh|repo)\b|https?://)")
+
+
+def _is_watch_request(p: str) -> bool:
+    return bool(_WATCH_ALERT.search(p) or _WATCH_LEAD.search(p.strip()))
+
+
 def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
     """Fast deterministic planner for single, composite chained, or parallel multi-tool workflows."""
     p = (prompt or "").lower().strip()
@@ -89,6 +99,10 @@ def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
         if any(k in p for k in LEGAL_KEYWORDS):
             steps.append({"tool": "legal.ask", "args": {"question": prompt}})
         return _maybe_append_exports(steps, p, "Tóm tắt & Phân tích trang web")
+
+    # 1a0. Giao việc theo dõi lâu dài ("báo tôi khi có tin mới về X", "theo dõi https://… báo khi trên 160 triệu")
+    if not attachments and _is_watch_request(p):
+        return [{"tool": "watch.manage", "args": {"request": prompt}}]
 
     # 1a. Hẹn lịch tác vụ định kỳ ("mỗi sáng 8h tóm tắt giá vàng") — đứng trước tìm web vì câu hẹn hay chứa "tin tức/giá".
     # Chặt tay: tạo nhầm lịch tốn GPU mỗi ngày, còn "mỗi ngày tôi uống 2 lít nước…" không phải câu hẹn.
@@ -312,7 +326,7 @@ def _llm_plan_tools(model: str, prompt: str, matched_skills: list, ctx: dict):
         "`reach.search` với platform youtube|github|hackernews|news. Facebook/TikTok/X/Reddit cần đăng nhập: không đọc được, "
         "hãy nhờ người dùng dán nội dung.\n"
         "- Câu hỏi về thư viện lập trình, kho GitHub, tài liệu Microsoft: dùng các công cụ `mcp.*` tương ứng.\n"
-        "- Người dùng nhắc tới cuộc trò chuyện cũ: `memory.recall_chats`. Muốn ZEROXAI tự làm việc gì đó định kỳ: `automation.schedule`.\n"
+        "- Người dùng nhắc tới cuộc trò chuyện cũ: `memory.recall_chats`. Muốn ZEROXAI tự làm việc gì đó định kỳ: `automation.schedule`. Muốn được BÁO KHI có thay đổi (tin mới, trang đổi, giá vượt ngưỡng, video/phiên bản mới): `watch.manage`.\n"
         "QUY TẮC LIÊN KẾT CÔNG CỤ:\n"
         "- Bước sau có thể lấy văn bản bước trước bằng `\"$last_output\"` (vd: `doc.create_word`, `doc.create_excel`, `genreport.generate`, `voxcpm.speak`).\n"
         "- Bước xử lý ảnh nối tiếp có thể lấy tệp ảnh bước trước bằng `\"file_id\": \"$last_artifact\"`.\n"
@@ -736,7 +750,7 @@ def _run_agent_inner(
             "react_rounds": react_rounds,
         }
 
-    if len(executed_records) == 1 and all_tools_run[0] in ("legal.ask", "image.inspect", "cv.review", "accounting.extract", "research.deep", "automation.schedule") and ctx["last_output_text"]:
+    if len(executed_records) == 1 and all_tools_run[0] in ("legal.ask", "image.inspect", "cv.review", "accounting.extract", "research.deep", "automation.schedule", "watch.manage") and ctx["last_output_text"]:
         return {
             "content": ctx["last_output_text"],
             "error": None,
