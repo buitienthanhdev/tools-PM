@@ -30,6 +30,9 @@ def _start_auto_scheduler(state):
     from core import briefing
 
     briefing.start_loop(state.app, WORKSPACE_DIR)
+    from core import goals
+
+    goals.start_loop(state.app, WORKSPACE_DIR)
     from core import evals
 
     evals.start_nightly(state.app)
@@ -112,7 +115,7 @@ def _register_workspace_artifact(udir: str, user: dict, orig_name: str, stored_n
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(items[:200], f, ensure_ascii=False, indent=1)
         os.replace(tmp, fp_store)
-    if item["kind"] == "document":
+    if item["kind"] in ("document", "image"):
         from core import knowledge
 
         knowledge.kick(udir)  # bộ não tài liệu: tệp mới tự vào kho, hỏi được ngay sau vài giây
@@ -908,6 +911,72 @@ def check_watcher_api(wid):
         return jsonify({"error": "Cần đăng nhập tài khoản."}), 403
     res = watchers.check_now(current_app._get_current_object(), _user_dir(), wid)
     return jsonify(res), (200 if res.get("ok") or res.get("watcher") else 404)
+
+
+# ── Mục tiêu dài hạn ─────────────────────────────────────────
+@bp.route("/goals", methods=["GET"])
+def list_goals_api():
+    from core import goals
+
+    return jsonify({"goals": [goals.public(g) for g in goals.list_goals(_user_dir())]})
+
+
+@bp.route("/goals", methods=["POST"])
+def create_goal_api():
+    from core import goals
+
+    d = request.get_json(silent=True) or {}
+    user = auth.current_user() or {}
+    if not auth.is_account(user):
+        return jsonify({"error": "Cần đăng nhập tài khoản để giao mục tiêu dài hạn."}), 403
+    spec = goals.parse_request(str(d.get("request") or ""))
+    try:
+        g = goals.create(_user_dir(), spec["objective"], user.get("email") or "", deadline=d.get("deadline") or spec["deadline"])
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"goal": goals.public(g)}), 201
+
+
+@bp.route("/goals/<goal_id>", methods=["PATCH", "DELETE"])
+def goal_detail_api(goal_id):
+    from core import goals
+
+    udir = _user_dir()
+    if request.method == "DELETE":
+        return (jsonify({"ok": True}) if goals.delete(udir, goal_id) else (jsonify({"error": "Không tìm thấy mục tiêu"}), 404))
+    st = str((request.get_json(silent=True) or {}).get("status") or "")
+    if st not in ("active", "paused"):
+        return jsonify({"error": "Trạng thái không hợp lệ"}), 400
+    g = goals.set_status(udir, goal_id, st)
+    return (jsonify({"goal": goals.public(g)}) if g else (jsonify({"error": "Không tìm thấy mục tiêu"}), 404))
+
+
+@bp.route("/goals/<goal_id>/steps/<step_id>", methods=["POST"])
+def goal_step_api(goal_id, step_id):
+    from core import goals
+
+    d = request.get_json(silent=True) or {}
+    g = goals.mark_step(_user_dir(), goal_id, step_id, done=bool(d.get("done", True)), note="Bạn đánh dấu xong" if d.get("done", True) else "")
+    return (jsonify({"goal": goals.public(g)}) if g else (jsonify({"error": "Không tìm thấy bước"}), 404))
+
+
+@bp.route("/goals/<goal_id>/run", methods=["POST"])
+def goal_run_api(goal_id):
+    import threading
+
+    from core import goals
+
+    if not auth.is_account(auth.current_user() or {}):
+        return jsonify({"error": "Cần đăng nhập tài khoản."}), 403
+    udir = _user_dir()
+    g = goals.get(udir, goal_id)
+    if not g:
+        return jsonify({"error": "Không tìm thấy mục tiêu"}), 404
+    s = goals.next_auto_step(g)
+    if not s:
+        return jsonify({"error": "Không còn bước nào ZEROXAI tự làm được lúc này."}), 409
+    threading.Thread(target=goals.run_step, args=(current_app._get_current_object(), udir, goal_id), daemon=True).start()
+    return jsonify({"ok": True, "step": s["n"], "title": s["title"]}), 202
 
 
 @bp.route("/automations/<auto_id>/run", methods=["POST"])

@@ -1382,6 +1382,7 @@ from core import doc_tools as _doc_tools  # noqa: E402
 from core import excel_tools as _excel_tools  # noqa: E402
 
 from core import briefing as _briefing  # noqa: E402
+from core import goals as _goals  # noqa: E402
 from core import knowledge as _knowledge  # noqa: E402
 from core import browser_tools as _browser_tools  # noqa: E402
 from core import mcp_client as _mcp_client  # noqa: E402
@@ -1399,6 +1400,7 @@ TOOLS.update(_watchers.TOOLS)
 TOOLS.update(_recipes.TOOLS)
 TOOLS.update(_briefing.TOOLS)
 TOOLS.update(_knowledge.TOOLS)
+TOOLS.update(_goals.TOOLS)
 
 from modules.games import arena as _arena  # noqa: E402
 

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from flask import current_app
 
-from core import auth, brain, context_bus, experts, knowledge, llm, memory_store, project_rag, reach, recipes, skills_loader, tool_registry
+from core import auth, brain, context_bus, experts, goals, knowledge, llm, memory_store, project_rag, reach, recipes, skills_loader, tool_registry
 from core.jobs import UPLOAD_DIR
 
 LEGAL_KEYWORDS = (
@@ -133,6 +133,12 @@ def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
     # 1a01. Bản tin tổng hợp: xem ngay / bật–tắt bản tin mỗi sáng (đứng trước hẹn lịch vì câu hay có "mỗi sáng")
     if not attachments and re.search(r"\bbản tin\b", p) and not re.search(r"viết|soạn|mẫu|cách làm", p):
         return [{"tool": "briefing.manage", "args": {"request": prompt}}]
+
+    # 1a014. Mục tiêu dài hạn: "mục tiêu: … trước 1/3", "tiến độ mục tiêu", "xong bước 2", "làm bước tiếp theo của mục tiêu"
+    if not attachments:
+        g_op = goals.intent(prompt)
+        if g_op:
+            return [{"tool": "goal.manage", "args": {"request": prompt, "operation": g_op[0], **g_op[1]}}]
 
     # 1a015. Kho tài liệu riêng: "trong tài liệu của tôi …", "file nào nói về …", "ghi chú: …", "kho tài liệu của tôi có gì"
     if not attachments:
@@ -854,7 +860,7 @@ def _run_agent_inner(
             "plan_steps": plan_steps,
         }
 
-    if len(executed_records) == 1 and all_tools_run[0] in ("legal.ask", "image.inspect", "cv.review", "accounting.extract", "research.deep", "automation.schedule", "watch.manage", "games.arena_autoplay", "briefing.manage", "kb.ask") and ctx["last_output_text"]:
+    if len(executed_records) == 1 and all_tools_run[0] in ("legal.ask", "image.inspect", "cv.review", "accounting.extract", "research.deep", "automation.schedule", "watch.manage", "games.arena_autoplay", "briefing.manage", "kb.ask", "goal.manage") and ctx["last_output_text"]:
         return {
             "content": ctx["last_output_text"],
             "error": None,

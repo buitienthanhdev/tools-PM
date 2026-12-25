@@ -142,6 +142,11 @@ def build(user_dir, now=None) -> str:
         if done:
             sec += "\n**Kết quả 24 giờ qua:**\n" + "\n".join(done)
         parts.append(sec)
+    from core import goals
+
+    gl = goals.briefing_section(user_dir, now.date())
+    if gl:
+        parts.append("### 🎯 Mục tiêu dài hạn\n" + "\n".join(gl))
     tasks = _task_section(user_dir)
     if tasks:
         parts.append("### ✅ Việc dự án còn mở\n" + "\n".join(tasks))

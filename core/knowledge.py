@@ -24,6 +24,11 @@ from pathlib import Path
 
 TEXT_EXTS = {".txt", ".md", ".csv", ".json", ".log", ".yaml", ".yml", ".xml", ".html", ".htm", ".srt", ".vtt"}
 DOC_EXTS = {".pdf", ".docx", ".xlsx"} | TEXT_EXTS
+IMG_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+# Ảnh chỉ lấy khi do người dùng tải lên (ảnh ZEROXAI tự vẽ không có chữ cần tra, OCR tốn GPU)
+IMG_SOURCES = {"Upload", "AI Chat"}
+MIN_PAGE_CHARS = 40  # trang PDF ít chữ hơn → coi là trang scan, cần OCR
+MAX_OCR_PAGES = 60
 MAX_FILE_BYTES = 40 * 1024 * 1024
 MAX_CHARS_PER_FILE = 400_000
 MAX_CHUNKS_PER_FILE = 600
@@ -185,6 +190,73 @@ def extract_units(fp):
     return []
 
 
+# ── OCR tài liệu scan & ảnh (EasyOCR vi+en chạy local, qua hàng đợi GPU chung) ──
+def _ocr_on():
+    return os.environ.get("PM_KB_OCR", "1") != "0"
+
+
+def scan_pages(fp):
+    """Trang cần OCR: ảnh → [None]; PDF → các trang gần như không có chữ (bản scan)."""
+    ext = Path(fp).suffix.lower()
+    if ext in IMG_EXTS:
+        return [None]
+    if ext != ".pdf":
+        return []
+    return [p for p, _, t in extract_units(fp) if len((t or "").strip()) < MIN_PAGE_CHARS][:MAX_OCR_PAGES]
+
+
+def _group_lines(results):
+    """[(pts, text, conf)] của EasyOCR → các dòng chữ theo thứ tự đọc (trên→dưới, trái→phải)."""
+    boxes = []
+    for pts, text, _conf in results:
+        ys = [q[1] for q in pts]
+        boxes.append(((min(ys) + max(ys)) / 2, max(ys) - min(ys), min(q[0] for q in pts), str(text)))
+    boxes.sort(key=lambda b: (b[0], b[2]))
+    lines, cur = [], []
+    for b in boxes:
+        if cur and abs(b[0] - cur[-1][0]) > max(b[1], cur[-1][1]) * 0.5:
+            lines.append(cur)
+            cur = []
+        cur.append(b)
+    if cur:
+        lines.append(cur)
+    return "\n".join(" ".join(x[3] for x in sorted(ln, key=lambda x: x[2])) for ln in lines)
+
+
+def _ocr_image(img):
+    from core import ocr_worker
+
+    return _group_lines(ocr_worker.readtext(img))
+
+
+def ocr_file(fp, pages):
+    """[(page|None, chữ)] đọc bằng OCR. Một lượt GPU cho cả tệp."""
+    import numpy as np
+
+    from core import gpu
+
+    out = []
+    with gpu.task("kb-ocr", "easyocr"):
+        if pages == [None]:
+            from PIL import Image
+
+            with Image.open(fp) as im:
+                im = im.convert("RGB")
+                im.thumbnail((2200, 2200))
+                out.append((None, _ocr_image(np.asarray(im))))
+        else:
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz
+            with fitz.open(fp) as pdf:
+                for p in pages:
+                    pix = pdf[p - 1].get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+                    img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)[:, :, :3]
+                    out.append((p, _ocr_image(img)))
+    return out
+
+
 def chunk_file(fp):
     """[{p, loc, t}] — đoạn chữ kèm trang/vị trí để trích dẫn."""
     out, total = [], 0
@@ -248,7 +320,9 @@ def sources(user_dir, files=None):
     out = {}
     for f in files if files is not None else _workspace_files(user_dir):
         stored = f.get("stored_name") or ""
-        if Path(stored).suffix.lower() not in DOC_EXTS or not f.get("id"):
+        ext = Path(stored).suffix.lower()
+        is_img = ext in IMG_EXTS and _ocr_on() and (f.get("source") or "Upload") in IMG_SOURCES
+        if (ext not in DOC_EXTS and not is_img) or not f.get("id"):
             continue
         fp = os.path.join(UPLOAD_DIR, stored)
         try:
@@ -258,7 +332,7 @@ def sources(user_dir, files=None):
         if st.st_size > MAX_FILE_BYTES:
             continue
         out[f["id"]] = {"name": f.get("name") or stored, "url": f.get("url") or f"/uploads/{stored}", "path": fp,
-                        "mtime": int(st.st_mtime), "pdf": stored.lower().endswith(".pdf")}
+                        "mtime": int(st.st_mtime), "pdf": ext == ".pdf", "img": is_img}
     for n in list_notes(user_dir):
         d = datetime.fromtimestamp(n["created_at"] / 1000).strftime("%d/%m/%Y")
         out["note_" + n["id"]] = {"name": f"Ghi chú {d}", "url": "", "path": None, "mtime": n["created_at"], "note_text": n["text"]}
@@ -319,13 +393,19 @@ def sync(user_dir, files=None, budget=None, embed=True):
             if over():
                 pending += 1
                 continue
+            scans = []
             try:
-                chunks = [{"p": None, "loc": None, "t": p} for _, p in _chunks(s["note_text"])] if s.get("note_text") else chunk_file(s["path"])
-                status = "ok" if chunks else "empty"
+                if s.get("note_text"):
+                    chunks = [{"p": None, "loc": None, "t": p} for _, p in _chunks(s["note_text"])]
+                else:
+                    chunks = [] if s.get("img") else chunk_file(s["path"])
+                    scans = scan_pages(s["path"]) if _ocr_on() else []
+                status = "ok" if chunks else ("ocr_pending" if scans else "empty")
             except Exception:
                 chunks, status = [], "error"
             idx["chunks"][sid] = chunks
-            idx["files"][sid] = {"name": s["name"], "mtime": s["mtime"], "n": len(chunks), "status": status, "vec": False}
+            idx["files"][sid] = {"name": s["name"], "mtime": s["mtime"], "n": len(chunks), "status": status, "vec": False,
+                                 "ocr": "pending" if scans else None, "ocr_pages": scans}
             try:
                 os.remove(_vec_path(user_dir, sid))
             except OSError:
@@ -333,6 +413,32 @@ def sync(user_dir, files=None, budget=None, embed=True):
             changed = True
         if changed:
             _save_index(user_dir, idx)
+        # Lượt 1b: OCR trang scan / ảnh — chậm (GPU) nên chỉ chạy nền, không bắt người dùng chờ
+        ocr_todo = [sid for sid, m in idx["files"].items() if m.get("ocr") == "pending" and sid in src]
+        if budget is None and ocr_todo and _ocr_on():
+            for sid in ocr_todo:
+                m, s = idx["files"][sid], src[sid]
+                try:
+                    got = ocr_file(s["path"], m.get("ocr_pages") or [None])
+                except Exception as e:
+                    print(f"[kb] OCR lỗi {s['name']}: {e}")
+                    m["ocr"] = "error"
+                    _save_index(user_dir, idx)
+                    continue
+                extra = []
+                for page, text in got:
+                    loc = f"trang {page} (scan)" if page else "ảnh (OCR)"
+                    extra += [{"p": page, "loc": loc, "t": piece, "ocr": True} for _, piece in _chunks(text.strip()) if len(piece) >= 3]
+                chunks = sorted(idx["chunks"].get(sid, []) + extra, key=lambda c: c.get("p") or 0)[:MAX_CHUNKS_PER_FILE]
+                idx["chunks"][sid] = chunks
+                m.update(ocr="done", n=len(chunks), status="ok" if chunks else "empty", vec=False)
+                try:
+                    os.remove(_vec_path(user_dir, sid))
+                except OSError:
+                    pass
+                _save_index(user_dir, idx)
+        else:
+            pending += len(ocr_todo)
         # Lượt 2: vector ngữ nghĩa
         todo = [sid for sid, m in idx["files"].items() if m.get("n") and not m.get("vec")]
         can = bool(embed and todo and _can_embed())
@@ -535,6 +641,8 @@ def status(user_dir, files=None):
     return {"sources": len(src), "indexed": len(ok), "chunks": sum(m.get("n", 0) for m in ok),
             "semantic": sum(1 for m in ok if m.get("vec")), "notes": sum(1 for s in src if s.startswith("note_")),
             "unreadable": [m["name"] for m in idx["files"].values() if m.get("status") in ("empty", "error")][:10],
+            "ocr_pending": sum(1 for m in idx["files"].values() if m.get("ocr") == "pending"),
+            "scanned": sum(1 for m in ok if m.get("ocr") == "done"),
             "names": [m["name"] for m in ok][:30]}
 
 
@@ -589,12 +697,16 @@ def _tool_kb(args: dict, ctx: dict):
                     "(hoặc đính kèm trong chat) — ZEROXAI tự đánh chỉ mục, sau đó hỏi \"trong tài liệu của tôi …\". Ghi chú nhanh: \"ghi chú: …\"."}
         txt = (f"**Kho tài liệu riêng:** {s['indexed']}/{s['sources']} nguồn đã đánh chỉ mục ({s['chunks']} đoạn, "
                f"{s['semantic']} nguồn có tìm theo ngữ nghĩa, {s['notes']} ghi chú).")
-        if st_sync["pending"]:
+        if s["scanned"]:
+            txt += f"\n{s['scanned']} nguồn là bản scan/ảnh đã đọc bằng OCR (chữ có thể sai vài chỗ — đối chiếu bản gốc khi cần)."
+        if s["ocr_pending"]:
+            txt += f"\nĐang đọc {s['ocr_pending']} tệp scan/ảnh bằng OCR chạy nền — vài phút nữa hỏi lại."
+        elif st_sync["pending"]:
             txt += f"\nĐang đánh chỉ mục nền thêm {st_sync['pending']} nguồn."
         if s["names"]:
             txt += "\n\n" + "\n".join(f"- {n}" for n in s["names"])
         if s["unreadable"]:
-            txt += "\n\nKhông trích được chữ (có thể là ảnh scan — hãy OCR trước): " + ", ".join(s["unreadable"])
+            txt += "\n\nKhông đọc được chữ (tệp trống hoặc ảnh không có chữ): " + ", ".join(s["unreadable"])
         return {"ok": True, "summary": "Trạng thái kho tài liệu", "output_text": txt}
 
     hits = search(udir, _strip_cmd(q), files, top_k=int(args.get("top_k") or 6))
@@ -602,6 +714,8 @@ def _tool_kb(args: dict, ctx: dict):
         s = status(udir, files)
         msg = ("Kho tài liệu riêng của bạn đang trống — tải tệp lên mục **Tệp & Tài nguyên** rồi hỏi lại." if not s["sources"]
                else f"Không tìm thấy đoạn nào khớp trong {s['indexed']} tài liệu của bạn. Thử diễn đạt khác hoặc dùng từ khoá có trong tài liệu.")
+        if s["ocr_pending"]:
+            msg += f" ({s['ocr_pending']} tệp scan/ảnh đang được đọc bằng OCR chạy nền — vài phút nữa hỏi lại.)"
         return {"ok": True, "summary": "Không thấy trong kho", "output_text": msg}
     cites = [{"n": i, "file": h["name"], "loc": h["loc"], "url": h["url"], "score": h["score"]} for i, h in enumerate(hits, 1)]
     ctx_txt = "\n\n".join(f"[{i}] ({cite_label(h)})\n{h['text']}" for i, h in enumerate(hits, 1))
@@ -636,6 +750,7 @@ TOOLS = {
         "description": ("KHO TÀI LIỆU RIÊNG của người dùng (mọi tệp đã tải lên/đã tạo + ghi chú): hỏi đáp có trích dẫn đúng trang "
                         "('trong tài liệu của tôi … ', 'file nào nói về …'), xem kho có gì (status), lưu ghi chú (note)."),
         "params": {"question": "câu hỏi / câu yêu cầu nguyên văn", "operation": "ask|status|note (tuỳ chọn)", "text": "nội dung ghi chú (note)"},
+        "risk": {"note": 1},
         "handler": _tool_kb,
     },
 }

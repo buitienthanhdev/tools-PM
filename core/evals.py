@@ -53,6 +53,11 @@ FAST_PATH_CASES = [
     ("ghi chú: họp khách hàng ABC dời sang thứ 6", "kb.ask"),
     ("kho tài liệu của tôi có gì", "kb.ask"),
     ("viết tài liệu hướng dẫn sử dụng phần mềm", None),
+    ("mục tiêu: chuẩn bị ra mắt dòng sơn chống thấm mới trước 1/3/2027", "goal.manage"),
+    ("tiến độ mục tiêu ra mắt sơn tới đâu rồi", "goal.manage"),
+    ("xong bước 2 của mục tiêu ra mắt sơn", "goal.manage"),
+    ("làm bước tiếp theo của mục tiêu", "goal.manage"),
+    ("mục tiêu doanh số quý 3 nên đặt bao nhiêu là hợp lý", None),
     ("tìm trên mạng lịch nghỉ tết 2027", "web.search"),
     ("giá vàng hôm nay bao nhiêu", "web.search"),
     # Không có fast path → LLM tự lập kế hoạch

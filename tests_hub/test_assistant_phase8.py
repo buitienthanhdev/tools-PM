@@ -238,7 +238,9 @@ def test_upload_route_kicks_indexing(tmp_path, monkeypatch):
     r = c.post("/api/workspace/files", data={"file": (io.BytesIO(b"bao cao"), "bao_cao.txt")}, content_type="multipart/form-data")
     assert r.status_code == 201 and len(kicked) == 1
     c.post("/api/workspace/files", data={"file": (io.BytesIO(b"\x89PNG"), "anh.png")}, content_type="multipart/form-data")
-    assert len(kicked) == 1  # ảnh không vào kho chữ
+    assert len(kicked) == 2  # ảnh tải lên cũng vào kho (đọc chữ bằng OCR)
+    c.post("/api/workspace/files", data={"file": (io.BytesIO(b"ID3"), "nhac.mp3")}, content_type="multipart/form-data")
+    assert len(kicked) == 2
 
 
 # ── 8B: Trợ lý giọng nói ─────────────────────────────────────

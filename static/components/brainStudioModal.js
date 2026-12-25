@@ -81,6 +81,9 @@ class BrainStudioModal {
       } else if (this._tab === 'watchers') {
         const d = await apiJson('/api/workspace/watchers');
         this._watchers = d.watchers || [];
+      } else if (this._tab === 'goals') {
+        const d = await apiJson('/api/workspace/goals');
+        this._goals = (d.goals || []).filter((g) => g.status !== 'cancelled');
       } else {
         const d = await apiJson('/api/workspace/automations');
         this._automations = d.automations || [];
@@ -272,6 +275,52 @@ class BrainStudioModal {
       `;
     }
 
+    if (this._tab === 'goals') {
+      const ST = { active: ['Đang chạy', 'mac-badge-green'], paused: ['Tạm dừng', ''], done: ['Hoàn thành', 'mac-badge-blue'] };
+      const ICON = { todo: '⬜', running: '⏳', done: '✅', skipped: '⏭️', needs_approval: '⚠️', error: '❌', blocked: '⛔' };
+      const dmy = (iso) => (iso ? iso.split('-').reverse().slice(0, 2).join('/') : '—');
+      return `
+        <div style="font-size:12.5px;color:var(--text-secondary);">
+          Giao một mục tiêu nhiều ngày — ZEROXAI chia thành các bước, <strong>🤖 tự làm</strong> phần chuẩn bị (nghiên cứu, soạn tài liệu, lập bảng…) mỗi ngày một bước,
+          nhắc <strong>👤 việc của bạn</strong> khi tới hạn và báo tiến độ ở chuông + bản tin sáng. Nhắn trong chat cũng được:
+          <em>“mục tiêu: chuẩn bị ra mắt sơn chống thấm mới trước 1/3”</em>, <em>“xong bước 2”</em>, <em>“tiến độ mục tiêu”</em>.
+        </div>
+        <form id="zsGoalForm" class="zs-form-row">
+          <input class="zs-input" id="zsGoalReq" placeholder="Mục tiêu dài hạn (vd: tăng 1.000 khách đăng ký bản tin trong 2 tháng)" required />
+          <input class="zs-input" id="zsGoalDl" type="date" title="Hạn chót (tuỳ chọn)" style="max-width:150px;" />
+          <button type="submit" class="mac-btn mac-btn-primary" id="zsGoalBtn">+ Giao mục tiêu</button>
+        </form>
+        ${this._goals?.length ? this._goals.map((g) => {
+          const [d, n] = g.progress || [0, 0];
+          const [stLabel, stCls] = ST[g.status] || [g.status, ''];
+          return `
+          <div class="zs-card" style="flex-direction:column;align-items:stretch;">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <strong style="font-size:13.5px;flex:1;min-width:160px;">🎯 ${esc(g.title)}</strong>
+              <span class="mac-badge ${stCls}" style="font-size:10.5px;">${stLabel}</span>
+              <span class="mac-badge" style="font-size:10.5px;">${d}/${n} bước${g.deadline ? ` · hạn ${dmy(g.deadline)}/${g.deadline.slice(0, 4)}` : ''}</span>
+              ${g.next_auto && g.status === 'active' ? `<button type="button" class="mac-btn mac-btn-ghost" data-run-goal="${esc(g.id)}" style="font-size:12px;padding:5px 9px;">Làm bước tiếp ngay</button>` : ''}
+              ${g.status !== 'done' ? `<button type="button" class="mac-btn mac-btn-ghost" data-pause-goal="${esc(g.id)}" data-next="${g.status === 'paused' ? 'active' : 'paused'}" style="font-size:12px;padding:5px 9px;">${g.status === 'paused' ? 'Chạy tiếp' : 'Tạm dừng'}</button>` : ''}
+              <button type="button" class="mac-icon-btn" data-del-goal="${esc(g.id)}" title="Xoá mục tiêu">${svgIcon('trash', 14, 1.8)}</button>
+            </div>
+            <div style="height:6px;border-radius:4px;background:var(--bg-surface-secondary);margin:8px 0 6px;overflow:hidden;">
+              <div style="height:100%;width:${n ? Math.round((d / n) * 100) : 0}%;background:var(--accent-primary);"></div>
+            </div>
+            ${(g.steps || []).map((s) => `
+              <div style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;padding:3px 0;">
+                <span title="${esc(s.status)}">${ICON[s.status] || '⬜'}</span>
+                <div style="flex:1;min-width:0;">
+                  <div><strong>${s.n}.</strong> ${s.kind === 'auto' ? '🤖' : '👤'} ${esc(s.title)} <span style="color:var(--text-muted);">· hạn ${dmy(s.due)}</span></div>
+                  ${s.result ? `<div style="color:var(--text-muted);font-size:11.5px;margin-top:2px;">${esc(s.result)}</div>` : ''}
+                </div>
+                ${s.status === 'blocked' && s.kind === 'auto' ? `<button type="button" class="mac-btn mac-btn-ghost" data-step-goal="${esc(g.id)}" data-step="${esc(s.id)}" data-done="0" style="font-size:11.5px;padding:3px 8px;">Làm lại</button>` : ''}
+                ${s.status === 'running' ? '' : `<button type="button" class="mac-btn mac-btn-ghost" data-step-goal="${esc(g.id)}" data-step="${esc(s.id)}" data-done="${['done', 'skipped'].includes(s.status) ? '0' : '1'}" style="font-size:11.5px;padding:3px 8px;">${['done', 'skipped'].includes(s.status) ? 'Bỏ đánh dấu' : 'Đã xong'}</button>`}
+              </div>`).join('')}
+          </div>`;
+        }).join('') : `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px;">Chưa có mục tiêu dài hạn nào.</div>`}
+      `;
+    }
+
     const projects = workspaceStore.projects || [];
     return `
       <div style="font-size:12.5px;color:var(--text-secondary);">
@@ -340,6 +389,7 @@ class BrainStudioModal {
               <button type="button" class="zs-tab ${this._tab === 'automations' ? 'active' : ''}" data-zs-tab="automations">Lịch tự động</button>
               <button type="button" class="zs-tab ${this._tab === 'watchers' ? 'active' : ''}" data-zs-tab="watchers">Theo dõi</button>
               <button type="button" class="zs-tab ${this._tab === 'recipes' ? 'active' : ''}" data-zs-tab="recipes">Quy trình</button>
+              <button type="button" class="zs-tab ${this._tab === 'goals' ? 'active' : ''}" data-zs-tab="goals">Mục tiêu</button>
             </div>
           </div>
           <button type="button" class="mac-icon-btn" id="zsCloseBtn" title="Đóng">${svgIcon('x', 15, 2)}</button>
@@ -522,6 +572,60 @@ class BrainStudioModal {
     this._el.querySelectorAll('[data-del-watch]').forEach((b) => {
       b.addEventListener('click', async () => {
         await apiJson(`/api/workspace/watchers/${encodeURIComponent(b.dataset.delWatch)}`, { method: 'DELETE' });
+        await this._loadCurrent();
+      });
+    });
+
+    // Goal handlers
+    this._el.querySelector('#zsGoalForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const request = this._el.querySelector('#zsGoalReq')?.value?.trim();
+      const deadline = this._el.querySelector('#zsGoalDl')?.value || null;
+      if (!request) return;
+      const btn = this._el.querySelector('#zsGoalBtn');
+      if (btn) { btn.disabled = true; btn.textContent = 'Đang lập kế hoạch…'; }
+      try {
+        const d = await apiJson('/api/workspace/goals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request, deadline }) });
+        eventBus.emit('toast:show', { message: `Đã lập kế hoạch ${d.goal.steps.length} bước cho “${d.goal.title}”`, type: 'success' });
+        await this._loadCurrent();
+      } catch (err) {
+        eventBus.emit('toast:show', { message: err.message, type: 'error' });
+        if (btn) { btn.disabled = false; btn.textContent = '+ Giao mục tiêu'; }
+      }
+    });
+    this._el.querySelectorAll('[data-run-goal]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          const d = await apiJson(`/api/workspace/goals/${encodeURIComponent(b.dataset.runGoal)}/run`, { method: 'POST' });
+          eventBus.emit('toast:show', { message: `Đang làm bước ${d.step}: ${d.title} — xong sẽ báo ở chuông`, type: 'success' });
+          setTimeout(() => this._tab === 'goals' && this._el && this._loadCurrent(), 1500);
+        } catch (err) {
+          eventBus.emit('toast:show', { message: err.message, type: 'error' });
+          b.disabled = false;
+        }
+      });
+    });
+    this._el.querySelectorAll('[data-pause-goal]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await apiJson(`/api/workspace/goals/${encodeURIComponent(b.dataset.pauseGoal)}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: b.dataset.next }),
+        }).catch((err) => eventBus.emit('toast:show', { message: err.message, type: 'error' }));
+        await this._loadCurrent();
+      });
+    });
+    this._el.querySelectorAll('[data-del-goal]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!window.confirm('Xoá mục tiêu này? Kết quả các bước vẫn còn trong cuộc trò chuyện của mục tiêu.')) return;
+        await apiJson(`/api/workspace/goals/${encodeURIComponent(b.dataset.delGoal)}`, { method: 'DELETE' });
+        await this._loadCurrent();
+      });
+    });
+    this._el.querySelectorAll('[data-step-goal]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await apiJson(`/api/workspace/goals/${encodeURIComponent(b.dataset.stepGoal)}/steps/${encodeURIComponent(b.dataset.step)}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ done: b.dataset.done === '1' }),
+        }).catch((err) => eventBus.emit('toast:show', { message: err.message, type: 'error' }));
         await this._loadCurrent();
       });
     });
