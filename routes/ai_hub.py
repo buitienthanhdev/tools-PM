@@ -357,12 +357,12 @@ def _mcp_name(dot_name: str) -> str:
 
 def _resolve_tool_name(raw_name: str) -> str | None:
     name = (raw_name or "").strip()
-    if name in tool_registry.TOOLS:
+    if name in tool_registry.TOOLS and not tool_registry.TOOLS[name].get("external"):
         return name
-    for k in tool_registry.TOOLS:
-        if _mcp_name(k) == name:
+    for k, spec in tool_registry.TOOLS.items():
+        if _mcp_name(k) == name and not spec.get("external"):
             return k
-    return None
+    return None  # tool của MCP bên thứ ba không xuất ngược ra cổng AI của ZEROXAI
 
 
 def _public_tool_list() -> list[dict]:
@@ -371,7 +371,7 @@ def _public_tool_list() -> list[dict]:
     base = _base_url()
     items = []
     for dot_name, spec in tool_registry.TOOLS.items():
-        if dot_name == "ui.open_module":
+        if dot_name == "ui.open_module" or spec.get("external"):
             continue
         mcp_id = _mcp_name(dot_name)
         schema = TOOL_JSON_SCHEMAS.get(
@@ -762,6 +762,58 @@ def ai_hub_tools():
             "tools": tools,
         }
     )
+
+
+# ── MCP bên ngoài mà ZEROXAI dùng (client) — chỉ admin thêm/sửa/xoá ──
+@bp.route("/api/ai/mcp/servers", methods=["GET"])
+def mcp_servers_list():
+    from core import mcp_client
+
+    admin = auth.real_admin()
+    return jsonify({"ok": True, "admin": admin, "servers": mcp_client.overview(admin)})
+
+
+@bp.route("/api/ai/mcp/servers", methods=["POST"])
+def mcp_servers_upsert():
+    from core import mcp_client
+
+    if not auth.real_admin():
+        return jsonify({"ok": False, "error": "Chỉ quản trị viên mới thêm/sửa MCP server."}), 403
+    try:
+        srv = mcp_client.upsert_server(request.get_json(silent=True) or {})
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    report = mcp_client.refresh(only=srv["id"]) if srv["enabled"] else {}
+    return jsonify({"ok": True, "server": srv["id"], "refresh": report, "servers": mcp_client.overview(True)})
+
+
+@bp.route("/api/ai/mcp/servers/<sid>", methods=["DELETE"])
+def mcp_servers_delete(sid):
+    from core import mcp_client
+
+    if not auth.real_admin():
+        return jsonify({"ok": False, "error": "Chỉ quản trị viên mới gỡ MCP server."}), 403
+    mcp_client.remove_server(sid)
+    mcp_client.register(tool_registry.TOOLS)
+    return jsonify({"ok": True, "servers": mcp_client.overview(True)})
+
+
+@bp.route("/api/ai/mcp/refresh", methods=["POST"])
+def mcp_servers_refresh():
+    from core import mcp_client
+
+    if not auth.real_admin():
+        return jsonify({"ok": False, "error": "Chỉ quản trị viên mới làm mới MCP."}), 403
+    return jsonify({"ok": True, "refresh": mcp_client.refresh(), "servers": mcp_client.overview(True)})
+
+
+@bp.route("/api/ai/mcp/audit", methods=["GET"])
+def mcp_audit():
+    from core import mcp_client
+
+    if not auth.real_admin():
+        return jsonify({"ok": False, "error": "Chỉ quản trị viên mới xem nhật ký MCP."}), 403
+    return jsonify({"ok": True, "entries": mcp_client.audit_tail(200)})
 
 
 @bp.route("/api/ai/upload", methods=["POST"])

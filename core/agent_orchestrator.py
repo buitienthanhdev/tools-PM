@@ -62,6 +62,12 @@ def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
             steps.append({"tool": "legal.ask", "args": {"question": prompt}})
         return _maybe_append_exports(steps, p, "Tóm tắt & Phân tích trang web")
 
+    # 1b. Deep Research nhiều nguồn có trích dẫn (không áp dụng khi đang hỏi về tệp đính kèm)
+    research_kw = ("nghiên cứu", "tìm hiểu sâu", "tìm hiểu kỹ", "deep research", "tổng hợp nhiều nguồn",
+                   "tổng hợp từ nhiều nguồn", "phân tích chuyên sâu", "so sánh chi tiết", "báo cáo thị trường")
+    if not attachments and any(k in p for k in research_kw):
+        return _maybe_append_exports([{"tool": "research.deep", "args": {"question": prompt}}], p, f"Báo cáo nghiên cứu: {prompt[:60]}")
+
     # 2. Real Web Search (+ optional Excel / Word / Voice chaining)
     web_search_kw = (
         "tìm trên mạng", "tìm kiếm web", "tìm kiếm trên mạng", "tra google", "search web",
@@ -217,7 +223,7 @@ def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
     return None
 
 
-def _sanitize_planned_steps(steps: list, ctx: dict, max_steps: int = 4) -> list:
+def _sanitize_planned_steps(steps: list, ctx: dict, max_steps: int = 6) -> list:
     valid = [s for s in (steps or []) if isinstance(s, dict) and s.get("tool") in tool_registry.TOOLS][:max_steps]
     if not tool_registry._resolve_file_from_ctx(ctx, kind="image"):
         valid = [s for s in valid if s.get("tool") not in ("image.process", "image.inspect")]
@@ -251,7 +257,9 @@ def _llm_plan_tools(model: str, prompt: str, matched_skills: list, ctx: dict):
 
     planner_prompt = (
         "Bạn là Bộ lập kế hoạch đa công cụ (Multi-Tool ReAct Planner) của ZEROXAI.\n"
-        "Hãy chọn chuỗi công cụ tối ưu (tối đa 4 bước) để giải quyết trọn vẹn yêu cầu người dùng.\n"
+        "Hãy chọn chuỗi công cụ tối ưu (tối đa 6 bước) để giải quyết trọn vẹn yêu cầu người dùng.\n"
+        "- Cần tìm hiểu kỹ/so sánh/số liệu mới từ nhiều nguồn: dùng `research.deep`. Trang web động (web.fetch_page đọc không ra): dùng `browser.read`.\n"
+        "- Câu hỏi về thư viện lập trình, kho GitHub, tài liệu Microsoft: dùng các công cụ `mcp.*` tương ứng.\n"
         "QUY TẮC LIÊN KẾT CÔNG CỤ:\n"
         "- Bước sau có thể lấy văn bản bước trước bằng `\"$last_output\"` (vd: `doc.create_word`, `doc.create_excel`, `genreport.generate`, `voxcpm.speak`).\n"
         "- Bước xử lý ảnh nối tiếp có thể lấy tệp ảnh bước trước bằng `\"file_id\": \"$last_artifact\"`.\n"
@@ -274,7 +282,7 @@ def _llm_plan_tools(model: str, prompt: str, matched_skills: list, ctx: dict):
             retries=1,
         )
         steps = plan.get("steps") if isinstance(plan, dict) else []
-        return _sanitize_planned_steps(steps, ctx, max_steps=4)
+        return _sanitize_planned_steps(steps, ctx, max_steps=6)
     except Exception:
         return []
 
@@ -296,6 +304,9 @@ def _compute_followup_steps(
     for tname, _targs, res in executed_records:
         if tname == "legal.ask" and (not res.get("ok") or res.get("no_grounding")) and "web.search" not in used_tools:
             followups.append({"tool": "web.search", "args": {"query": f"quy định pháp luật Việt Nam {prompt[:160]}", "max_results": 5}})
+        elif tname == "web.fetch_page" and (not res.get("ok") or len(res.get("output_text") or "") < 600) \
+                and "browser.read" not in used_tools and _targs.get("url"):
+            followups.append({"tool": "browser.read", "args": {"url": _targs["url"]}})  # trang dựng bằng JavaScript
         elif tname == "project.search_knowledge" and not res.get("ok") and "doc.read" not in used_tools:
             if tool_registry._resolve_file_from_ctx(ctx, kind=None):
                 followups.append({"tool": "doc.read", "args": {}})
@@ -304,25 +315,26 @@ def _compute_followup_steps(
         return [
             s for s in followups
             if (s["tool"], json.dumps(s.get("args") or {}, sort_keys=True, ensure_ascii=False)) not in already_called
-        ][:2]
+        ][:3]
 
     # 2. LLM Multi-Hop Reflection (only when prompt asks for multi-stage reasoning or a step failed)
     p_low = (prompt or "").lower()
     multihop_cues = ("sau đó", "rồi ", "tiếp theo", "đối chiếu", "so sánh với", "kiểm chứng", "kết hợp", "tính tổng", "chênh lệch")
     any_failed = any(not r.get("ok") for _, _, r in executed_records)
-    if round_idx > 1 or not model or (not any_failed and not any(c in p_low for c in multihop_cues)):
+    chained_mcp = any(t.startswith("mcp.") for t in used_tools)  # tool MCP thường phải gọi nối (tra mã thư viện → đọc tài liệu)
+    if round_idx > 2 or not model or (not any_failed and not chained_mcp and not any(c in p_low for c in multihop_cues)):
         return []
 
     obs_digest = "\n".join(
-        f"- {t}: {'OK' if r.get('ok') else 'LỖI'} | {(r.get('output_text') or r.get('error') or '')[:900]}"
-        for t, _, r in executed_records
+        f"- {t} {json.dumps(a, ensure_ascii=False)[:200]}: {'OK' if r.get('ok') else 'LỖI'} | {(r.get('output_text') or r.get('error') or '')[:900]}"
+        for t, a, r in executed_records
     )
     catalog = [t for t in tool_registry.catalog_for_llm(ctx.get("user")) if t["name"] != "ui.open_module"]
     reflect_prompt = (
         "Bạn là Bộ phản tư (ReAct Critic & Follow-up Planner) của ZEROXAI.\n"
         "Xem yêu cầu gốc và kết quả các công cụ vừa chạy ở Vòng 1. Nếu ĐÃ ĐỦ dữ liệu và tệp để trả lời trọn vẹn, trả về `{\"steps\": []}`.\n"
         "Nếu CÒN THIẾU bước tiếp theo (ví dụ: cần tính toán Python trên số liệu vừa đọc, cần tra cứu thêm luật/web cho điều khoản vừa trích xuất, hoặc xuất file Word/Excel mà Vòng 1 chưa làm), "
-        "hãy trả về tối đa 2 bước bổ sung dạng `{\"steps\": [{\"tool\": \"...\", \"args\": {...}}]}`.\n"
+        "hãy trả về tối đa 3 bước bổ sung dạng `{\"steps\": [{\"tool\": \"...\", \"args\": {...}}]}`.\n"
         "KHÔNG lặp lại đúng công cụ + tham số đã chạy thành công.\n"
         f"Danh mục công cụ:\n{json.dumps(catalog, ensure_ascii=False)}"
     )
@@ -339,7 +351,7 @@ def _compute_followup_steps(
             name="zeroxai-reflect",
             retries=0,
         )
-        raw_steps = _sanitize_planned_steps(out.get("steps") if isinstance(out, dict) else [], ctx, max_steps=2)
+        raw_steps = _sanitize_planned_steps(out.get("steps") if isinstance(out, dict) else [], ctx, max_steps=3)
         return [
             s for s in raw_steps
             if (s["tool"], json.dumps(s.get("args") or {}, sort_keys=True, ensure_ascii=False)) not in already_called
@@ -363,6 +375,25 @@ def _can_run_parallel(plan: list) -> bool:
         if idx > 0 and tname == "legal.ask" and any(s.get("tool") in ("doc.read", "image.inspect", "web.fetch_page") for s in plan[:idx]):
             return False
     return True
+
+
+def _verify_answer(model, prompt, observations, draft) -> list:
+    """Người kiểm định: trả danh sách lỗi cụ thể của bản nháp so với kết quả công cụ (rỗng = đạt)."""
+    obs = "\n\n".join(observations)[:24000]
+    out = llm.chat_json(model, [
+        {"role": "system", "content": (
+            "Bạn là người kiểm định câu trả lời của trợ lý AI. Đối chiếu BẢN NHÁP với KẾT QUẢ CÔNG CỤ và YÊU CẦU. Chỉ báo lỗi THẬT, cụ thể:\n"
+            "1) số liệu/khẳng định quan trọng không có hoặc trái với kết quả công cụ;\n"
+            "2) bỏ sót phần người dùng yêu cầu mà kết quả công cụ có dữ liệu để trả lời;\n"
+            "3) nói đã tạo tệp/chạy công cụ mà kết quả không có.\n"
+            "Không bắt bẻ văn phong, độ dài hay kiến thức phổ thông hiển nhiên. "
+            'Chỉ trả JSON: {"ok": true, "issues": []} hoặc {"ok": false, "issues": ["lỗi 1", "lỗi 2"]}')},
+        {"role": "user", "content": f"YÊU CẦU: {prompt}\n\nKẾT QUẢ CÔNG CỤ:\n{obs}\n\nBẢN NHÁP:\n{draft[:12000]}"},
+    ], temperature=0.0, num_predict=600, timeout=90, name="zeroxai-verify", retries=1)
+    if not isinstance(out, dict):
+        return []
+    issues = [str(i).strip()[:300] for i in (out.get("issues") or []) if str(i).strip()][:6]
+    return [] if out.get("ok") is True else issues
 
 
 _AGENT_META = {
@@ -435,6 +466,7 @@ def _run_agent_inner(
         "register_artifact": register_artifact,
         "last_artifact": None,
         "last_output_text": "",
+        "emit": emit,  # tool chạy lâu (research.deep) báo tiến độ từng bước
     }
 
     # Step 0: Long-term Memory auto-capture
@@ -556,7 +588,7 @@ def _run_agent_inner(
                 seen_tool_routes.add(st["route"])
                 suggested_tools.append(st)
 
-    while current_plan and react_rounds < 3:
+    while current_plan and react_rounds < 4:
         if cancel_event is not None and cancel_event.is_set():
             break
         react_rounds += 1
@@ -635,7 +667,7 @@ def _run_agent_inner(
             "react_rounds": react_rounds,
         }
 
-    if len(executed_records) == 1 and all_tools_run[0] in ("legal.ask", "image.inspect", "cv.review", "accounting.extract") and ctx["last_output_text"]:
+    if len(executed_records) == 1 and all_tools_run[0] in ("legal.ask", "image.inspect", "cv.review", "accounting.extract", "research.deep") and ctx["last_output_text"]:
         return {
             "content": ctx["last_output_text"],
             "error": None,
@@ -737,6 +769,31 @@ def _run_agent_inner(
             else:
                 ai_error = str(exc)
 
+    # Step 5: Tự kiểm tra — đối chiếu bản nháp với kết quả công cụ thật, có lỗi thì viết lại trước khi lưu
+    verified = None
+    if observations and ai_text and use_model and not ai_error and not (cancel_event is not None and cancel_event.is_set()):
+        emit("step", {"phase": "verify", "label": "Tự kiểm tra câu trả lời với dữ liệu thật"})
+        try:
+            issues = _verify_answer(use_model, prompt, observations, ai_text)
+            verified = not issues
+            if issues:
+                emit("step", {"phase": "verify", "label": f"Tự kiểm tra: phát hiện {len(issues)} điểm cần sửa — đang viết lại"})
+                fixed = llm.strip_think(llm.chat(use_model, llm_messages + [
+                    {"role": "assistant", "content": ai_text},
+                    {"role": "user", "content": "Người kiểm định phát hiện các lỗi sau trong câu trả lời của bạn:\n"
+                     + "\n".join(f"- {i}" for i in issues)
+                     + "\nHãy viết lại TOÀN BỘ câu trả lời đã sửa: giữ phần đúng, sửa hoặc bỏ phần sai, "
+                       "chỉ dùng dữ liệu có trong kết quả công cụ, không nhắc tới việc kiểm định."},
+                ], temperature=0.2, timeout=180, name="zeroxai-revise")).strip()
+                if fixed:
+                    ai_text = fixed
+                    emit("replace", {"text": ai_text})
+                execution_steps.append(f"Tự kiểm tra: đã sửa {len(issues)} điểm ({'; '.join(i[:80] for i in issues[:3])})")
+            else:
+                execution_steps.append("Tự kiểm tra: câu trả lời khớp với dữ liệu công cụ")
+        except Exception as exc:  # AI bận/JSON hỏng: giữ bản nháp, không chặn câu trả lời
+            execution_steps.append(f"Tự kiểm tra: bỏ qua ({str(exc)[:80]})")
+
     return {
         "content": ai_text if not ai_error else "",
         "error": ai_error,
@@ -748,5 +805,6 @@ def _run_agent_inner(
         "suggested_tools": suggested_tools,
         "tools_executed": all_tools_run,
         "react_rounds": react_rounds,
+        "verified": verified,
         "_brain_lesson_ids": ctx.get("brain_lesson_ids") or [],
     }

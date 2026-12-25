@@ -237,6 +237,12 @@ export const chatModule = {
             }
             return;
           }
+          if (ev === 'replace') {  // tự kiểm tra xong: thay bản nháp bằng câu trả lời đã sửa
+            this._streamText = data.text || this._streamText;
+            const liveEl = containerEl.querySelector('#chatStreamLive');
+            if (liveEl) liveEl.innerHTML = renderMarkdown(this._streamText);
+            return;
+          }
           if (ev === 'step') {
             this._liveSteps.forEach((s) => { if (s.status === 'active') s.status = 'done'; });
             this._liveSteps.push({ label: data.label || 'Đang xử lý', status: 'active' });

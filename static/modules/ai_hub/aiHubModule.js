@@ -29,10 +29,72 @@ export const aiHubModule = {
   _testArgs: '{\n  "question": "Thời gian thử việc tối đa đối với công việc cần trình độ đại học là bao lâu?"\n}',
   _testResult: null,
   _testing: false,
+  _mcp: { servers: [], admin: false },
+
+  async _loadMcp(containerEl) {
+    try {
+      const r = await fetch('/api/ai/mcp/servers');
+      if (r.ok) {
+        this._mcp = await r.json();
+        this._draw(containerEl);
+      }
+    } catch { /* ignore */ }
+  },
+
+  async _mcpCall(containerEl, url, opts = {}) {
+    try {
+      const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.ok === false) throw new Error(d.error || `Lỗi ${r.status}`);
+      if (d.servers) this._mcp.servers = d.servers;
+      const bad = Object.entries(d.refresh || {}).filter(([, v]) => typeof v === 'string');
+      eventBus.emit('toast:show', bad.length ? { message: `${bad[0][0]}: ${bad[0][1]}`, type: 'error' } : { message: 'Đã cập nhật MCP', type: 'success' });
+      this._draw(containerEl);
+    } catch (e) {
+      eventBus.emit('toast:show', { message: e.message, type: 'error' });
+    }
+  },
+
+  _mcpSection() {
+    const { servers, admin } = this._mcp;
+    const tierBadge = (t) => t === 'public'
+      ? '<span class="mac-nav-badge" style="background:rgba(16,185,129,.14);color:var(--status-success)">Mọi người dùng</span>'
+      : '<span class="mac-nav-badge" style="background:rgba(225,29,72,.12);color:#e11d48">Chỉ admin</span>';
+    return `
+      <section class="sx-card" style="margin-top:18px;display:flex;flex-direction:column;gap:12px;" aria-label="MCP bên ngoài ZEROXAI đang dùng">
+        <div class="sx-section-head" style="margin-bottom:0;">
+          <h2>5. MCP bên ngoài mà ZEROXAI dùng (${servers.reduce((n, s) => n + s.tools.length, 0)} công cụ)</h2>
+          ${admin ? `<button type="button" class="btn btn-secondary btn-sm" id="btnMcpRefresh">↻ Làm mới danh sách tool</button>` : ''}
+        </div>
+        <p style="font-size:13px;color:var(--text-secondary);margin:0;">Trợ lý ZEROXAI tự gọi các công cụ này khi cần. Server <b>Mọi người dùng</b> chỉ gồm công cụ chỉ-đọc, vô hại. Công cụ chạy lệnh, ghi dữ liệu hay dùng tài khoản riêng phải để <b>Chỉ admin</b>. Mọi lần gọi đều được ghi nhật ký.</p>
+        ${servers.map((s) => `
+          <div class="sx-list-row" style="cursor:default;align-items:flex-start;padding:10px 12px;${s.enabled ? '' : 'opacity:.55'}">
+            <div style="min-width:0;flex:1;">
+              <div style="font-weight:600;font-size:13.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">${esc(s.name)} ${tierBadge(s.tier)} ${s.enabled ? '' : '<span class="mac-nav-badge">Đang tắt</span>'}</div>
+              <div style="font-size:12px;color:var(--text-secondary);margin:2px 0 6px;"><code>${esc(s.url)}</code>${s.error ? ` · <span style="color:#e11d48">lỗi: ${esc(s.error)}</span>` : ''}</div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;">${s.tools.map((t) => `<span class="mac-nav-badge" title="${esc(t.description)}">${esc(t.name)}</span>`).join('') || '<span style="font-size:12px;color:var(--text-muted)">chưa tải danh sách tool</span>'}</div>
+            </div>
+            ${admin ? `<div style="display:flex;gap:6px;flex-shrink:0;">
+              <button type="button" class="btn btn-secondary btn-sm" data-mcp-toggle="${esc(s.id)}">${s.enabled ? 'Tắt' : 'Bật'}</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-mcp-del="${esc(s.id)}">Gỡ</button>
+            </div>` : ''}
+          </div>`).join('') || '<div style="font-size:13px;color:var(--text-muted)">Chưa có MCP server nào.</div>'}
+        ${admin ? `
+          <form id="mcpAddForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;align-items:end;border-top:1px solid var(--border-subtle);padding-top:12px;">
+            <label style="font-size:12px;">Mã<input class="form-input" name="id" placeholder="github" required></label>
+            <label style="font-size:12px;">Tên hiển thị<input class="form-input" name="name" placeholder="GitHub"></label>
+            <label style="font-size:12px;grid-column:span 2;">URL (https, Streamable HTTP)<input class="form-input" name="url" placeholder="https://.../mcp" required></label>
+            <label style="font-size:12px;">Quyền<select class="form-input" name="tier"><option value="admin">Chỉ admin</option><option value="public">Mọi người dùng (chỉ-đọc)</option></select></label>
+            <label style="font-size:12px;">Authorization (tùy chọn)<input class="form-input" name="auth" placeholder="Bearer …" autocomplete="off"></label>
+            <button type="submit" class="btn btn-primary">+ Thêm MCP server</button>
+          </form>` : ''}
+      </section>`;
+  },
 
   async render(containerEl) {
     this.unmount(containerEl);
     this._draw(containerEl);
+    this._loadMcp(containerEl);
     try {
       const r = await fetch('/api/ai/tools');
       if (r.ok) {
@@ -242,7 +304,24 @@ print(resp.choices[0].message.content)`;
           </table>
         </div>
       </section>
+      ${this._mcpSection()}
     `;
+
+    containerEl.querySelector('#btnMcpRefresh')?.addEventListener('click', () => this._mcpCall(containerEl, '/api/ai/mcp/refresh', { method: 'POST' }));
+    containerEl.querySelectorAll('[data-mcp-del]').forEach((b) => b.addEventListener('click', () => {
+      if (confirm(`Gỡ MCP server "${b.dataset.mcpDel}"?`)) this._mcpCall(containerEl, `/api/ai/mcp/servers/${encodeURIComponent(b.dataset.mcpDel)}`, { method: 'DELETE' });
+    }));
+    containerEl.querySelectorAll('[data-mcp-toggle]').forEach((b) => b.addEventListener('click', () => {
+      const s = this._mcp.servers.find((x) => x.id === b.dataset.mcpToggle);
+      if (s) this._mcpCall(containerEl, '/api/ai/mcp/servers', { method: 'POST', body: JSON.stringify({ id: s.id, name: s.name, url: s.url, tier: s.tier, enabled: !s.enabled }) });
+    }));
+    containerEl.querySelector('#mcpAddForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      const body = { id: f.get('id'), name: f.get('name') || f.get('id'), url: f.get('url'), tier: f.get('tier'), enabled: true };
+      if (f.get('auth')) body.headers = { Authorization: f.get('auth') };
+      this._mcpCall(containerEl, '/api/ai/mcp/servers', { method: 'POST', body: JSON.stringify(body) });
+    });
 
     containerEl.querySelector('#btnCopyMcpConfig')?.addEventListener('click', () => copyText(mcpJson, 'Đã sao chép cấu hình MCP Server'));
     containerEl.querySelector('#btnCopyCurl')?.addEventListener('click', () => copyText(curlExample, 'Đã sao chép lệnh cURL'));

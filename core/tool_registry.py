@@ -1279,12 +1279,19 @@ TOOLS = {
 }
 
 
+def is_admin_user(user) -> bool:
+    """ctx['user'] chỉ mang role=admin khi đăng nhập thật bằng tài khoản admin (khách/bot luôn là 'user')."""
+    return isinstance(user, dict) and user.get("role") == "admin"
+
+
 def catalog_for_llm(user: dict) -> list:
     """Return tool schemas allowed for `user` so the LLM Planner can choose & chain them."""
     out = []
     for name, spec in TOOLS.items():
         perm = spec.get("permission")
         if perm and not auth.can(user, perm):
+            continue
+        if spec.get("admin_only") and not is_admin_user(user):
             continue
         out.append({"name": name, "description": spec["description"], "params": spec["params"]})
     return out
@@ -1293,8 +1300,15 @@ def catalog_for_llm(user: dict) -> list:
 from core import doc_tools as _doc_tools  # noqa: E402
 from core import excel_tools as _excel_tools  # noqa: E402
 
+from core import browser_tools as _browser_tools  # noqa: E402
+from core import mcp_client as _mcp_client  # noqa: E402
+from core import research as _research  # noqa: E402
+
 TOOLS.update(_doc_tools.TOOLS)
 TOOLS.update(_excel_tools.TOOLS)
+TOOLS.update(_browser_tools.TOOLS)
+TOOLS.update(_research.TOOLS)
+_mcp_client.register(TOOLS)  # tool của MCP server bên ngoài: mcp.<server>.<tool>
 
 
 def execute_tool(name: str, args: dict, ctx: dict) -> dict:
@@ -1304,6 +1318,8 @@ def execute_tool(name: str, args: dict, ctx: dict) -> dict:
     perm = spec.get("permission")
     if perm and not auth.can(ctx.get("user"), perm):
         return {"ok": False, "error": f"Tài khoản của bạn chưa được cấp quyền dùng module `{perm}`."}
+    if spec.get("admin_only") and not is_admin_user(ctx.get("user")):
+        return {"ok": False, "error": f"Công cụ `{name}` chỉ dành cho quản trị viên (chạy lệnh/ghi dữ liệu/dùng tài khoản riêng)."}
     import time as _time
 
     _t0 = _time.time()

@@ -143,7 +143,8 @@ def api_capabilities():
     from core import module_manifest
 
     tools = [{"name": k, "module_id": v["module_id"], "category": module_manifest.tool_category(k, v["module_id"]),
-              "description": v["description"]} for k, v in tool_registry.TOOLS.items()]
+              "description": v["description"]} for k, v in tool_registry.TOOLS.items()
+             if not v.get("admin_only")]  # danh sách chung (có cache) → không liệt kê tool chỉ dành cho admin
     data = {
         "capabilities": caps,
         "ollama_models": [LOCKED_CHAT_MODEL],

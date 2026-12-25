@@ -6,6 +6,7 @@ import os
 import pytest
 
 os.environ.setdefault("PM_RATE_LIMIT", "0")  # test_security_hardening bật lại khi cần
+os.environ.setdefault("PM_MCP_AUTOREFRESH", "0")  # test không gọi mạng tới MCP server bên ngoài
 
 
 @pytest.fixture(scope="session")

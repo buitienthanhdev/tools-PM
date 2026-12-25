@@ -70,3 +70,7 @@ data/doc_rag/
 
 # Bản .exe Screen Translator (build bằng scripts/build_screen_translator_exe.ps1)
 data/screen_translator/*.exe
+
+# MCP client (có thể chứa token của MCP server) và dữ liệu Khu Game
+data/mcp/
+data/games/
