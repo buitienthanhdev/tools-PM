@@ -110,6 +110,10 @@ export const ARENA_CSS = `
 .bo-seat:hover .bo-av{transform:rotate(-8deg) scale(1.06)}
 .bo-seat.sel .bo-av{box-shadow:0 0 0 5px var(--red),2px 3px 0 var(--ink)}
 .bo-seat b{font-weight:400;font-size:16px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#fff;border:2px solid var(--ink);border-radius:8px;padding:0 6px}
+.bo-seat{position:relative}
+.bo-kick{position:absolute;top:-8px;left:calc(50% + 18px);z-index:2;width:26px;height:26px;border-radius:50%;border:2.5px solid var(--ink);background:var(--red);color:#fff;
+  font:700 13px/1 system-ui,sans-serif;cursor:pointer;box-shadow:1px 2px 0 var(--ink);padding:0;display:grid;place-items:center}
+.bo-kick:hover{transform:scale(1.15) rotate(90deg)}
 .bo-seat.empty{cursor:default;animation:none;opacity:.45}.bo-seat.empty .bo-av{border-style:dashed;box-shadow:none;color:#adb5bd;font-size:20px}
 .bo-seat.empty.add{cursor:pointer;opacity:.7}.bo-seat.empty.add .bo-av{font-size:28px;color:var(--blue)}
 .bo-seat.empty.add:hover{opacity:1}.bo-seat.empty.add:hover .bo-av{border-style:solid;background:#e7f5ff;box-shadow:2px 3px 0 var(--ink)}
@@ -490,7 +494,7 @@ export const arenaMethods = {
     return `<div class="bo-grid"><div class="bo-card">
         <h3 class="bo-h">🪑 Ghế chờ <small>${t.players.length}/${t.capacity} kỳ thủ · bấm avatar để chọn người ném</small></h3>
         <div class="bo-bench"><div class="bo-seats">${t.players.map((p) => `
-          <div class="bo-seat ${sel === p.id ? 'sel' : ''}" data-sel="${esc(p.id)}">${av(p, 62, p.id === me.id ? 'me' : '')}
+          <div class="bo-seat ${sel === p.id ? 'sel' : ''}" data-sel="${esc(p.id)}">${isHost && p.bot ? `<button class="bo-kick" data-kick="${esc(p.id)}" title="Mời bot ra khỏi ghế">✕</button>` : ''}${av(p, 62, p.id === me.id ? 'me' : '')}
             <b>${p.id === t.host ? '👑 ' : ''}${esc(p.name)}${p.id === me.id ? ' (bạn)' : ''}${p.titles ? ` 🏆${p.titles}` : ''}</b>${p.bot ? '<i class="bo-bot">BOT AI</i>' : p.online ? '' : '<span class="off">mất kết nối</span>'}</div>`).join('')}
           ${Array.from({ length: Math.max(0, seats - t.players.length) }, () => (me.registered
             ? '<div class="bo-seat empty add" data-addbot title="Bấm để mời Bot AI vào ghế này"><span class="bo-av" style="--s:62px">＋</span><b>mời Bot AI</b></div>'
@@ -683,6 +687,13 @@ export const arenaMethods = {
     });
     const sit = body.querySelector('#boSit');
     if (sit) sit.onclick = () => this._wcOnboard(this._s.arena.st, true);
+    body.querySelectorAll('[data-kick]').forEach((b) => {
+      b.onclick = async (e) => {
+        e.stopPropagation();
+        b.disabled = true;
+        try { await this._wcPost('/kick', { id: b.dataset.kick }); this._beep(300, 0.1); } catch (er) { alert(er.message); b.disabled = false; }
+      };
+    });
     body.querySelectorAll('[data-addbot]').forEach((b) => {
       b.onclick = async () => {
         b.style.pointerEvents = 'none';

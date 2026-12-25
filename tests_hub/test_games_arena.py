@@ -122,6 +122,14 @@ def test_click_empty_seat_adds_bot_and_only_host_battles(client, monkeypatch):
         add(ks[0])
     assert add(ks[0]).status_code == 400  # kín 6 ghế
     assert len(st(client)["tournament"]["players"]) == 6
+    kick = lambda k, i: client.post("/api/games/arena/kick", json={"key": k, "id": i})
+    bot_id = next(p["id"] for p in st(client)["tournament"]["players"] if p.get("bot"))
+    assert kick(ks[1], bot_id).status_code == 403  # chỉ chủ phòng mời bot ra
+    assert kick(ks[0], arena._ident(ks[1])[0]).status_code == 400  # không kick người thật
+    assert kick(ks[0], bot_id).get_json()["ok"]
+    t = st(client)["tournament"]
+    assert len(t["players"]) == 5 and bot_id not in {p["id"] for p in t["players"]}
+    assert add(ks[0]).get_json()["ok"]
     assert battle(client, ks[1]).status_code == 403  # chỉ chủ phòng bấm Battle
     assert battle(client, ks[0]).get_json()["ok"]
     t = st(client, ks[0])["tournament"]

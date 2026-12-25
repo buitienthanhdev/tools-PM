@@ -1,7 +1,7 @@
 """/api/games/arena/* — Caro World Cup: giải đấu loại trực tiếp, Bảng Vàng và hồ sơ kỳ thủ.
 
 Một giải tại một thời điểm: lưu thẻ kỳ thủ là vào ghế chờ (không giới hạn thời gian) → ai đang ngồi cũng bấm ghế trống
-để thêm Bot AI (ghi rõ là máy) → chủ phòng (người thật vào ghế sớm nhất) bấm "Battle": thiếu thì Bot AI vào cho đủ
+để thêm Bot AI (ghi rõ là máy; chủ phòng mời bot ra được) → chủ phòng (người thật vào ghế sớm nhất) bấm "Battle": thiếu thì Bot AI vào cho đủ
 MIN_PLAYERS → máy chủ khoá danh sách, bốc thăm (secrets.SystemRandom, chia lượt
 miễn đấu nếu số người không phải luỹ thừa 2) → từng trận là một phòng caro thật (api._rooms, ghế gắn với kỳ thủ; ghế
 của bot do caro_ai đánh) → vòng sau chỉ mở khi mọi trận của vòng trước đã xong → chung kết → Bảng Vàng.
@@ -669,6 +669,26 @@ def arena_add_bot():
         t["players"][pid]["seen"] = now
         if not _add_bots(t, 1, now):
             return api._err("Hết Bot AI để mời rồi 😅")
+        _changed()
+        return jsonify({"ok": True})
+
+
+@api.bp.route("/arena/kick", methods=["POST"])
+def arena_kick_bot():
+    """Chủ phòng mời một Bot AI ra khỏi ghế chờ."""
+    d, pid, _ = _body_ident()
+    with api._lock:
+        _ensure()
+        t = _data["current"]
+        if t["status"] != "registration":
+            return api._err("Giải đang thi đấu, không đổi người được nữa.")
+        if not pid or pid != _host(t):
+            return api._err("Chỉ chủ phòng mới mời bot ra được.", 403)
+        target = t["players"].get(str(d.get("id") or ""))
+        if not target or not target.get("bot"):
+            return api._err("Chỉ mời được Bot AI ra khỏi ghế.")
+        del t["players"][d["id"]]
+        t["players"][pid]["seen"] = time.time()
         _changed()
         return jsonify({"ok": True})
 
