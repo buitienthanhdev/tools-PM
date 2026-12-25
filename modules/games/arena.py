@@ -1,8 +1,11 @@
 """/api/games/arena/* — Caro World Cup: giải đấu loại trực tiếp, Bảng Vàng và hồ sơ kỳ thủ.
 
-Một giải tại một thời điểm: đăng ký → bấm Sẵn sàng → đủ người thì đếm ngược khai mạc → máy chủ khoá danh sách,
-bốc thăm (secrets.SystemRandom, chia lượt miễn đấu nếu số người không phải luỹ thừa 2) → từng trận là một phòng caro
-thật (api._rooms, ghế gắn với kỳ thủ) → người thắng tự vào vòng sau → chung kết → nhà vô địch vào Bảng Vàng.
+Một giải tại một thời điểm: lưu thẻ kỳ thủ là vào ghế chờ → có người là đếm ngược khai mạc; hết giờ mà chưa đủ
+MIN_PLAYERS thì Bot AI (ghi rõ là máy) vào cho đủ → máy chủ khoá danh sách, bốc thăm (secrets.SystemRandom, chia lượt
+miễn đấu nếu số người không phải luỹ thừa 2) → từng trận là một phòng caro thật (api._rooms, ghế gắn với kỳ thủ; ghế
+của bot do caro_ai đánh) → vòng sau chỉ mở khi mọi trận của vòng trước đã xong → chung kết → Bảng Vàng.
+Ghế chờ và nhánh đấu có trò chuyện / ném đồ vào avatar (sự kiện tạm thời trong bộ nhớ, không ghi đĩa); phòng đấu có
+bình luận, ném đồ lên sàn và tụng kinh cầu an của khán giả (POST /caro/rooms/<mã>/react).
 
 Danh tính không cần đăng nhập: trình duyệt giữ một khoá bí mật (localStorage), máy chủ chỉ lưu băm của nó.
   id  = sha256(khoá)[:12]   — mã công khai của kỳ thủ
@@ -22,6 +25,7 @@ import re
 import secrets
 import threading
 import time
+from collections import deque
 
 from flask import jsonify, request
 
@@ -34,11 +38,25 @@ RULE, SIZE, OPENING, TIMER = "blocked", 15, "free", 30
 CAPACITIES = (4, 8, 16, 32)
 CAPACITY = 16
 MIN_PLAYERS = 4
-COUNTDOWN = 60       # đủ người sẵn sàng → khai mạc sau chừng này giây (người khác vẫn kịp vào)
+COUNTDOWN = 45       # có người trong ghế chờ → khai mạc sau chừng này giây (người khác vẫn kịp vào)
 FULL_COUNTDOWN = 10  # đủ chỗ → khai mạc gần như ngay
 STALE = 90           # đăng ký mà quá chừng này giây không mở trang đấu trường → coi như rời giải
 CHECKIN = 100        # giây để vào phòng đấu khi trận mở (vòng 1 tính cả màn bốc thăm)
 REPLAY_AFTER = 4     # hoà → giây chờ trước ván quyết định
+BOT_INTRO = 6        # bot vào ghế chờ → chừng này giây sau mới khai mạc (cho mọi người thấy bot vào, chọc nhau)
+NEXT_ROUND = 6       # cả vòng đã xong → chừng này giây sau mở vòng kế (avatar người thắng leo lên nhánh)
+BOTS = (  # (mã, tên, avatar, mức AI) — luôn hiện nhãn "Bot AI", không giả làm người
+    ("bot-gamo", "Bot Gà Mờ", "🐔", "easy"), ("bot-ngongac", "Bot Ngơ Ngác", "🤖", "easy"),
+    ("bot-luoi", "Bot Lười Biếng", "🦥", "easy"), ("bot-hamchoi", "Bot Ham Chơi", "🐒", "normal"),
+    ("bot-cuong", "Bot Cuồng Caro", "🦾", "normal"), ("bot-thayboi", "Bot Thầy Bói", "🔮", "normal"),
+    ("bot-trumcuoi", "Bot Trùm Cuối", "😈", "hard"),
+)
+TAUNTS = ("Tớ chỉ cần dùng nửa phần sức lực thôi 😎", "Nút đầu hàng ở đâu ấy nhỉ? 🤔", "Đưa cúp đây rồi đi ăn cơm nào 🍚",
+          "Run chưa? Thấy tay run run kìa 🤭", "Đánh nhanh còn về ngủ 😴", "Chấp cậu 3 nước đấy 🐔",
+          "Hôm nay tớ đẹp nên tớ thắng ✨", "Bot cũng có trái tim, nhưng không có lòng thương 🤖", "GG sớm đi cho đỡ mệt 😏")
+BOT_WIN = ("GG! Về luyện thêm nhé 😎", "Dễ như ăn bánh 🍰", "Bot ra tay, thiên hạ đại loạn 🤖")
+BOT_LOSE = ("Huhu, tớ mới dùng nửa sức thôi mà 😭", "Mạng lag! Tớ đòi đánh lại 😤", "Được lắm, nhớ mặt nhau đấy 😤")
+ITEMS = ("egg", "tomato", "veg", "rock", "slipper", "flower")
 ARCHIVE = 20
 AVATARS = ("🦁", "🐯", "🦊", "🐼", "🐨", "🐸", "🐵", "🦄", "🐲", "🦅", "🐺", "🐙", "🐧", "🦖", "🐬", "🐝",
            "⚡", "🔥", "🌟", "🎯", "🚀", "👑", "🥷", "🤖")
@@ -56,6 +74,9 @@ BADGES = (  # (mã, biểu tượng, tên, mô tả, điều kiện)
 
 _data = None
 _version = 0
+_events = deque(maxlen=60)  # sự kiện ghế chờ/nhánh đấu: trò chuyện, ném đồ (tạm thời)
+_ev_seq = 0
+_rl = {}  # chống spam: người gửi → lúc gửi gần nhất
 _ticker = None
 _KEY = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 
@@ -148,7 +169,42 @@ def _profile(pid, sk=None, name=None, avatar=None):
 
 def _pub(pid):
     p = _data["profiles"].get(pid) or {}
-    return {"id": pid, "name": p.get("name", "Kỳ thủ"), "avatar": p.get("avatar", "🎯")}
+    v = {"id": pid, "name": p.get("name", "Kỳ thủ"), "avatar": p.get("avatar", "🎯")}
+    if p.get("bot"):
+        v["bot"] = True
+    return v
+
+
+def _bot_profile(b):
+    pid, name, avatar, level = b
+    p = _data["profiles"].get(pid)
+    if not p:
+        p = _data["profiles"][pid] = {"name": name, "avatar": avatar, "sk": secrets.token_hex(16), "apps": 0, "wins": 0,
+                                      "losses": 0, "titles": 0, "best": 0, "history": [], "created": time.time()}
+    p.update(name=name, avatar=avatar, bot=level)
+    return pid
+
+
+def _event(kind, frm, **kw):
+    """Sự kiện tạm thời ở đấu trường (không ghi đĩa): chỉ đánh thức các long-poll."""
+    global _ev_seq, _version
+    _ev_seq += 1
+    _events.append({"id": _ev_seq, "t": time.time(), "kind": kind, "from": _pub(frm), **kw})
+    _version += 1
+    api._cond.notify_all()
+
+
+def _spam(who, now, gap=0.7):
+    if now - _rl.get(who, 0) < gap:
+        return True
+    if len(_rl) > 5000:
+        _rl.clear()
+    _rl[who] = now
+    return False
+
+
+def _text(v):
+    return " ".join(str(v or "").split())[:80]
 
 
 def _badges(p):
@@ -173,7 +229,7 @@ def _round_name(t, r):
 
 def _start(t, now):
     """Khoá danh sách, bốc thăm, mở các trận vòng 1."""
-    eligible = [pid for pid, p in t["players"].items() if p["ready"] and now - p["seen"] < STALE]
+    eligible = [pid for pid, p in t["players"].items() if p["ready"] and (p.get("bot") or now - p["seen"] < STALE)]
     t["dropped"] = [t["players"][pid]["name"] for pid in t["players"] if pid not in eligible]
     t["players"] = {pid: t["players"][pid] for pid in eligible}
     rng = secrets.SystemRandom()
@@ -221,7 +277,7 @@ def _open_room(t, m, resume=False):
     seats = {}
     for col in ("X", "O"):
         prof = _data["profiles"][m["colors"][col]]
-        seats[col] = api._seat(prof["sk"], prof["name"])
+        seats[col] = api._seat(prof["sk"], prof["name"], bot=prof.get("bot"))
         seats[col]["seen"] = 0
     r = {"code": code, "rule": RULE, "size": SIZE, "opening": OPENING, "timer": TIMER, "public": False, "players": seats,
          "watchers": {}, "version": 0, "touched": now, "game_no": m["game_no"], "ai": None,
@@ -236,10 +292,10 @@ def _open_room(t, m, resume=False):
         if r["status"] == "finished":  # không thể xảy ra: ván đã xong thì trận đã được ghi kết quả
             r["status"] = "playing"
     else:
-        r["status"] = "waiting"
-        m["status"] = "checkin"
-        m["in"] = []
+        m["in"] = [pid for pid in (m["a"], m["b"]) if _data["profiles"][pid].get("bot")]  # bot luôn có mặt
         m["checkin_until"] = now + CHECKIN
+        m["status"] = "playing" if len(m["in"]) == 2 else "checkin"
+        r["status"] = "playing" if len(m["in"]) == 2 else "waiting"
     if resume:
         r["arena"]["note"] = "Máy chủ vừa khởi động lại: ván đấu được khôi phục, đồng hồ tính lại từ đầu."
     r["arena"]["checkin_until"] = m["checkin_until"] or 0
@@ -272,8 +328,8 @@ def _decide(t, m, winner, reason, now):
     remaining = 2 * len(t["rounds"][m["r"] + 1])
     p = _profile(winner)
     p["best"] = min(p["best"] or 999, remaining)
-    if nxt["a"] and nxt["b"] and nxt["status"] == "pending":
-        _open_room(t, nxt)
+    if all(x["status"] == "done" for x in t["rounds"][m["r"]]):
+        t["next_at"] = now + (NEXT_ROUND if m["r"] or any(x["reason"] != "bye" for x in t["rounds"][0]) else 0)
 
 
 def _finish_tournament(t, champ, runner, now):
@@ -307,6 +363,10 @@ def on_room_finish(r):
     if m and m["status"] == "playing":
         m["moves"] = [list(q) for q in r["moves"]]
         _decide(t, m, m["colors"][r["winner"]], r["reason"], time.time())
+        for col in ("X", "O"):
+            pid = m["colors"][col]
+            if _data["profiles"][pid].get("bot"):
+                room_event(r, "chat", _pub(pid), text=secrets.choice(BOT_WIN if col == r["winner"] else BOT_LOSE), bump=False)
         _changed()
 
 
@@ -346,22 +406,47 @@ def tick(now):
     t = _data["current"]
     dirty = False
     if t["status"] == "registration":
-        for pid in [pid for pid, p in t["players"].items() if now - p["seen"] > STALE]:
-            del t["players"][pid]
+        players = t["players"]
+        for pid in [pid for pid, p in players.items() if not p.get("bot") and now - p["seen"] > STALE]:
+            del players[pid]
             dirty = True
-        ready = sum(1 for p in t["players"].values() if p["ready"])
-        if ready >= MIN_PLAYERS:
+        humans = [pid for pid, p in players.items() if not p.get("bot") and p["ready"]]
+        if not humans:
+            if t["countdown_end"] or any(p.get("bot") for p in players.values()):
+                for pid in [pid for pid, p in players.items() if p.get("bot")]:  # hết người thật: bot cũng về
+                    del players[pid]
+                t["countdown_end"] = None
+                dirty = True
+        else:
+            ready = sum(1 for p in players.values() if p["ready"])
             want = now + (FULL_COUNTDOWN if ready >= t["capacity"] else COUNTDOWN)
             if not t["countdown_end"] or want < t["countdown_end"]:
                 t["countdown_end"] = want
                 dirty = True
             elif now >= t["countdown_end"]:
-                _start(t, now)
+                if ready < MIN_PLAYERS:  # không đủ người: Bot AI vào ghế chờ cho đủ
+                    free = [b for b in BOTS if b[0] not in players]
+                    for b in secrets.SystemRandom().sample(free, min(len(free), MIN_PLAYERS - ready)):
+                        pid = _bot_profile(b)
+                        players[pid] = {"name": b[1], "avatar": b[2], "ready": True, "seen": now, "joined": now, "bot": True}
+                        _event("chat", pid, text=secrets.choice(TAUNTS))
+                    t["countdown_end"] = now + BOT_INTRO
+                else:
+                    _start(t, now)
                 dirty = True
-        elif t["countdown_end"]:
-            t["countdown_end"] = None  # có người huỷ sẵn sàng/rời đi: chờ đủ người lại
-            dirty = True
+            bots = [pid for pid, p in players.items() if p.get("bot")]
+            if bots and secrets.randbelow(10) == 0:  # bot thỉnh thoảng chọc người thật
+                if secrets.randbelow(3):
+                    _event("chat", secrets.choice(bots), text=secrets.choice(TAUNTS))
+                else:
+                    _event("throw", secrets.choice(bots), to=secrets.choice(humans), item=secrets.choice(ITEMS[:5]))
     elif t["status"] == "running":
+        if t.get("next_at") and now >= t["next_at"]:  # cả vòng trước đã xong: mở vòng kế cùng lúc
+            t["next_at"] = None
+            for m in _matches(t):
+                if m["status"] == "pending" and m["a"] and m["b"]:
+                    _open_room(t, m)
+            dirty = True
         for m in _matches(t):
             r = api._rooms.get(m["room"]) if m["room"] else None
             if m["status"] == "checkin" and now > m["checkin_until"]:
@@ -447,11 +532,13 @@ def _state(pid, sk):
                      "checkin": CHECKIN, "avatars": AVATARS},
         "tournament": {
             "tid": t["tid"], "edition": t["edition"], "status": t["status"], "capacity": t["capacity"],
-            "players": sorted(({**_pub(k), "ready": v["ready"], "online": now - v["seen"] < 30, "joined": v["joined"],
+            "players": sorted(({**_pub(k), "ready": v["ready"], "online": bool(v.get("bot")) or now - v["seen"] < 30, "joined": v["joined"],
                                 "titles": titles.get(k, 0)} for k, v in t["players"].items()), key=lambda x: x["joined"]),
             "countdown": max(0, t["countdown_end"] - now) if t["countdown_end"] else None,
             "rounds": _bracket(t, pid), "size": t.get("size"), "started": t.get("started"), "bracket": t.get("bracket"), "dropped": t.get("dropped", []),
+            "next_in": max(0, t["next_at"] - now) if t.get("next_at") else None,
         },
+        "events": [e for e in _events if now - e["t"] < 20],
         "me": me,
         "champion": champ and {**champ, "titles": titles.get(champ["champion"]["id"], 0)},
         "last": last and {"tid": last["tid"], "edition": last["edition"], "size": last.get("size"),
@@ -529,7 +616,8 @@ def arena_join():
         if len(t["players"]) >= t["capacity"]:
             return api._err("Giải đã đủ chỗ. Hãy chờ kỳ sau nhé!")
         now = time.time()
-        t["players"][pid] = {"name": p["name"], "avatar": p["avatar"], "ready": False, "seen": now, "joined": now}
+        t["players"][pid] = {"name": p["name"], "avatar": p["avatar"], "ready": True, "seen": now, "joined": now}
+        tick(now)
         _changed()
         return jsonify({"ok": True})
 
@@ -591,3 +679,70 @@ def arena_profile():
             "id": pid, "name": p["name"], "avatar": p["avatar"], "apps": p["apps"], "wins": p["wins"], "losses": p["losses"],
             "titles": p["titles"], "best": p["best"], "best_name": "Vô địch" if p["best"] == 1 else ROUND_NAMES.get(p["best"]),
             "history": p["history"], "badges": _badges(p)}})
+
+
+def room_event(r, kind, who, bump=True, **kw):
+    r["ev_seq"] = r.get("ev_seq", 0) + 1
+    ev = r.setdefault("events", [])
+    ev.append({"id": r["ev_seq"], "t": time.time(), "kind": kind, "from": who, **kw})
+    del ev[:-30]
+    if bump:
+        api._bump(r)
+
+
+@api.bp.route("/arena/react", methods=["POST"])
+def arena_react():
+    """Ghế chờ / nhánh đấu: nói (bong bóng trên avatar) hoặc ném đồ vào avatar một kỳ thủ."""
+    d, pid, _ = _body_ident()
+    kind = d.get("kind")
+    with api._lock:
+        _ensure()
+        if not pid or pid not in _data["profiles"]:
+            return api._err("Hãy tạo thẻ kỳ thủ trước.")
+        if _spam(pid, time.time()):
+            return api._err("Từ từ thôi, nói nhanh quá! 😅", 429)
+        if kind == "chat":
+            text = _text(d.get("text"))
+            if not text:
+                return api._err("Chưa nhập gì cả.")
+            _event("chat", pid, text=text)
+        elif kind == "throw":
+            to = str(d.get("to") or "")
+            if d.get("item") not in ITEMS or to not in _data["profiles"]:
+                return api._err("Ném gì, ném ai?")
+            _event("throw", pid, to=to, item=d["item"])
+        else:
+            return api._err("Hành động không hợp lệ.")
+        return jsonify({"ok": True})
+
+
+@api.bp.route("/caro/rooms/<code>/react", methods=["POST"])
+def room_react(code):
+    """Khán giả/kỳ thủ trong phòng: bình luận, ném đồ lên sàn đấu (tự ẩn sau 3 giây), tụng kinh cầu an cho một bên."""
+    d = request.get_json(silent=True) or {}
+    pid, _ = _ident(d.get("key"))
+    kind = d.get("kind")
+    with api._lock:
+        _ensure()
+        r = api._rooms.get(code.upper())
+        if not r:
+            return api._err("Phòng đã đóng hoặc không tồn tại.", 404)
+        who = _pub(pid) if pid and pid in _data["profiles"] else {"id": None, "name": "Khán giả", "avatar": "👀"}
+        if _spam(pid or str(d.get("viewer") or request.remote_addr)[:40], time.time()):
+            return api._err("Từ từ thôi! 😅", 429)
+        if kind == "chat":
+            text = _text(d.get("text"))
+            if not text:
+                return api._err("Chưa nhập gì cả.")
+            room_event(r, "chat", who, text=text)
+        elif kind == "throw":
+            if d.get("item") not in ITEMS:
+                return api._err("Ném gì vậy?")
+            room_event(r, "throw", who, item=d["item"], x=secrets.randbelow(80) + 10, y=secrets.randbelow(80) + 10)
+        elif kind == "pray":
+            if d.get("target") not in ("X", "O") or not r["players"][d["target"]]:
+                return api._err("Cầu an cho ai?")
+            room_event(r, "pray", who, target=d["target"])
+        else:
+            return api._err("Hành động không hợp lệ.")
+        return jsonify({"ok": True})

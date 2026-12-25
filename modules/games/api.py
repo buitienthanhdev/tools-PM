@@ -66,6 +66,10 @@ def _bump(r):
 
 # ── Máy chơi ─────────────────────────────────────────────────
 def _bot_color(r):
+    """Màu của ghế máy đang tới lượt; không ai tới lượt thì ghế máy bất kỳ (trận đấu trường có thể cả hai ghế là máy)."""
+    s = r["players"][_actor(r)]
+    if s and s.get("bot"):
+        return _actor(r)
     for c in ("X", "O"):
         s = r["players"][c]
         if s and s.get("bot"):
@@ -85,7 +89,7 @@ def _maybe_bot(r):
 def _bot_turn(r, version):
     done = False
     try:
-        time.sleep(BOT_DELAY)
+        time.sleep(BOT_DELAY * (2 if r.get("arena") else 1))  # trận đấu trường: chậm hơn cho khán giả kịp xem
         with _lock:
             if r["version"] != version or _rooms.get(r["code"]) is not r:
                 return
@@ -191,6 +195,7 @@ def _view(r, token):
         "players": players, "you": you, "turn": _turn(r), "actor": _actor(r), "moves": r["moves"],
         "winner": r["winner"], "reason": r["reason"], "line": r["line"], "pending": r["pending"],
         "forbidden": r["forbidden"], "game_no": r["game_no"], "ai": r.get("ai"), "arena": ar,
+        "events": [e for e in r.get("events", ()) if now - e["t"] < 20],
         "remaining": max(0.0, deadline - now) if deadline else None,
         "spectators": sum(1 for t in r["watchers"].values() if now - t < ONLINE_GRACE),
     }

@@ -13,6 +13,8 @@ from modules.games import api, arena
 def client(tmp_path, monkeypatch):
     api._rooms.clear()
     arena.reset(str(tmp_path / "arena.json"))
+    monkeypatch.setattr(api, "BOT_DELAY", 0.005)
+    arena._rl.clear()
     app = Flask(__name__)
     app.register_blueprint(api.bp)
     yield app.test_client()
@@ -45,6 +47,8 @@ def start(c, n):
     ks = register(c, n)
     tick()
     tick(arena.COUNTDOWN + 1)
+    if n < arena.MIN_PLAYERS:
+        tick(arena.COUNTDOWN + arena.BOT_INTRO + 3)
     s = st(c, ks[0])
     assert s["tournament"]["status"] == "running", s["tournament"]
     return ks
@@ -57,6 +61,9 @@ def room(c, code, tok=""):
 def play_match(c, ks, winner_key=None):
     """Hai kỳ thủ của một trận đang mở cùng vào phòng; người cầm X (hoặc winner_key) xếp 5 quân."""
     mine = {k: st(c, k)["me"].get("match") for k in ks}
+    if not any(mine.values()):  # vòng trước vừa xong: vòng kế mở sau NEXT_ROUND giây
+        tick(arena.NEXT_ROUND + 1)
+        mine = {k: st(c, k)["me"].get("match") for k in ks}
     mine = {k: m for k, m in mine.items() if m}
     k1 = winner_key or next(iter(mine))
     m1 = mine[k1]
@@ -83,28 +90,62 @@ def test_identity_and_duplicate_registration(client):
     j = client.post("/api/games/arena/join", json={"key": key(0)}).get_json()
     assert j["already"]
     s = st(client, key(0))
-    assert len(s["tournament"]["players"]) == 1 and s["me"]["registered"] and not s["me"]["ready"]
+    assert len(s["tournament"]["players"]) == 1 and s["me"]["registered"] and s["me"]["ready"]
     assert "key" not in json.dumps(s) or key(0) not in json.dumps(s)  # khoá bí mật không bao giờ bị trả ra
 
 
-def test_not_enough_players_keeps_registration_open(client):
-    ks = register(client, 3)
+def test_join_counts_down_and_everyone_leaving_cancels(client):
+    ks = register(client, 2, ready=False)  # vào ghế chờ là sẵn sàng luôn
+    s = st(client, ks[0])
+    assert s["me"]["ready"] and 0 < s["tournament"]["countdown"] <= arena.COUNTDOWN
+    for k in ks:
+        client.post("/api/games/arena/leave", json={"key": k})
+    s = st(client)
+    assert s["tournament"]["status"] == "registration" and s["tournament"]["countdown"] is None
+    assert s["tournament"]["players"] == []
+
+
+def test_bots_fill_when_not_enough_players(client, monkeypatch):
+    monkeypatch.setattr(arena, "BOTS", tuple(b for b in arena.BOTS if b[3] == "easy"))  # trận bot–bot đánh nhanh
+    ks = register(client, 1)
     tick()
-    s = st(client)
-    assert s["tournament"]["status"] == "registration" and s["tournament"]["countdown"] is None
-    client.post("/api/games/arena/join", json={"key": key(9)})
-    client.post("/api/games/arena/ready", json={"key": key(9)})
-    assert 0 < st(client)["tournament"]["countdown"] <= arena.COUNTDOWN
-    # một người rời trước khai mạc: hết đủ người, đếm ngược huỷ
-    client.post("/api/games/arena/leave", json={"key": ks[0]})
-    s = st(client)
-    assert s["tournament"]["status"] == "registration" and s["tournament"]["countdown"] is None
-    assert len(s["tournament"]["players"]) == 3
+    tick(arena.COUNTDOWN + 1)
+    t = st(client)["tournament"]
+    assert t["status"] == "registration" and len(t["players"]) == arena.MIN_PLAYERS
+    bots = [p for p in t["players"] if p.get("bot")]
+    assert len(bots) == 3 and all(p["name"].startswith("Bot") for p in bots)
+    assert any(e["kind"] == "chat" and e["from"].get("bot") for e in st(client)["events"])  # bot vào là chọc ngay
+    tick(arena.COUNTDOWN + arena.BOT_INTRO + 3)
+    s = st(client, ks[0])
+    assert s["tournament"]["status"] == "running" and s["tournament"]["size"] == 4
+    # trận bot gặp bot tự đánh xong; trận của người thật chờ người đó vào phòng
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        ms = st(client)["tournament"]["rounds"][0]["matches"]
+        if sum(m["status"] == "done" for m in ms) == 1:
+            break
+        time.sleep(0.2)
+    ms = st(client)["tournament"]["rounds"][0]["matches"]
+    botm = next(m for m in ms if not m.get("mine") and m["a"]["id"] != arena._ident(ks[0])[0] and m["b"]["id"] != arena._ident(ks[0])[0])
+    assert botm["status"] == "done" and botm["reason"] == "five"
+    me = s["me"]["match"]
+    assert me["opponent"]["bot"]
+    # người thật đấu với bot: vào phòng là bắt đầu ngay (bot luôn có mặt), bot tự đi khi tới lượt
+    r = room(client, me["room"], me["token"])
+    assert r["status"] == "playing"
+    if me["color"] == "O":
+        time.sleep(0.3)
+        assert len(room(client, me["room"])["moves"]) == 1
+    client.post(f"/api/games/caro/rooms/{me['room']}/action", json={"token": me["token"], "action": "resign"})
+    r = room(client, me["room"])
+    assert r["status"] == "finished" and any(e["kind"] == "chat" and e["from"].get("bot") for e in r["events"])
+    assert st(client, ks[0])["me"]["eliminated"]
 
 
 def test_unready_and_stale_players_are_not_drawn(client):
     ks = register(client, 4)
-    client.post("/api/games/arena/join", json={"key": key(7)})  # đăng ký nhưng không bấm sẵn sàng
+    client.post("/api/games/arena/join", json={"key": key(7)})
+    client.post("/api/games/arena/ready", json={"key": key(7), "ready": False})  # huỷ sẵn sàng
     tick()
     tick(arena.COUNTDOWN + 1)
     t = st(client, ks[0])["tournament"]
@@ -179,6 +220,9 @@ def test_no_show_and_both_absent(client):
         for m in arena._data["current"]["rounds"][0]:
             m["checkin_until"] = time.time() - 1
     tick()
+    t = st(client)["tournament"]
+    assert t["next_in"] is not None and t["rounds"][1]["matches"][0]["status"] == "pending"  # chờ cả vòng
+    tick(arena.NEXT_ROUND + 1)
     t = st(client)["tournament"]
     m0v = t["rounds"][0]["matches"][0]
     assert m0v["reason"] == "noshow" and m0v["winner"] == arena._ident(present)[0]
@@ -259,3 +303,41 @@ def test_server_restart_restores_running_match(client):
     assert s["status"] == "playing" and s["moves"] == [[7, 7]] and s["you"] == "X" and s["arena"]["note"]
     t = st(client, ks[0])["tournament"]
     assert t["status"] == "running" and sum(1 for m in t["rounds"][0]["matches"] if m["room"]) == 2
+
+
+def test_round_waits_for_all_matches(client):
+    ks = start(client, 4)
+    play_match(client, ks)
+    t = st(client)["tournament"]
+    assert t["rounds"][1]["matches"][0]["status"] == "pending" and t["next_in"] is None  # trận kia chưa xong
+    play_match(client, ks)
+    t = st(client)["tournament"]
+    assert t["next_in"] is not None and t["rounds"][1]["matches"][0]["status"] == "pending"
+    tick(arena.NEXT_ROUND + 1)
+    assert st(client)["tournament"]["rounds"][1]["matches"][0]["status"] == "checkin"
+
+
+def test_arena_chat_and_throw(client):
+    ks = register(client, 2)
+    assert client.post("/api/games/arena/react", json={"key": "nobody-key-000000000", "kind": "chat", "text": "hi"}).status_code == 400
+    assert client.post("/api/games/arena/react", json={"key": ks[0], "kind": "chat", "text": "  Nút đầu hàng ở đâu ấy nhỉ?  "}).get_json()["ok"]
+    assert client.post("/api/games/arena/react", json={"key": ks[0], "kind": "chat", "text": "spam"}).status_code == 429
+    to = arena._ident(ks[0])[0]
+    assert client.post("/api/games/arena/react", json={"key": ks[1], "kind": "throw", "item": "tomato", "to": to}).get_json()["ok"]
+    assert client.post("/api/games/arena/react", json={"key": ks[1], "kind": "throw", "item": "bomb", "to": to}).status_code in (400, 429)
+    ev = st(client)["events"]
+    assert ev[-2]["text"] == "Nút đầu hàng ở đâu ấy nhỉ?" and ev[-1]["item"] == "tomato" and ev[-1]["to"] == to
+    assert ev[-1]["id"] > ev[-2]["id"]
+
+
+def test_spectator_reactions_in_room(client):
+    ks = start(client, 4)
+    code = st(client, ks[0])["me"]["match"]["room"]
+    url = f"/api/games/caro/rooms/{code}/react"
+    assert client.post(url, json={"viewer": "v1", "kind": "chat", "text": "Cố lên!"}).get_json()["ok"]
+    assert client.post(url, json={"key": ks[2], "kind": "throw", "item": "egg"}).get_json()["ok"]
+    assert client.post(url, json={"key": ks[3], "kind": "pray", "target": "X"}).get_json()["ok"]
+    assert client.post(url, json={"key": ks[1], "kind": "pray", "target": "Z"}).status_code == 400
+    ev = room(client, code)["events"]
+    assert [e["kind"] for e in ev] == ["chat", "throw", "pray"]
+    assert ev[0]["from"]["name"] == "Khán giả" and ev[2]["from"]["name"] == "Kỳ thủ 3" and 0 <= ev[1]["x"] <= 100

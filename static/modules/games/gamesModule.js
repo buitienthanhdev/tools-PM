@@ -358,8 +358,12 @@ export const gamesModule = {
     if (prev && st.moves.length > prev.moves.length && st.you && st.actor === st.you) this._beep(520);
     if (prev && prev.status !== 'finished' && st.status === 'finished') this._beep(st.winner && st.winner === st.you ? 880 : 300, 0.25);
     if (st.moves.length !== prev?.moves.length) room.pick = null;
+    // World Cup: đánh xong (có người thắng) thì 10 giây sau kỳ thủ tự về đấu trường
+    if (st.arena && st.you && st.status === 'finished' && st.winner && !room.exitAt) room.exitAt = performance.now() + 10000;
+    if (!prev && !st.ai) this._rxMount(room);
     this._renderSide();
     this._paint();
+    if (!st.ai) this._rxEvents(room, st);
   },
 
   _closed(msg) {
@@ -394,7 +398,8 @@ export const gamesModule = {
       </div>
       <div class="cr-main">
         <div><div class="cr-boardwrap" id="crWrap"><canvas id="crCv"></canvas></div>
-          <div class="cr-zoom"><button id="crZin" title="Phóng to">+</button><button id="crZout" title="Thu nhỏ">−</button><button id="crZfit" title="Vừa khung">⤢</button></div></div>
+          <div class="cr-zoom"><button id="crZin" title="Phóng to">+</button><button id="crZout" title="Thu nhỏ">−</button><button id="crZfit" title="Vừa khung">⤢</button></div>
+          <div id="crReact"></div></div>
         <div class="cr-side" id="crSide"></div>
       </div></div>`;
     s.el.querySelector('#crBack').onclick = () => this._go(room.state?.arena ? '?g=arena' : '?g=caro');
@@ -502,7 +507,7 @@ export const gamesModule = {
       st.timer && `${st.timer}s/nước`, st.spectators && `👁 ${st.spectators}`].filter(Boolean).map((t) => `<span class="cr-tag">${t}</span>`).join('');
     const player = (c) => {
       const p = st.players[c];
-      return `<div class="cr-player ${st.status === 'playing' && st.actor === c ? 'turn' : ''}">
+      return `<div class="cr-player ${st.status === 'playing' && st.actor === c ? 'turn' : ''} ${room.pray?.col === c && performance.now() < room.pray.until ? 'pray' : ''}" data-col="${c}">
         <img src="${ASSET}/${c.toLowerCase()}.png" alt="${c}">
         <div class="nm"><b>${p ? esc(p.name) : '<span class="gz-muted">Đang trống</span>'}${st.you === c ? ' <span class="gz-muted">(bạn)</span>' : ''}</b>
           <span class="gz-muted">${p ? (p.bot ? '🤖 Máy' : `<i class="cr-dot ${p.online ? 'on' : ''}"></i>${p.online ? 'Đang kết nối' : 'Mất kết nối'}`) : 'Chờ người vào'}</span>
@@ -525,7 +530,8 @@ export const gamesModule = {
       const won = st.you && st.winner === st.you;
       arenaEnd = `<div class="cr-result">${st.you ? (won ? `<b>${ar.final ? '🏆 BẠN LÀ NHÀ VÔ ĐỊCH!' : '🎉 CHIẾN THẮNG! Vào vòng trong'}</b>${ar.final ? 'Tên bạn đã được khắc vào Bảng Vàng.' : 'Về đấu trường để chờ đối thủ tiếp theo.'}`
         : `<b>Dừng bước ở ${esc(ar.round)}</b>Bạn đã chiến đấu hết mình! Ở lại xem ai sẽ lên ngôi nhé.`) : `<b>${esc(st.players[st.winner]?.name)} đi tiếp</b>`}
-        <div style="margin-top:12px"><button class="btn btn-primary" data-arena>Về đấu trường</button></div></div>`;
+        <div style="margin-top:12px"><button class="btn btn-primary" data-arena>Về đấu trường</button></div>
+        ${room.exitAt ? '<div class="gz-muted" style="margin-top:8px">Tự về đấu trường sau <strong data-exit>10</strong> giây</div>' : ''}</div>`;
     }
     box.innerHTML = `${ar ? `<div class="cr-arena">🏆 World Cup #${ar.edition} · ${esc(ar.round)}</div>${ar.note ? `<div class="gz-muted">${esc(ar.note)}</div>` : ''}` : ''}
       ${player('X')}${player('O')}${arenaEnd}
@@ -592,6 +598,12 @@ export const gamesModule = {
     });
     const ck = this._s.el.querySelector('[data-checkin]');
     if (ck && st.arena) ck.textContent = Math.max(0, Math.ceil((st.arena.checkin_left || 0) - (performance.now() - room.recvAt) / 1000));
+    if (room.exitAt) {
+      const n = Math.max(0, Math.ceil((room.exitAt - performance.now()) / 1000));
+      const ex = this._s.el.querySelector('[data-exit]');
+      if (ex) ex.textContent = n;
+      if (n <= 0) { room.exitAt = 0; this._go('?g=arena'); }
+    }
   },
 
   // ── Vẽ bàn cờ giấy kẻ ô ────────────────────────────────────
