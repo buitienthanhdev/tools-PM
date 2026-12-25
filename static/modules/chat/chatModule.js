@@ -535,7 +535,11 @@ export const chatModule = {
                 const saveRecipeHtml = (m.role === 'assistant' && (m.plan_steps || []).length >= 2 && !(m.recipe && !m.recipe.startsWith('u-')))
                   ? `<div style="margin-top:4px;"><button type="button" class="btn btn-secondary btn-sm" data-save-recipe="${esc(m.id)}" title="Lưu chuỗi ${m.plan_steps.length} bước này để lần sau chạy lại bằng một lần chọn" style="font-size:11.5px;padding:3px 9px;">🧩 Lưu thành quy trình</button></div>`
                   : '';
-                return `<div class="sx-msg sx-msg-${m.role}">${stepsHtml}<div class="sx-bubble ${m.error ? 'sx-msg-error' : ''}">${body}${attHtml}</div>${liveJobHtml}${artifactsHtml}${m.suggested_tools?.length ? `<div class="sx-tool-recs">${m.suggested_tools.map((t) => `<button type="button" class="sx-tool-pill" data-open-tool="${esc(t.route)}">${svgIcon('arrow', 13, 2)} Mở ${esc(t.name)}</button>`).join('')}</div>` : ''}${rateHtml}${saveRecipeHtml}</div>`;
+                const ap = m.role === 'assistant' && m.approval;
+                const approvalHtml = !ap ? '' : ap.status === 'pending'
+                  ? `<div style="margin-top:6px;display:flex;gap:6px;"><button type="button" class="btn btn-primary btn-sm" data-approve="${esc(ap.id)}" data-ok="1">✅ Duyệt</button><button type="button" class="btn btn-secondary btn-sm" data-approve="${esc(ap.id)}" data-ok="0">✖ Từ chối</button></div>`
+                  : `<div style="margin-top:4px;font-size:11.5px;opacity:.7;">${ap.status === 'approved' ? '✅ Đã duyệt' : ap.status === 'rejected' ? '✖ Đã từ chối' : '⌛ Hết hạn duyệt'}</div>`;
+                return `<div class="sx-msg sx-msg-${m.role}">${stepsHtml}<div class="sx-bubble ${m.error ? 'sx-msg-error' : ''}">${body}${attHtml}${approvalHtml}</div>${liveJobHtml}${artifactsHtml}${m.suggested_tools?.length ? `<div class="sx-tool-recs">${m.suggested_tools.map((t) => `<button type="button" class="sx-tool-pill" data-open-tool="${esc(t.route)}">${svgIcon('arrow', 13, 2)} Mở ${esc(t.name)}</button>`).join('')}</div>` : ''}${rateHtml}${saveRecipeHtml}</div>`;
               }).join('') : `
                 <div style="text-align:center;padding:56px 16px;color:var(--text-secondary);">
                   <div style="margin-bottom:10px;color:var(--accent-primary);">${svgIcon('spark', 28, 1.8)}</div>
@@ -940,6 +944,18 @@ export const chatModule = {
       if (input) input.placeholder = r ? `${r.emoji} ${r.hint || r.description}` : 'Nhắn cho ZEROXAI…';
     });
     if (!workspaceStore.recipes) workspaceStore.loadRecipes().then(() => { if (router.currentModule?.id === 'chat') this._draw(containerEl); });
+    containerEl.querySelectorAll('[data-approve]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        containerEl.querySelectorAll(`[data-approve="${b.dataset.approve}"]`).forEach((x) => { x.disabled = true; });
+        try {
+          await workspaceStore.decideApproval(this._activeId, b.dataset.approve, b.dataset.ok === '1');
+          this._draw(containerEl);
+        } catch (err) {
+          eventBus.emit('toast:show', { message: err.message, type: 'error' });
+          this._draw(containerEl);
+        }
+      });
+    });
     containerEl.querySelectorAll('[data-save-recipe]').forEach((b) => {
       b.addEventListener('click', async () => {
         const name = window.prompt('Đặt tên cho quy trình (vd: Biên bản họp giao ban):');

@@ -1381,6 +1381,7 @@ def catalog_for_llm(user: dict) -> list:
 from core import doc_tools as _doc_tools  # noqa: E402
 from core import excel_tools as _excel_tools  # noqa: E402
 
+from core import briefing as _briefing  # noqa: E402
 from core import browser_tools as _browser_tools  # noqa: E402
 from core import mcp_client as _mcp_client  # noqa: E402
 from core import reach as _reach  # noqa: E402
@@ -1395,6 +1396,7 @@ TOOLS.update(_research.TOOLS)
 TOOLS.update(_reach.TOOLS)
 TOOLS.update(_watchers.TOOLS)
 TOOLS.update(_recipes.TOOLS)
+TOOLS.update(_briefing.TOOLS)
 
 from modules.games import arena as _arena  # noqa: E402
 
@@ -1413,6 +1415,13 @@ def execute_tool(name: str, args: dict, ctx: dict) -> dict:
         return {"ok": False, "error": f"Công cụ `{name}` chỉ dành cho quản trị viên (chạy lệnh/ghi dữ liệu/dùng tài khoản riêng)."}
     import time as _time
 
+    from core import governance
+
+    level = governance.risk(name, args, spec)
+    if level == 2 and not ctx.get("approved_call"):  # L2: dừng lại chờ người dùng bấm Duyệt (L3 đã chỉ cho admin ở trên)
+        ap = governance.request(ctx.get("user_dir"), name, args, level)
+        governance.audit(ctx.get("user"), name, args, level, False, "chờ duyệt")
+        return {"ok": False, "needs_approval": ap, "error": f"Cần bạn duyệt trước khi làm: {ap['label']}"}
     _t0 = _time.time()
     try:
         res = spec["handler"](args or {}, ctx)
@@ -1427,6 +1436,9 @@ def execute_tool(name: str, args: dict, ctx: dict) -> dict:
         else:
             msg = f"Công cụ `{name}` gặp lỗi: {type(exc).__name__}: {exc}"
         res = {"ok": False, "error": msg}
+    if level >= 1:
+        governance.audit(ctx.get("user"), name, args, level, isinstance(res, dict) and res.get("ok"),
+                         "đã duyệt" if ctx.get("approved_call") else "")
     try:  # Brain: ghi kinh nghiệm (lỗi → AI tự rút bài học); trả id để người dùng chấm 👍/👎
         from core import brain
 

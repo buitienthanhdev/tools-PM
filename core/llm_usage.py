@@ -76,6 +76,16 @@ def tracked(kind):
     return deco
 
 
+def tokens_since(ts, model_like="%"):
+    """Tổng token (vào + ra) từ mốc ts của các model khớp mẫu LIKE (vd 'cloud:%' cho hạn mức cloud của gateway)."""
+    try:
+        row = _db().execute("SELECT SUM(COALESCE(prompt_tokens,0)+COALESCE(eval_tokens,0)) FROM calls WHERE ts>=? AND model LIKE ?",
+                            (ts, model_like)).fetchone()
+        return int(row[0] or 0)
+    except Exception:
+        return 0
+
+
 def summary(days=7):
     since = time.time() - days * 86400
     db = _db()

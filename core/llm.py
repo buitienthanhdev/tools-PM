@@ -7,7 +7,7 @@ import re
 
 import requests
 
-from . import config, gpu, llm_usage
+from . import config, gateway, gpu, llm_usage
 
 
 class LLMError(RuntimeError):
@@ -64,6 +64,10 @@ def encode_image_b64(path, max_side=1600):
 
 def resolve_model(preferred):
     """Pick `preferred` if installed in Ollama, otherwise fall back to the best installed chat model."""
+    if gateway.is_cloud(preferred):
+        if gateway.available(preferred)[0]:
+            return preferred
+        preferred = None
     names = installed()
     if not names:
         return preferred
@@ -86,6 +90,8 @@ def _auto_num_ctx(messages, requested_ctx: int) -> int:
 
 
 def status(model):
+    if gateway.is_cloud(model):
+        return gateway.status(model)
     names = installed()
     if names is None:
         return {
@@ -147,6 +153,11 @@ def _chat_one(
     seed=None,
 ):
     """Trả về nội dung text của câu trả lời. Ném LLMError nếu không gọi được."""
+    if gateway.is_cloud(model):
+        try:
+            return gateway.chat(model, messages, fmt=fmt, temperature=temperature, num_predict=num_predict, timeout=timeout)
+        except gateway.GatewayError as e:
+            raise LLMError(str(e)) from None
     st = status(model)
     if not st["ok"]:
         raise LLMError(st["error"])
@@ -203,6 +214,12 @@ def _chat_stream(
     cancel_event=None,
 ):
     """Stream tokens live from Ollama /api/chat (strips <think> blocks, supports cancel_event)."""
+    if gateway.is_cloud(model):
+        try:
+            return gateway.chat(model, messages, temperature=temperature, num_predict=num_predict, timeout=timeout,
+                                on_token=on_token or (lambda _p: None), cancel_event=cancel_event)
+        except gateway.GatewayError as e:
+            raise LLMError(str(e)) from None
     st = status(model)
     if not st["ok"]:
         raise LLMError(st["error"])
@@ -298,27 +315,69 @@ def parse_json_loose(text: str):
     raise ValueError(f"Invalid JSON: {cleaned[:200]}")
 
 
+def _alternates(model, used):
+    """Model dự phòng theo thứ tự: models.fallback trong config, rồi cloud (hybrid/cloud), rồi local tốt nhất (khi model cloud lỗi)."""
+    alts = list(config.get().get("models", {}).get("fallback") or [])
+    b = gateway.backup(used)
+    if b:
+        alts.append(b)
+    if gateway.is_cloud(used):
+        alts.insert(0, model if not gateway.is_cloud(model) else resolve_model(None))
+    return [a for a in dict.fromkeys(alts) if a and a != used]
+
+
 def chat(model, messages, *a, **kw):
-    """Gọi model; model chính lỗi (không có/không nạp được/HTTP lỗi/rỗng) thì lần lượt thử `models.fallback` trong config.
-    Không thử lại khi hết thời gian hoặc câu trả lời bị cắt (đổi model không giúp được)."""
+    """Gọi model (qua Model Gateway: local/hybrid/cloud); model chính lỗi (không có/không nạp được/HTTP lỗi/rỗng) thì lần lượt
+    thử model dự phòng. Không thử lại khi câu trả lời bị cắt (đổi model không giúp được); hết thời gian thì chỉ thử model khác loại."""
+    used = gateway.route(model, messages)
     try:
-        return _chat_one(model, messages, *a, **kw)
+        return _chat_one(used, messages, *a, **kw)
     except LLMError as first:
         msg = str(first)
-        if "quá" in msg or "cắt giữa chừng" in msg:
+        if "cắt giữa chừng" in msg:
             raise
-        for alt in config.get().get("models", {}).get("fallback") or []:
-            if alt == model:
-                continue
+        for alt in _alternates(model, used):
+            if "quá" in msg and gateway.is_cloud(alt) == gateway.is_cloud(used):
+                continue  # local quá giờ thì local khác cũng vậy
             try:
-                print(f"[llm] {model} lỗi ({msg[:80]}); thử model dự phòng {alt}")
+                print(f"[llm] {used} lỗi ({msg[:80]}); thử model dự phòng {alt}")
                 return _chat_one(alt, messages, *a, **kw)
             except LLMError:
                 continue
         raise first
 
 
-chat_stream = llm_usage.tracked("chat_stream")(_chat_stream)
+_chat_stream_tracked = llm_usage.tracked("chat_stream")(_chat_stream)
+
+
+def chat_stream(model, messages, *a, **kw):
+    """Như chat() nhưng trả từng mẩu chữ qua on_token. Chỉ đổi model khi chưa có chữ nào được gửi đi."""
+    used = gateway.route(model, messages)
+    sent = []
+    user_cb = kw.get("on_token")
+
+    def cb(piece):
+        sent.append(1)
+        if user_cb:
+            user_cb(piece)
+
+    kw = {**kw, "on_token": cb}
+    try:
+        return _chat_stream_tracked(used, messages, *a, **kw)
+    except LLMError as first:
+        if sent or "cắt giữa chừng" in str(first):
+            raise
+        for alt in _alternates(model, used):
+            if "quá" in str(first) and gateway.is_cloud(alt) == gateway.is_cloud(used):
+                continue
+            try:
+                print(f"[llm] {used} lỗi ({str(first)[:80]}); stream bằng model dự phòng {alt}")
+                return _chat_stream_tracked(alt, messages, *a, **kw)
+            except LLMError:
+                if sent:
+                    raise
+                continue
+        raise first
 
 
 def chat_json(model, messages, *, retries=1, **kw):

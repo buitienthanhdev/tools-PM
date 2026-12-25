@@ -27,6 +27,12 @@ os.makedirs(WORKSPACE_DIR, exist_ok=True)
 def _start_auto_scheduler(state):
     automation_runner.start_scheduler(state.app, WORKSPACE_DIR)
     watchers.start_loop(state.app, WORKSPACE_DIR)
+    from core import briefing
+
+    briefing.start_loop(state.app, WORKSPACE_DIR)
+    from core import evals
+
+    evals.start_nightly(state.app)
 
 
 def _user_dir():
@@ -113,9 +119,14 @@ LOCKED_CHAT_MODEL = "qwen4:35b-a3b"
 
 
 def _pick_model(requested=None):
+    from core import gateway
+
+    g = gateway.settings()
+    if g["mode"] == "cloud" and gateway.cloud_model():
+        return gateway.cloud_model()
     installed = llm.installed()
     if not installed:
-        return None
+        return gateway.cloud_model() if g["mode"] != "local" else None  # Ollama tắt: hybrid vẫn trả lời được bằng cloud
     if LOCKED_CHAT_MODEL in installed or f"{LOCKED_CHAT_MODEL}:latest" in installed:
         return LOCKED_CHAT_MODEL
     return next((m for m in installed if "embed" not in m.lower()), installed[0])
@@ -311,6 +322,7 @@ def _persist_assistant_message(udir, conv_id, agent_res, model_name):
         "expert": agent_res.get("expert"),
         "recipe": agent_res.get("recipe"),
         "plan_steps": agent_res.get("plan_steps") or [],
+        "approval": agent_res.get("approval"),
         "suggested_tools": agent_res.get("suggested_tools", []),
         "created_at": int(time.time() * 1000),
     }
@@ -807,6 +819,46 @@ def delete_recipe_api(slug):
     if not recipes.delete_saved(_user_dir(), slug):
         return jsonify({"error": "Không tìm thấy quy trình (quy trình có sẵn không xoá được)."}), 404
     return jsonify({"ok": True})
+
+
+# ── Governance: duyệt thao tác L2 ─────────────────────────────
+@bp.route("/approvals/<ap_id>", methods=["POST"])
+def decide_approval_api(ap_id):
+    """Người dùng bấm Duyệt/Từ chối trên tin nhắn trợ lý; duyệt thì chạy đúng công cụ + tham số đã lưu (một lần)."""
+    from core import governance, tool_registry
+
+    d = request.get_json(silent=True) or {}
+    udir, user = _user_dir(), auth.current_user()
+    approve = bool(d.get("approve"))
+    ap, err = governance.decide(udir, ap_id, approve)
+    if err:
+        return jsonify({"error": err}), 409
+    now = int(time.time() * 1000)
+    if approve:
+        ctx = {"prompt": "", "history": [], "attachments": [], "project_id": None, "all_files": _read_store("files", []),
+               "user": user, "user_dir": udir, "model": _pick_model(None), "last_artifact": None, "last_output_text": "",
+               "emit": lambda *_: None, "approved_call": True,
+               "register_artifact": lambda orig, stored, source="ZEROXAI", extra=None: _register_workspace_artifact(
+                   udir, user, orig, stored, source=source, extra=extra)}
+        res = tool_registry.execute_tool(ap["tool"], ap["args"], ctx)
+        content = ("✅ Đã duyệt và làm xong: " if res.get("ok") else "❌ Đã duyệt nhưng chưa làm được: ") + ap["label"]
+        detail = res.get("output_text") or res.get("summary") or res.get("error") or ""
+        content += f"\n\n{detail}" if detail else ""
+    else:
+        res, content = {}, f"✖ Đã từ chối: {ap['label']}. ZEROXAI không làm thao tác này."
+    msg = {"id": uuid.uuid4().hex[:10], "role": "assistant", "content": content, "artifacts": res.get("artifacts") or [],
+           "execution_steps": [f"Governance L{ap['risk']}: {'duyệt' if approve else 'từ chối'} {ap['tool']}"], "created_at": now}
+    with _lock:
+        convs = _read_store("conversations", [])
+        conv = next((c for c in convs if c.get("id") == d.get("conv_id")), None)
+        if conv:
+            for m in conv["messages"]:
+                if (m.get("approval") or {}).get("id") == ap_id:
+                    m["approval"] = {**m["approval"], "status": ap["status"]}
+            conv["messages"].append(msg)
+            conv["updated_at"] = now
+            _write_store("conversations", convs)
+    return jsonify({"ok": bool(res.get("ok")) if approve else True, "message": msg, "conversation": conv})
 
 
 # ── Agent theo dõi ────────────────────────────────────────────

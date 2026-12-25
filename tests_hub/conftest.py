@@ -10,6 +10,8 @@ os.environ.setdefault("PM_MCP_AUTOREFRESH", "0")  # test không gọi mạng t�
 os.environ.setdefault("PM_MEMORY_SEMANTIC", "0")  # test không gọi Ollama embed
 os.environ.setdefault("PM_MEMORY_EXTRACT", "0")  # test không chạy model rút trích ký ức nền
 os.environ.setdefault("PM_WATCHERS", "0")  # test không chạy luồng theo dõi nền
+os.environ.setdefault("PM_BRIEFING", "0")  # test không chạy luồng bản tin nền
+os.environ.setdefault("PM_EVALS", "0")  # test không chạy đo năng lực định kỳ
 
 
 @pytest.fixture(scope="session")
@@ -37,3 +39,12 @@ def _restore_accounting_config(request):
 
         hubcfg.get().pop("accounting", None)
         os.environ.pop("PM_ACCOUNTING_DIR", None)
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _audit_to_tmp(tmp_path_factory):
+    """Nhật ký kiểm toán Governance của test ghi vào thư mục tạm, không lẫn vào data/ thật."""
+    from core import governance
+
+    governance.AUDIT_DIR = str(tmp_path_factory.mktemp("audit"))
+    yield

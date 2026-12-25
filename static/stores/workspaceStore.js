@@ -190,6 +190,18 @@ class WorkspaceStore {
     return d.recipe;
   }
 
+  async decideApproval(convId, apId, approve) {
+    const d = await req(`/api/workspace/approvals/${encodeURIComponent(apId)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conv_id: convId, approve }),
+    });
+    if (d.conversation) {
+      this.conversations = this.conversations.map((c) => (c.id === convId ? d.conversation : c));
+      eventBus.emit('workspace:updated');
+    }
+    return d;
+  }
+
   async deleteRecipe(slug) {
     await req(`/api/workspace/recipes/${encodeURIComponent(slug)}`, { method: 'DELETE' });
     await this.loadRecipes(true);

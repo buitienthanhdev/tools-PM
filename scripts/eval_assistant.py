@@ -15,69 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-FAST_PATH_CASES = [
-    ("https://youtu.be/dQw4w9WgXcQ", "reach.read"),
-    ("tóm tắt video này https://www.youtube.com/watch?v=dQw4w9WgXcQ", "reach.read"),
-    ("repo này làm gì https://github.com/msitarzewski/agency-agents", "reach.read"),
-    ("đọc giúp bài https://www.facebook.com/abc/posts/1", "reach.read"),
-    ("tóm tắt https://vnexpress.net/gia-vang-hom-nay-4800000.html", "web.fetch_page"),
-    ("tin tức mới nhất về giá vàng", "reach.search"),
-    ("điểm tin hôm nay có gì", "reach.search"),
-    ("tìm video youtube hướng dẫn làm bánh mì", "reach.search"),
-    ("gợi ý repo github về nhận dạng hóa đơn", "reach.search"),
-    ("hacker news đang bàn gì về rust", "reach.search"),
-    ("nghiên cứu thị trường cà phê Việt Nam 2026", "research.deep"),
-    ("mỗi sáng 8h tóm tắt tin tức kinh tế", "automation.schedule"),
-    ("thứ 2 hằng tuần 9h lập kế hoạch tuần", "automation.schedule"),
-    ("hôm qua mình đã hỏi bạn về hợp đồng thuê nhà, nhắc lại giúp", "memory.recall_chats"),
-    ("báo tôi khi có tin mới về VinFast", "watch.manage"),
-    ("theo dõi giá vàng SJC ở https://sjc.com.vn báo khi trên 160 triệu", "watch.manage"),
-    ("theo dõi kênh https://www.youtube.com/@GaExcel", "watch.manage"),
-    ("cách theo dõi công nợ khách hàng", None),
-    ("tìm trên mạng lịch nghỉ tết 2027", "web.search"),
-    ("giá vàng hôm nay bao nhiêu", "web.search"),
-    # Không có fast path → LLM tự lập kế hoạch
-    ("viết tin tức quảng cáo cho quán cà phê", None),
-    ("youtube là gì", None),
-    ("giải thích giúp tôi khấu hao đường thẳng", None),
-    ("xin chào", None),
-]
-
-EXPERT_CASES = [
-    ("@seo-specialist kiểm tra giúp trang chủ", "seo-specialist"),
-    ("rà soát hợp đồng thuê văn phòng 3 năm", "legal-document-review"),
-    ("hạch toán chi phí trả trước dài hạn thế nào", "bookkeeper-controller"),
-    ("cách quyết toán thuế TNCN cho nhân viên", "tax-strategist"),
-    ("lập ngân sách marketing quý 1", "fpa-analyst"),
-    ("phân tích dòng tiền 12 tháng tới", "financial-analyst"),
-    ("viết caption cho bài đăng ra mắt sản phẩm", "content-creator"),
-    ("lên kịch bản video ngắn tiktok cho shop", "tiktok-strategist"),
-    ("viết JD tuyển kế toán tổng hợp", "recruitment-specialist"),
-    ("dịch sang tiếng anh đoạn thư này", "language-translator"),
-    ("review code hàm python này giúp mình", "code-reviewer"),
-    ("thiết kế hệ thống đặt vé chịu 10 nghìn người cùng lúc", "software-architect"),
-    ("soạn biên bản họp giao ban sáng nay", "project-management-meeting-notes-specialist"),
-    ("viết system prompt cho chatbot bán hàng", "prompt-engineer"),
-    ("làm thư chào hàng gửi đối tác Nhật", "proposal-strategist"),
-    ("xin chào bạn", None),
-    ("cảm ơn nhé", None),
-    ("thời tiết Hà Nội ngày mai", None),
-    ("viết bài thơ về mùa xuân", None),
-]
-
-# Ca không chứa từ khoá: chỉ bắt được bằng gần nghĩa (dùng để chọn ngưỡng SEMANTIC_MIN)
-SEMANTIC_CASES = [
-    ("khách mua hàng xong hay bỏ đi, làm sao để họ quay lại mua tiếp", "growth-hacker"),
-    ("người dùng bấm mãi không thấy nút thanh toán, nên hỏi họ những gì", "ux-researcher"),
-    ("ứng viên hỏi lương cao quá thì trả lời thế nào", "recruitment-specialist"),
-    ("khách gửi email chửi vì giao hàng trễ, trả lời sao cho khéo", "customer-service"),
-    ("công ty có nên bán bớt cổ phần cho quỹ để lấy tiền mở chi nhánh", "chief-financial-officer"),
-    ("trang web load chậm và nút bấm lệch trên điện thoại", "frontend-developer"),
-    ("hôm nay ăn gì cho ngon", None),
-    ("kể chuyện cười đi", None),
-    ("1 cộng 1 bằng mấy", None),
-    ("bài hát nào hay nhất năm nay", None),
-]
+from core.evals import EXPERT_CASES, FAST_PATH_CASES, SEMANTIC_CASES  # noqa: E402  (ca đo dùng chung với trang Quản trị)
 
 
 def _score(cases, fn):

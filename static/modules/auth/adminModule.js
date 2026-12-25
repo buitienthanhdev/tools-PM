@@ -21,7 +21,7 @@ const EVENT_NAMES = {
 const STATUS = { pending: ['Chờ duyệt', 'warn'], active: ['Hoạt động', 'ok'], disabled: ['Đã khoá', 'bad'] };
 const TABS = [
   ['overview', 'Tổng quan'], ['live', 'Trực tiếp'], ['users', 'Người dùng'], ['tools', 'Công cụ & API'],
-  ['security', 'Bảo mật'], ['errors', 'Lỗi'], ['log', 'Nhật ký'], ['system', 'Hệ thống'],
+  ['security', 'Bảo mật'], ['errors', 'Lỗi'], ['log', 'Nhật ký'], ['system', 'Hệ thống'], ['ai', 'AI & Gateway'],
 ];
 const RANGES = [['1h', '1 giờ'], ['24h', '24 giờ'], ['7d', '7 ngày'], ['30d', '30 ngày'], ['90d', '90 ngày']];
 
@@ -36,6 +36,13 @@ const ago = (t) => { if (!t) return '—'; const s = Date.now() / 1000 - t; retu
 const mod = (m) => MODULE_NAMES[m] || m || '—';
 const pill = (txt, tone = '') => `<span class="adm-pill ${tone}">${esc(txt)}</span>`;
 const statusPill = (s) => pill(s, s >= 500 ? 'bad' : s >= 400 ? 'warn' : 'ok');
+
+async function send(url, body, method = 'POST') {
+  const r = await fetch(url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok && r.status !== 409) throw new Error(d.error || `Lỗi ${r.status}`);
+  return d;
+}
 
 async function get(url) {
   const r = await fetch(url, { credentials: 'same-origin' });
@@ -217,7 +224,7 @@ export const adminModule = {
     clearInterval(this._viewTimer);
     this.el.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     this.el.querySelectorAll('[data-r]').forEach((b) => b.classList.toggle('on', b.dataset.r === this.s.range));
-    this.el.querySelector('#adm-range').style.visibility = ['live', 'system'].includes(tab) ? 'hidden' : 'visible';
+    this.el.querySelector('#adm-range').style.visibility = ['live', 'system', 'ai'].includes(tab) ? 'hidden' : 'visible';
     const v = this.el.querySelector('#adm-view');
     v.innerHTML = '<div class="adm-empty">Đang tải…</div>';
     try {
@@ -562,6 +569,81 @@ export const adminModule = {
     };
     await load();
     this._viewTimer = setInterval(() => { if (this.el.isConnected && this.s.tab === 'system') load().catch(() => {}); }, 10000);
+  },
+
+  // ── AI & Gateway (giai đoạn 7): model cloud, bộ đo năng lực, nhật ký kiểm toán Governance ──
+  async view_ai(v) {
+    const SUITES = { fast_path: 'Đường tắt', experts: 'Chuyên gia', recipes: 'Quy trình', governance: 'Governance', catalog: 'Danh mục tool', quality: 'Chất lượng model' };
+    const MODES = { local: 'Chỉ AI local (Ollama)', hybrid: 'Lai: local trước, quá tải/lỗi/câu dài → cloud', cloud: 'Cloud trước, lỗi/hết hạn mức → local' };
+    const [g, ev, au] = await Promise.all([get('/api/admin/gateway'), get('/api/admin/evals'), get('/api/admin/audit')]);
+    const provRow = (id, p) => `<div class="adm-filters" data-prov style="margin:6px 0;flex-wrap:wrap">
+        <input data-f="id" placeholder="mã (vd openai)" value="${esc(id)}" style="width:120px"/>
+        <select data-f="kind">${['openai', 'anthropic'].map((k) => `<option value="${k}" ${p.kind === k ? 'selected' : ''}>${k === 'openai' ? 'Kiểu OpenAI (OpenAI, OpenRouter, Groq, Gemini…)' : 'Anthropic'}</option>`).join('')}</select>
+        <input data-f="base_url" placeholder="Địa chỉ API (để trống = mặc định)" value="${esc(p.base_url || '')}" style="min-width:260px"/>
+        <input data-f="api_key" type="password" autocomplete="off" placeholder="API key" value="${esc(p.api_key || '')}" style="width:180px"/>
+        <button class="btn btn-secondary btn-sm" data-del-prov>Xoá</button></div>`;
+    const latest = ev.history[0];
+    const evRows = ev.history.slice(0, 20);
+    v.innerHTML = `<div class="adm-grid">
+      ${card('Model Gateway', `Token cloud hôm nay: <b>${n(g.tokens_today)}</b>${g.daily_token_limit ? ` / ${n(g.daily_token_limit)}` : ''} · Đang dùng cloud: <b>${esc(g.active || 'không')}</b>${g.why && g.mode !== 'local' ? ` · <span style="color:#f59e0b">${esc(g.why)}</span>` : ''}`, `
+        <div class="adm-filters" style="flex-wrap:wrap">
+          <label>Chế độ <select id="gw-mode">${Object.entries(MODES).map(([k, l]) => `<option value="${k}" ${g.mode === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label>Model cloud <input id="gw-model" placeholder="mã nhà cung cấp/tên model, vd openai/gpt-4.1-mini" value="${esc((g.cloud_model || '').replace(/^cloud:/, ''))}" style="min-width:280px"/></label>
+        </div>
+        <div class="adm-filters" style="flex-wrap:wrap">
+          <label>Trần token cloud/ngày <input id="gw-limit" type="number" min="0" value="${g.daily_token_limit}" style="width:120px"/></label>
+          <label>Câu dài hơn (ký tự) → cloud <input id="gw-heavy" type="number" min="0" value="${g.heavy_chars}" style="width:100px"/></label>
+          <label>GPU có ≥ N việc chờ → cloud <input id="gw-busy" type="number" min="0" value="${g.busy_waiting}" style="width:70px"/></label>
+        </div>
+        <div class="sub" style="margin:10px 0 0">Nhà cung cấp (API key chỉ lưu trên máy chủ, không bao giờ gửi lại trình duyệt; để nguyên ••• là giữ key cũ)</div>
+        <div id="gw-provs">${Object.entries(g.providers).map(([id, p]) => provRow(id, p)).join('')}</div>
+        <div class="adm-filters"><button class="btn btn-secondary btn-sm" id="gw-add">+ Thêm nhà cung cấp</button>
+          <button class="btn btn-primary btn-sm" id="gw-save">Lưu cấu hình</button><button class="btn btn-secondary btn-sm" id="gw-test">Gọi thử model cloud</button>
+          <span id="gw-msg" class="sub" style="margin:0"></span></div>`)}
+      ${card('Bộ đo năng lực', `Đo tự động mỗi đêm 03:00 · ${ev.running ? '<b>đang chạy…</b>' : 'sẵn sàng'}`, `
+        <div class="adm-filters"><button class="btn btn-primary btn-sm" id="ev-run">Chạy đo ngay</button>
+          <button class="btn btn-secondary btn-sm" id="ev-run-q">Đo cả chất lượng model (chậm, dùng GPU/cloud)</button></div>
+        ${table([{ label: 'Lúc', get: (r) => time(r.ts) }, { label: 'Bản', get: (r) => r.commit || '—' }, { label: 'Nguồn', get: (r) => (r.trigger === 'nightly' ? 'hằng đêm' : 'bấm tay') },
+          ...Object.entries(SUITES).map(([k, l]) => ({ label: l, num: true, html: (r) => { const x = r.suites[k]; if (!x) return '—'; const bad = (r.regressions || []).includes(k); return `<span style="${bad ? 'color:#f87171;font-weight:600' : x.accuracy === 1 ? 'color:#34d399' : ''}">${x.correct}/${x.total}${bad ? ' ▼' : ''}</span>${k === 'quality' && x.model ? `<br><small>${esc(x.model)}</small>` : ''}`; } })),
+          { label: 'Thời gian', num: true, get: (r) => ms(r.ms) }], evRows, { empty: 'Chưa đo lần nào — bấm "Chạy đo ngay".' })}
+        ${latest ? `<div class="sub" style="margin-top:10px">Ca sai ở lần đo gần nhất</div>${Object.entries(latest.suites).flatMap(([k, x]) => x.failures.map((f) => `<div class="sub" style="margin:2px 0">✗ <b>${esc(SUITES[k] || k)}</b>: ${esc(f.case)} — cần <code>${esc(JSON.stringify(f.want))}</code>, ra <code>${esc(JSON.stringify(f.got))}</code></div>`)).join('') || '<div class="sub" style="margin:2px 0">Không có ca sai 🎉</div>'}` : ''}`)}
+      ${card('Nhật ký Governance (L1–L3)', 'Mọi thao tác tạo/ghi, chờ duyệt, đã duyệt của trợ lý — giữ theo tháng', table([
+        { label: 'Lúc', get: (r) => time(r.ts) }, { label: 'Người dùng', key: 'user' }, { label: 'Công cụ', key: 'tool' },
+        { label: 'Mức', html: (r) => pill(`L${r.risk} · ${au.levels[r.risk] || ''}`, r.risk >= 2 ? 'warn' : '') },
+        { label: 'Kết quả', html: (r) => pill(r.note || (r.ok ? 'xong' : 'lỗi'), r.ok ? 'ok' : r.note ? 'warn' : 'bad') },
+        { label: 'Tham số', get: (r) => Object.entries(r.args || {}).map(([k, x]) => `${k}=${x}`).join(' · ') }], au.rows.slice(0, 100), { empty: 'Chưa có thao tác nào.' }))}
+    </div>`;
+    const collect = () => {
+      const providers = {};
+      v.querySelectorAll('[data-prov]').forEach((row) => {
+        const f = (k) => row.querySelector(`[data-f="${k}"]`).value.trim();
+        if (f('id')) providers[f('id')] = { kind: f('kind'), base_url: f('base_url'), api_key: f('api_key') };
+      });
+      return { mode: v.querySelector('#gw-mode').value, cloud_model: v.querySelector('#gw-model').value.trim(), providers,
+        daily_token_limit: +v.querySelector('#gw-limit').value || 0, heavy_chars: +v.querySelector('#gw-heavy').value || 0, busy_waiting: +v.querySelector('#gw-busy').value || 0 };
+    };
+    const msg = (t, bad) => { const m = v.querySelector('#gw-msg'); m.textContent = t; m.style.color = bad ? '#f87171' : ''; };
+    v.querySelector('#gw-provs').onclick = (e) => { if (e.target.closest('[data-del-prov]')) e.target.closest('[data-prov]').remove(); };
+    v.querySelector('#gw-add').onclick = () => v.querySelector('#gw-provs').insertAdjacentHTML('beforeend', provRow('', { kind: 'openai' }));
+    v.querySelector('#gw-save').onclick = async () => {
+      try { await send('/api/admin/gateway', collect()); toast('Đã lưu cấu hình Model Gateway', 'success'); this.view_ai(v); } catch (e) { msg(e.message, true); }
+    };
+    v.querySelector('#gw-test').onclick = async () => {
+      msg('Đang gọi thử…');
+      try { const r = await send('/api/admin/gateway/test', {}); msg(r.ok ? `✓ ${r.model} trả lời "${r.reply}" sau ${ms(r.ms)}` : `✗ ${r.error}`, !r.ok); } catch (e) { msg(e.message, true); }
+    };
+    const run = async (quality) => {
+      const r = await send('/api/admin/evals/run', { quality });
+      toast(r.started ? 'Đang đo năng lực… bảng tự cập nhật' : 'Đang có một lần đo chạy rồi', r.started ? 'success' : 'info');
+      const poll = setInterval(async () => {
+        if (!this.el.isConnected || this.s.tab !== 'ai') { clearInterval(poll); return; }
+        const e2 = await get('/api/admin/evals').catch(() => null);
+        if (e2 && !e2.running) { clearInterval(poll); this.view_ai(v); }
+      }, 2500);
+      this._timers.push(poll);
+    };
+    v.querySelector('#ev-run').onclick = () => run(false);
+    v.querySelector('#ev-run-q').onclick = () => run(true);
   },
 
   unmount() {

@@ -84,7 +84,9 @@ def test_tool_requires_real_account(tmp_path):
     assert "VinFast" in tool_registry.execute_tool("watch.manage", {"operation": "list"}, ctx)["output_text"]
     assert tool_registry.execute_tool("watch.manage", {"operation": "pause", "name": "vinfast"}, ctx)["ok"]
     assert not watchers.list_watchers(str(tmp_path))[0]["enabled"]
-    assert tool_registry.execute_tool("watch.manage", {"operation": "delete", "name": "Tin mới: VinFast"}, ctx)["ok"]
+    r = tool_registry.execute_tool("watch.manage", {"operation": "delete", "name": "Tin mới: VinFast"}, ctx)
+    assert not r["ok"] and r["needs_approval"]["risk"] == 2  # xoá là thao tác L2: chờ người dùng duyệt
+    assert tool_registry.execute_tool("watch.manage", {"operation": "delete", "name": "Tin mới: VinFast"}, {**ctx, "approved_call": True})["ok"]
     assert watchers.list_watchers(str(tmp_path)) == []
 
 

@@ -422,6 +422,61 @@ def admin_llm_usage():
     return jsonify({**llm_usage.summary(days), "by_owner": llm_usage.summary_by_owner(days)})
 
 
+# ── Giai đoạn 7: Model Gateway, Governance, Bộ đo năng lực ──
+@bp.route("/api/admin/gateway", methods=["GET"])
+def admin_gateway_get():
+    from core import gateway
+
+    return jsonify(gateway.public())
+
+
+@bp.route("/api/admin/gateway", methods=["POST"])
+def admin_gateway_save():
+    from core import gateway
+
+    try:
+        return jsonify(gateway.save(request.get_json(silent=True) or {}))
+    except (ValueError, TypeError) as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@bp.route("/api/admin/gateway/test", methods=["POST"])
+def admin_gateway_test():
+    from core import gateway
+
+    d = request.get_json(silent=True) or {}
+    return jsonify(gateway.test(d.get("model") or None))
+
+
+@bp.route("/api/admin/audit")
+def admin_audit():
+    from core import governance
+
+    try:
+        min_risk = max(0, min(3, int(request.args.get("min_risk", 1))))
+    except ValueError:
+        min_risk = 1
+    return jsonify({"rows": governance.recent(300, min_risk), "levels": governance.LEVELS})
+
+
+@bp.route("/api/admin/evals", methods=["GET"])
+def admin_evals():
+    from core import evals
+
+    return jsonify({"history": evals.history(60), "running": evals.is_running()})
+
+
+@bp.route("/api/admin/evals/run", methods=["POST"])
+def admin_evals_run():
+    from flask import current_app
+
+    from core import evals
+
+    d = request.get_json(silent=True) or {}
+    started = evals.run_background(current_app._get_current_object(), quality=bool(d.get("quality")))
+    return jsonify({"started": started, "running": True}), 202 if started else 409
+
+
 @bp.route("/api/admin/artifacts")
 def admin_artifacts():
     from core import artifacts

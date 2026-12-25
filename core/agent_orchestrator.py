@@ -79,6 +79,19 @@ def _is_watch_request(p: str) -> bool:
     return bool(_WATCH_ALERT.search(p) or _WATCH_LEAD.search(p.strip()))
 
 
+_WATCH_OPS = (("delete", r"(xoá|xóa|huỷ|hủy|bỏ)"), ("pause", r"(tạm dừng|tạm ngưng|dừng|ngừng|tắt)"),
+              ("resume", r"(bật lại|tiếp tục|mở lại)"), ("list", r"(danh sách|liệt kê|xem|có những)"))
+
+
+def _watch_op_intent(p: str):
+    """'xoá theo dõi VinFast' → ('delete', 'VinFast'); None nếu không phải câu quản lý mục theo dõi."""
+    for op, verb in _WATCH_OPS:
+        m = re.search(verb + r"\s+(?:các\s+|những\s+)?(?:mục\s+)?theo dõi\b[\s:]*(.*)$", p, flags=re.I)
+        if m:
+            return op, m.group(m.lastindex).strip(" .\"'“”")
+    return None
+
+
 def _arena_autoplay_intent(p: str):
     """True = nhờ đánh cờ hộ ở Đấu trường, False = thôi đánh hộ, None = không phải câu này."""
     if not re.search(r"(đánh|chơi)( cờ( caro)?| caro)? (hộ|giùm|giúp|thay)|thay (tôi|mình|em|tao|tớ) (đánh|chơi)", p):
@@ -116,6 +129,16 @@ def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
         autoplay = _arena_autoplay_intent(p)
         if autoplay is not None:
             return [{"tool": "games.arena_autoplay", "args": {"on": autoplay}}]
+
+    # 1a01. Bản tin tổng hợp: xem ngay / bật–tắt bản tin mỗi sáng (đứng trước hẹn lịch vì câu hay có "mỗi sáng")
+    if not attachments and re.search(r"\bbản tin\b", p) and not re.search(r"viết|soạn|mẫu|cách làm", p):
+        return [{"tool": "briefing.manage", "args": {"request": prompt}}]
+
+    # 1a02. Quản lý mục theo dõi bằng lời ("xoá theo dõi VinFast" — xoá là thao tác L2, sẽ chờ người dùng duyệt)
+    if not attachments:
+        wop = _watch_op_intent((prompt or "").strip())  # giữ hoa/thường của tên mục
+        if wop:
+            return [{"tool": "watch.manage", "args": {"operation": wop[0], "name": wop[1], "request": prompt}}]
 
     # 1a0. Giao việc theo dõi lâu dài ("báo tôi khi có tin mới về X", "theo dõi https://… báo khi trên 160 triệu")
     if not attachments and _is_watch_request(p):
@@ -678,8 +701,14 @@ def _run_agent_inner(
         })
         return idx, tname, targs, res
 
+    pending_approval = None
+
     def _absorb_result(idx_label: int, tname: str, targs: dict, res: dict):
-        nonlocal live_job, action
+        nonlocal live_job, action, pending_approval
+        if res.get("needs_approval"):  # Governance L2: dừng cả lượt, chờ người dùng bấm Duyệt
+            pending_approval = res["needs_approval"]
+            execution_steps.append(f"Chờ duyệt: {pending_approval['label']}")
+            return
         executed_records.append((tname, targs, res))
         if not res.get("ok"):
             execution_steps.append(f"Bước {idx_label} ({tname}) lỗi: {res.get('error')}")
@@ -735,8 +764,10 @@ def _run_agent_inner(
                 step_counter += 1
                 _, tname, targs, res = _run_one_step(step_counter, step, total_in_batch)
                 _absorb_result(step_counter, tname, targs, res)
+                if pending_approval:
+                    break
 
-        if action or live_job:
+        if action or live_job or pending_approval:
             break
 
         # Reflect & check if follow-up grounding or multi-hop step is needed
@@ -753,6 +784,17 @@ def _run_agent_inner(
 
     all_tools_run = [t for t, _, _ in executed_records]
     plan_steps = recipes.plan_steps_from_records(executed_records)
+
+    if pending_approval:
+        done = f"\n\nĐã làm xong trước đó: {len(executed_records)} bước." if executed_records else ""
+        return {
+            "content": f"⚠️ **Cần bạn duyệt** trước khi làm: {pending_approval['label']}\n\n"
+                       f"Đây là thao tác mức L{pending_approval['risk']} (khó hoàn tác). Bấm **Duyệt** để làm, hoặc **Từ chối**.{done}",
+            "error": None, "execution_steps": execution_steps, "artifacts": artifacts, "live_job": None, "action": None,
+            "skills_used": skill_names, "suggested_tools": suggested_tools, "tools_executed": all_tools_run,
+            "react_rounds": react_rounds, "approval": pending_approval,
+            "expert": chosen_expert["slug"] if chosen_expert else None,
+        }
 
     # Quy trình chạy trọn vẹn: trả thẳng sản phẩm của các bước (không tổng hợp lại bằng LLM lần nữa)
     if chosen_recipe and executed_records and not live_job and all(r.get("ok") for _, _, r in executed_records):
@@ -799,7 +841,7 @@ def _run_agent_inner(
             "plan_steps": plan_steps,
         }
 
-    if len(executed_records) == 1 and all_tools_run[0] in ("legal.ask", "image.inspect", "cv.review", "accounting.extract", "research.deep", "automation.schedule", "watch.manage", "games.arena_autoplay") and ctx["last_output_text"]:
+    if len(executed_records) == 1 and all_tools_run[0] in ("legal.ask", "image.inspect", "cv.review", "accounting.extract", "research.deep", "automation.schedule", "watch.manage", "games.arena_autoplay", "briefing.manage") and ctx["last_output_text"]:
         return {
             "content": ctx["last_output_text"],
             "error": None,
