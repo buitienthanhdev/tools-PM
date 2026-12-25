@@ -40,6 +40,8 @@ CAPACITIES = (4, 8, 16, 32)
 CAPACITY = 16
 MIN_PLAYERS = 4
 STALE = 90           # đăng ký mà quá chừng này giây không mở trang đấu trường → coi như rời giải
+ONLINE = 30          # quá chừng này giây không thấy trang → "mất kết nối", quyền chủ phòng chuyển cho người kế tiếp
+LEAVE_GRACE = 6      # đóng/tải lại trang: chờ chừng này giây, không quay lại (tải lại xong) thì rời ghế
 CHECKIN = 100        # giây để vào phòng đấu khi trận mở (vòng 1 tính cả màn bốc thăm)
 REPLAY_AFTER = 4     # hoà → giây chờ trước ván quyết định
 NEXT_ROUND = 6       # cả vòng đã xong → chừng này giây sau mở vòng kế (avatar người thắng leo lên nhánh)
@@ -225,9 +227,12 @@ def _round_name(t, r):
     return ROUND_NAMES.get(2 * len(t["rounds"][r]), f"Vòng {r + 1}")
 
 
-def _host(t):
-    """Chủ phòng: người thật vào ghế chờ sớm nhất (rời ghế thì người kế tiếp lên thay)."""
-    return next((pid for pid, p in t["players"].items() if not p.get("bot")), None)  # dict giữ thứ tự vào ghế
+def _host(t, now=None):
+    """Chủ phòng: người thật vào ghế chờ sớm nhất ĐANG CÓ MẶT (rời ghế/đóng trang/mất kết nối thì người kế tiếp lên thay)."""
+    now = now or time.time()
+    humans = [(pid, p) for pid, p in t["players"].items() if not p.get("bot")]  # dict giữ thứ tự vào ghế
+    present = [pid for pid, p in humans if not p.get("leaving") and now - p["seen"] < ONLINE]
+    return present[0] if present else (humans[0][0] if humans else None)
 
 
 def _eligible(t, now):
@@ -425,10 +430,15 @@ def tick(now):
     dirty = False
     if t["status"] == "registration":
         players = t["players"]
-        for pid in [pid for pid, p in players.items() if not p.get("bot") and now - p["seen"] > STALE]:
+        for pid in [pid for pid, p in players.items() if not p.get("bot") and (now - p["seen"] > STALE
+                    or (p.get("leaving") and now - p["leaving"] > LEAVE_GRACE))]:
             del players[pid]
             dirty = True
         humans = [pid for pid, p in players.items() if not p.get("bot")]
+        host = _host(t, now)
+        if host != t.get("host_seen"):  # chủ phòng đổi do mất kết nối/rời đi: đẩy ngay cho mọi trang
+            t["host_seen"] = host
+            dirty = True
         if not humans:  # hết người thật: bot cũng về
             for pid in [pid for pid, p in players.items() if p.get("bot")]:
                 del players[pid]
@@ -533,7 +543,7 @@ def _state(pid, sk):
                      "checkin": CHECKIN, "avatars": AVATARS},
         "tournament": {
             "tid": t["tid"], "edition": t["edition"], "status": t["status"], "capacity": t["capacity"],
-            "players": sorted(({**_pub(k), "ready": v["ready"], "online": bool(v.get("bot")) or now - v["seen"] < 30, "joined": v["joined"],
+            "players": sorted(({**_pub(k), "ready": v["ready"], "online": bool(v.get("bot")) or (now - v["seen"] < ONLINE and not v.get("leaving")), "joined": v["joined"],
                                 "titles": titles.get(k, 0)} for k, v in t["players"].items()), key=lambda x: x["joined"]),
             "host": _host(t) if t["status"] == "registration" else None,
             "rounds": _bracket(t, pid), "size": t.get("size"), "started": t.get("started"), "bracket": t.get("bracket"), "dropped": t.get("dropped", []),
@@ -563,11 +573,16 @@ def arena_state():
         since = int(request.args.get("v", -1))
     except ValueError:
         since = -1
+    started = time.time()
     got = api._waiters.acquire(blocking=False)
     try:
         with api._lock:
             _ensure()
             end = time.time() + (api.WAIT_MAX if got else 0)
+            reg = pid and _data["current"]["players"].get(pid)
+            if reg and reg.get("leaving") and started > reg["leaving"]:
+                reg.pop("leaving")  # tải lại trang xong: vẫn giữ ghế (và quyền chủ phòng)
+                _changed()
             while True:
                 now = time.time()
                 reg = pid and _data["current"]["players"].get(pid)
@@ -610,9 +625,12 @@ def arena_join():
         t = _data["current"]
         if t["status"] != "registration":
             return api._err("Giải đang thi đấu, hãy chờ kỳ sau.")
+        if pid in t.get("kicked", []):
+            return api._err("Chủ phòng đã mời bạn ra khỏi giải này. Hãy chờ kỳ sau nhé!", 403)
         p = _profile(pid, sk, d.get("name"), d.get("avatar"))
         if pid in t["players"]:
             t["players"][pid]["seen"] = time.time()
+            t["players"][pid].pop("leaving", None)
             return jsonify({"ok": True, "already": True})
         if len(t["players"]) >= t["capacity"]:
             return api._err("Giải đã đủ chỗ. Hãy chờ kỳ sau nhé!")
@@ -641,12 +659,17 @@ def arena_ready():
 
 @api.bp.route("/arena/leave", methods=["POST"])
 def arena_leave():
-    _, pid, _ = _body_ident()
+    """Rời ghế chờ. soft=true (trang bị đóng/tải lại, gửi bằng sendBeacon): rời sau LEAVE_GRACE giây nếu không quay lại."""
+    d, pid, _ = _body_ident()
     with api._lock:
         _ensure()
         t = _data["current"]
         if t["status"] != "registration" or not pid or pid not in t["players"]:
             return api._err("Bạn không ở trong danh sách đăng ký.")
+        if d.get("soft"):
+            t["players"][pid]["leaving"] = time.time()
+            _changed()
+            return jsonify({"ok": True, "pending": True})
         del t["players"][pid]
         tick(time.time())
         _changed()
@@ -676,7 +699,7 @@ def arena_add_bot():
 
 @api.bp.route("/arena/kick", methods=["POST"])
 def arena_kick_bot():
-    """Chủ phòng mời một Bot AI ra khỏi ghế chờ."""
+    """Chủ phòng mời một người (bot hoặc người thật) ra khỏi ghế chờ; người thật bị mời ra không vào lại được kỳ này."""
     d, pid, _ = _body_ident()
     with api._lock:
         _ensure()
@@ -684,11 +707,17 @@ def arena_kick_bot():
         if t["status"] != "registration":
             return api._err("Giải đang thi đấu, không đổi người được nữa.")
         if not pid or pid != _host(t):
-            return api._err("Chỉ chủ phòng mới mời bot ra được.", 403)
-        target = t["players"].get(str(d.get("id") or ""))
-        if not target or not target.get("bot"):
-            return api._err("Chỉ mời được Bot AI ra khỏi ghế.")
-        del t["players"][d["id"]]
+            return api._err("Chỉ chủ phòng mới mời người khác ra được.", 403)
+        tid = str(d.get("id") or "")
+        target = t["players"].get(tid)
+        if not target:
+            return api._err("Người này không còn ở ghế chờ.")
+        if tid == pid:
+            return api._err("Chủ phòng muốn đi thì bấm Rời ghế nhé.")
+        del t["players"][tid]
+        if not target.get("bot"):
+            t.setdefault("kicked", []).append(tid)
+            _event("chat", pid, text=f"đã mời {target['name']} ra khỏi ghế chờ 👋")
         t["players"][pid]["seen"] = time.time()
         _changed()
         return jsonify({"ok": True})

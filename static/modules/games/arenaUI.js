@@ -445,6 +445,14 @@ export const arenaMethods = {
     });
 
     a.tick = setInterval(() => this._wcClock(), 250);
+    // Thoát/đóng/tải lại trang = rời ghế chờ (máy chủ đợi vài giây: tải lại xong quay về thì vẫn giữ ghế)
+    if (!this._wcUnload) {
+      this._wcUnload = () => {
+        if (!this._wcSeated) return;  // nhớ cả khi đang ở tab Bảng Vàng/Hồ sơ
+        navigator.sendBeacon(`${API}/leave`, new Blob([JSON.stringify({ key: arenaKey(), soft: true })], { type: 'application/json' }));
+      };
+      window.addEventListener('pagehide', this._wcUnload);
+    }
     this._wcPoll(a);
   },
 
@@ -482,6 +490,7 @@ export const arenaMethods = {
   _wcApply(a, st) {
     const prev = a.st;
     a.st = st;
+    this._wcSeated = !!st.me?.registered && st.tournament.status === 'registration';
     const t = st.tournament, me = st.me || {};
     if (!this._s) return;
     const sig = this._wcSig(st);
@@ -634,7 +643,7 @@ export const arenaMethods = {
         <div class="bo-lobbyhead"><h3 class="bo-h">🪑 Ghế chờ <small>${t.players.length}/${t.capacity}</small></h3><div class="bo-hostbox">${hostBox}</div></div>
         <div class="bo-err" id="boBattleErr"></div>
         <div class="bo-bench"><div class="bo-seats">${t.players.map((p) => `
-          <div class="bo-seat">${isHost && p.bot ? `<button class="bo-kick" data-kick="${esc(p.id)}" title="Mời bot ra khỏi ghế">✕</button>` : ''}${av(p, 62, p.id === me.id ? 'me' : '')}
+          <div class="bo-seat">${isHost && p.id !== me.id ? `<button class="bo-kick" data-kick="${esc(p.id)}" data-kick-name="${p.bot ? '' : esc(p.name)}" title="Mời ${esc(p.name)} ra khỏi ghế">✕</button>` : ''}${av(p, 62, p.id === me.id ? 'me' : '')}
             <b>${p.id === t.host ? '👑 ' : ''}${esc(p.name)}${p.id === me.id ? ' (bạn)' : ''}${p.titles ? ` 🏆${p.titles}` : ''}</b>${p.bot ? '<i class="bo-bot">BOT AI</i>' : p.online ? '' : '<span class="off">mất kết nối</span>'}</div>`).join('')}
           ${Array.from({ length: Math.max(0, seats - t.players.length) }, () => (me.registered
             ? '<div class="bo-seat empty add" data-addbot title="Bấm để mời Bot AI vào ghế này"><span class="bo-av" style="--s:62px">＋</span><b>mời Bot AI</b></div>'
@@ -834,6 +843,7 @@ export const arenaMethods = {
       b.onclick = async (e) => {
         e.stopPropagation();
         b.disabled = true;
+        if (b.dataset.kickName && !confirm(`Mời ${b.dataset.kickName} ra khỏi ghế chờ? Người này sẽ không vào lại được giải này.`)) return;
         try { await this._wcPost('/kick', { id: b.dataset.kick }); this._beep(300, 0.1); } catch (er) { alert(er.message); b.disabled = false; }
       };
     });

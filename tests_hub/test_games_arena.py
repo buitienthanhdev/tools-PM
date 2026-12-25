@@ -125,7 +125,7 @@ def test_click_empty_seat_adds_bot_and_only_host_battles(client, monkeypatch):
     kick = lambda k, i: client.post("/api/games/arena/kick", json={"key": k, "id": i})
     bot_id = next(p["id"] for p in st(client)["tournament"]["players"] if p.get("bot"))
     assert kick(ks[1], bot_id).status_code == 403  # chỉ chủ phòng mời bot ra
-    assert kick(ks[0], arena._ident(ks[1])[0]).status_code == 400  # không kick người thật
+    assert kick(ks[0], arena._ident(ks[0])[0]).status_code == 400  # chủ phòng không tự đá mình
     assert kick(ks[0], bot_id).get_json()["ok"]
     t = st(client)["tournament"]
     assert len(t["players"]) == 5 and bot_id not in {p["id"] for p in t["players"]}
@@ -135,6 +135,44 @@ def test_click_empty_seat_adds_bot_and_only_host_battles(client, monkeypatch):
     t = st(client, ks[0])["tournament"]
     assert t["status"] == "running" and t["size"] == 6 and t["bracket"] == 8
     assert add(ks[0]).status_code == 400 and battle(client, ks[0]).status_code == 400
+
+
+def test_host_kicks_humans_and_kicked_cannot_rejoin(client):
+    ks = register(client, 3)
+    kick = lambda k, i: client.post("/api/games/arena/kick", json={"key": k, "id": i})
+    assert kick(ks[1], arena._ident(ks[2])[0]).status_code == 403  # người thường không có dấu ✕
+    assert kick(ks[0], arena._ident(ks[1])[0]).get_json()["ok"]  # chủ phòng đá được cả người thật
+    s = st(client, ks[0])
+    assert arena._ident(ks[1])[0] not in {p["id"] for p in s["tournament"]["players"]}
+    assert any(e["kind"] == "chat" and "ra khỏi ghế chờ" in e.get("text", "") for e in s["events"])
+    assert client.post("/api/games/arena/join", json={"key": ks[1]}).status_code == 403  # không vào lại giải này
+    assert not st(client, ks[1])["me"]["registered"]
+
+
+def test_host_passes_on_when_offline_or_page_closed(client):
+    ks = register(client, 3)
+    ids = [arena._ident(k)[0] for k in ks]
+    players = arena._data["current"]["players"]
+    players[ids[0]]["seen"] -= arena.ONLINE + 1  # chủ phòng mất mạng: người thứ 2 cầm trịch
+    v = arena._version
+    tick()
+    assert arena._version != v  # đổi chủ phòng được đẩy ngay cho mọi trang
+    assert st(client)["tournament"]["host"] == ids[1]
+    assert battle(client, ks[0]).status_code == 403
+    st(client, ks[0])  # quay lại: lấy lại quyền vì vào trước
+    assert st(client)["tournament"]["host"] == ids[0]
+    # đóng trang (sendBeacon soft) rồi tải lại ngay: vẫn giữ ghế
+    assert client.post("/api/games/arena/leave", json={"key": ks[0], "soft": True}).get_json()["pending"]
+    assert st(client)["tournament"]["host"] == ids[1]
+    st(client, ks[0])
+    tick(arena.LEAVE_GRACE + 1)
+    assert st(client)["tournament"]["host"] == ids[0]
+    # đóng trang hẳn: quá LEAVE_GRACE là mất ghế, người kế tiếp làm chủ phòng
+    client.post("/api/games/arena/leave", json={"key": ks[0], "soft": True})
+    tick(arena.LEAVE_GRACE + 1)
+    t = st(client)["tournament"]
+    assert ids[0] not in {p["id"] for p in t["players"]} and t["host"] == ids[1]
+    assert battle(client, ks[1]).get_json()["ok"]
 
 
 def test_bots_fill_when_not_enough_players(client, monkeypatch):
