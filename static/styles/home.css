@@ -670,6 +670,28 @@
   background: var(--accent-primary);
   box-shadow: 0 0 0 3px var(--accent-tint);
 }
+.sx-tstep.todo { color: var(--text-muted); opacity: .75; }
+.sx-tstep.todo .sx-tstep-dot { background: transparent; border: 1.5px solid var(--border-strong); width: 5px; height: 5px; }
+.sx-tstep.error { color: var(--status-error, #d14343); }
+.sx-tstep.error .sx-tstep-dot { background: var(--status-error, #d14343); }
+.sx-tstep-label { min-width: 0; }
+.sx-tstep-time { margin-left: auto; padding-left: 8px; font-weight: 400; font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.sx-tstep-code, .sx-tstep-out, .sx-analysis pre {
+  margin: 2px 0 4px 15px;
+  max-height: 180px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-surface-secondary);
+  border: 1px solid var(--border-subtle);
+  font: 11.5px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--text-secondary);
+  white-space: pre;
+}
+.sx-tstep-out { color: var(--text-primary); }
+.sx-analysis { margin-top: 10px; font-size: 12px; color: var(--text-secondary); }
+.sx-analysis summary { cursor: pointer; }
+.sx-analysis pre { margin: 6px 0 0; max-height: 320px; }
 
 /* ── Live Agent Window Stage + Virtual AI Cursors ── */
 .ag-stage-col {
@@ -1588,3 +1610,11 @@
 .sx-voice-bar #chatVoiceStatus { flex: 1; min-width: 160px; }
 .sx-voice-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-primary); animation: sx-mic-pulse 1.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .sx-mic-btn.is-live, .sx-voice-dot { animation: none; } }
+
+/* Bảng & đường kẻ trong câu trả lời chat (markdown) */
+.sx-md-table { overflow-x: auto; margin: 8px 0; }
+.sx-md-table table { border-collapse: collapse; font-size: 13px; min-width: 50%; }
+.sx-md-table th, .sx-md-table td { border: 1px solid var(--border-subtle); padding: 5px 10px; text-align: left; white-space: nowrap; }
+.sx-md-table th { background: var(--bg-surface-secondary); font-weight: 600; }
+.sx-md-table tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--bg-surface-secondary) 45%, transparent); }
+.sx-md-hr { border: 0; border-top: 1px solid var(--border-subtle); margin: 10px 0; }

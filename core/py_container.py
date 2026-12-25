@@ -34,12 +34,12 @@ def available() -> bool:
 def run(script_path: str, tmpdir: str, timeout: int = 20):
     """-> CompletedProcess (stdout/stderr text). Ném subprocess.TimeoutExpired khi quá hạn (container bị dừng)."""
     name = f"zxpy_{int(time.time() * 1000)}"
-    cmd = ["docker", "run", "--rm", "--name", name, "--network", "none", "--memory", "384m", "--memory-swap", "384m",
+    cmd = ["docker", "run", "--rm", "--name", name, "--network", "none", "--memory", "512m", "--memory-swap", "512m",
            "--cpus", "1", "--pids-limit", "64", "--read-only", "--tmpfs", "/tmp:size=32m", "--cap-drop", "ALL",
            "--security-opt", "no-new-privileges", "-e", "ZX_CONTAINER=1", "-v", f"{tmpdir}:/work", "-v", f"{_RUNNER}:/runner.py:ro",
            "-w", "/work", IMAGE, "python", "-I", "/runner.py", f"/work/{Path(script_path).name}", "/work"]
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired:
         subprocess.run(["docker", "kill", name], capture_output=True, timeout=10)

@@ -80,13 +80,13 @@ def resolve_model(preferred):
     return chat_models[0] if chat_models else preferred
 
 
+LOCAL_NUM_CTX = 32768  # cỡ lớn nhất mọi nơi dùng
+
+
 def _auto_num_ctx(messages, requested_ctx: int) -> int:
-    total_chars = sum(len(str(m.get("content") or "")) for m in (messages or []) if isinstance(m, dict))
-    if total_chars > 28000 and requested_ctx < 32768:
-        return 32768
-    if total_chars > 14000 and requested_ctx < 24576:
-        return 24576
-    return requested_ctx
+    """Một cỡ ngữ cảnh cố định cho mọi lượt gọi Ollama: đổi num_ctx là Ollama nạp lại cả model (~19 s với qwen 35B),
+    nên một lượt chat (lập kế hoạch → trả lời → tự kiểm tra) từng phải nạp lại 2–3 lần. Chỉ đòi cỡ lớn hơn mới đổi."""
+    return max(LOCAL_NUM_CTX, requested_ctx or 0)
 
 
 def status(model):

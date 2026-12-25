@@ -104,6 +104,13 @@ class WorkspaceStore {
     } catch { /* thử lại ở lần sau */ }
   }
 
+  async getRunProgress(convId) {
+    if (!this.isServerBacked() || !convId) return null;
+    try {
+      return await req(`/api/workspace/conversations/${encodeURIComponent(convId)}/progress`);
+    } catch { return null; }
+  }
+
   async cancelRun(convId) {
     if (!this.isServerBacked() || !convId) return;
     try {

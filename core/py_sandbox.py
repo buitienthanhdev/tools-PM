@@ -47,8 +47,34 @@ def _is_python_code_safe(code: str) -> bool:
 def _sandbox_env(tmpdir: str) -> dict:
     keep = {k: os.environ[k] for k in ("SYSTEMROOT", "SYSTEMDRIVE", "PATH", "PATHEXT", "COMSPEC", "WINDIR") if k in os.environ}
     keep.update(TEMP=tmpdir, TMP=tmpdir, TMPDIR=tmpdir, HOME=tmpdir, USERPROFILE=tmpdir, PYTHONIOENCODING="utf-8",
-                MPLBACKEND="Agg", MPLCONFIGDIR=tmpdir)
+                MPLBACKEND="Agg", MPLCONFIGDIR=os.path.join(tmpdir, ".mpl"))
     return keep
 
 
 _PY_RUNNER = str(Path(__file__).with_name("py_sandbox_runner.py"))
+
+
+def run_script(script_path: str, tmpdir: str, timeout: int = 15):
+    """Chạy script trong container Docker (nếu có) hoặc tiến trình con đã khoá. -> CompletedProcess (text utf-8).
+    Quá giờ: ném TimeoutError."""
+    import subprocess
+    import sys
+
+    from core import py_container
+
+    if py_container.available():  # cô lập cấp hệ điều hành; lỗi hạ tầng Docker thì rơi về hộp cát tiến trình
+        try:
+            cp = py_container.run(script_path, tmpdir, timeout=timeout + 5)
+            if cp.returncode != 125:  # 125 = docker không chạy được container
+                return cp
+        except subprocess.TimeoutExpired:
+            raise TimeoutError(timeout) from None
+        except OSError:
+            pass
+    try:
+        return subprocess.run(
+            [sys.executable, "-I", _PY_RUNNER, script_path, tmpdir], cwd=tmpdir, env=_sandbox_env(tmpdir),
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        raise TimeoutError(timeout) from None

@@ -15,7 +15,7 @@ import time
 import uuid
 from pathlib import Path
 
-from core import auth, context_bus, gpu, project_rag, py_container
+from core import auth, context_bus, gpu, project_rag
 from core.jobs import UPLOAD_DIR
 
 
@@ -400,6 +400,7 @@ def _stage_workspace_data_files(tmpdir: str, ctx: dict, explicit_file_id=None) -
     return staged
 
 
+from core import py_sandbox  # noqa: E402
 from core.py_sandbox import _PY_RUNNER, _is_python_code_safe, _sandbox_env  # noqa: E402,F401
 
 
@@ -418,26 +419,11 @@ def _tool_python_analysis(args: dict, ctx: dict):
 
         def _exec_script(py_src: str):
             script.write_text(py_src, encoding="utf-8")
-            if py_container.available():  # cô lập cấp hệ điều hành; lỗi hạ tầng Docker thì rơi về hộp cát tiến trình
-                try:
-                    cp = py_container.run(str(script), tmpdir, timeout=20)
-                    if cp.returncode != 125:  # 125 = docker không chạy được container
-                        return cp
-                except OSError:
-                    pass
-            return subprocess.run(
-                [sys.executable, "-I", _PY_RUNNER, str(script), tmpdir],
-                cwd=tmpdir,
-                env=_sandbox_env(tmpdir),
-                capture_output=True,
-                text=True,
-                timeout=15,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
+            return py_sandbox.run_script(str(script), tmpdir, timeout=15)
 
         try:
             proc = _exec_script(code)
-        except subprocess.TimeoutExpired:
+        except TimeoutError:
             return {"ok": False, "error": "Python Sandbox quá thời gian giới hạn (15 giây)."}
 
         healed = False
@@ -1382,6 +1368,7 @@ from core import doc_tools as _doc_tools  # noqa: E402
 from core import excel_tools as _excel_tools  # noqa: E402
 
 from core import briefing as _briefing  # noqa: E402
+from core import data_analyst as _data_analyst  # noqa: E402
 from core import goals as _goals  # noqa: E402
 from core import knowledge as _knowledge  # noqa: E402
 from core import browser_tools as _browser_tools  # noqa: E402
@@ -1401,6 +1388,7 @@ TOOLS.update(_recipes.TOOLS)
 TOOLS.update(_briefing.TOOLS)
 TOOLS.update(_knowledge.TOOLS)
 TOOLS.update(_goals.TOOLS)
+TOOLS.update(_data_analyst.TOOLS)
 
 from modules.games import arena as _arena  # noqa: E402
 

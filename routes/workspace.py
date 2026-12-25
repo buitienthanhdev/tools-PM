@@ -182,6 +182,9 @@ def api_capabilities():
 # Đóng tab/tải lại trang không còn huỷ lượt chạy; câu trả lời vẫn được lưu và hiện ra khi mở lại.
 _RUNS = {}
 _ACKS = {}  # (thư mục người dùng, id hội thoại) -> cờ "trình duyệt đã nhận câu trả lời"
+# Tiến trình của lượt đang chạy (mở lại trang giữa chừng vẫn thấy AI đang làm gì): các sự kiện bước + phần chữ đã viết
+_PROGRESS = {}
+_PROGRESS_EVENTS = ("step", "step_done", "tool_start", "tool_end", "plan", "step_detail")
 _runs_lock = threading.Lock()
 DELIVERY_GRACE_S = 8  # chờ ack bấy lâu rồi mới báo ở chuông
 
@@ -206,6 +209,27 @@ def ack_answer(conv_id):
     if ev:
         ev.set()
     return jsonify({"ok": True})
+
+
+def _track_progress(run_key, ev, data):
+    pr = _PROGRESS.get(run_key)
+    if pr is None:
+        return
+    if ev == "token":
+        pr["text"] += data.get("t") or ""
+    elif ev == "replace":
+        pr["text"] = data.get("text") or pr["text"]
+    elif ev in _PROGRESS_EVENTS:
+        pr["events"].append([ev, data, time.time()])
+        del pr["events"][:-150]
+
+
+@bp.route("/conversations/<conv_id>/progress", methods=["GET"])
+def run_progress(conv_id):
+    with _runs_lock:
+        pr = _PROGRESS.get((_user_dir(), conv_id))
+        snap = {"events": list(pr["events"]), "text": pr["text"][-6000:], "started": pr["started"]} if pr else None
+    return jsonify({"running": bool(snap), **(snap or {"events": [], "text": ""}), "now": time.time()})
 
 
 @bp.route("/conversations/<conv_id>/cancel", methods=["POST"])
@@ -331,6 +355,7 @@ def _persist_assistant_message(udir, conv_id, agent_res, model_name):
         "recipe": agent_res.get("recipe"),
         "plan_steps": agent_res.get("plan_steps") or [],
         "approval": agent_res.get("approval"),
+        "analysis": agent_res.get("analysis"),
         "suggested_tools": agent_res.get("suggested_tools", []),
         "created_at": int(time.time() * 1000),
     }
@@ -403,6 +428,12 @@ def stream_message(conv_id):
     delivered = threading.Event()
     with _runs_lock:
         _ACKS[run_key] = delivered
+        _PROGRESS[run_key] = {"events": [], "text": "", "started": time.time()}
+
+    def on_event(ev, data):
+        q.put((ev, data))
+        with _runs_lock:
+            _track_progress(run_key, ev, data)
 
     def worker():
         with app_obj.app_context():
@@ -420,7 +451,7 @@ def stream_message(conv_id):
                     user_dir=udir,
                     model=turn["model"],
                     register_artifact=reg_art,
-                    on_event=lambda ev, data: q.put((ev, data)),
+                    on_event=on_event,
                     cancel_event=cancel_event,
                     expert=turn["expert"],
                     recipe=turn["recipe"],
@@ -431,6 +462,7 @@ def stream_message(conv_id):
                 q.put(("final", {"user_message": turn["user_msg"], "assistant_message": assistant_msg, "conversation": conv}))
                 with _runs_lock:
                     _RUNS.pop(run_key, None)
+                    _PROGRESS.pop(run_key, None)
                 q.put((None, None))  # đóng luồng ngay, không bắt trình duyệt chờ phần xác nhận bên dưới
                 acked = delivered.wait(DELIVERY_GRACE_S)
                 with _runs_lock:
@@ -444,6 +476,7 @@ def stream_message(conv_id):
             finally:
                 with _runs_lock:
                     _RUNS.pop(run_key, None)
+                    _PROGRESS.pop(run_key, None)
                 q.put((None, None))
 
     threading.Thread(target=worker, daemon=True).start()
@@ -977,6 +1010,38 @@ def goal_run_api(goal_id):
         return jsonify({"error": "Không còn bước nào ZEROXAI tự làm được lúc này."}), 409
     threading.Thread(target=goals.run_step, args=(current_app._get_current_object(), udir, goal_id), daemon=True).start()
     return jsonify({"ok": True, "step": s["n"], "title": s["title"]}), 202
+
+
+# ── Bảng phân tích dữ liệu đã lưu (xem lại / chạy lại trên số liệu mới) ──
+@bp.route("/analyses", methods=["GET"])
+def list_analyses_api():
+    from core import data_analyst
+
+    udir = _user_dir()
+    return jsonify({"analyses": [data_analyst.public(a) for a in (data_analyst.load(udir) if udir else [])]})
+
+
+@bp.route("/analyses/<aid>", methods=["DELETE"])
+def delete_analysis_api(aid):
+    from core import data_analyst
+
+    udir = _user_dir()
+    return jsonify({"ok": True}) if udir and data_analyst.delete(udir, aid) else (jsonify({"error": "Không tìm thấy"}), 404)
+
+
+@bp.route("/analyses/<aid>/run", methods=["POST"])
+def rerun_analysis_api(aid):
+    from core import data_analyst
+
+    udir = _user_dir()
+    if not udir:
+        return jsonify({"error": "Cần đăng nhập"}), 401
+    user = auth.current_user()
+    reg = lambda orig, stored, source="ZEROXAI", extra=None: _register_workspace_artifact(udir, user, orig, stored, source=source, extra=extra)
+    res = data_analyst.rerun(udir, aid, _read_store("files", []), reg)
+    if not res.get("ok"):
+        return jsonify({"error": res["error"]}), 404 if "Không tìm thấy" in res["error"] else 400
+    return jsonify({"analysis": data_analyst.public(res["analysis"]), "run": res["run"]})
 
 
 @bp.route("/automations/<auto_id>/run", methods=["POST"])

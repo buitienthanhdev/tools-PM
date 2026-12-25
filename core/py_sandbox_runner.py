@@ -95,18 +95,41 @@ def _limit_resources():
         else:
             import resource
 
-            resource.setrlimit(resource.RLIMIT_AS, (MEM_LIMIT, MEM_LIMIT))
+            if os.environ.get("ZX_CONTAINER") != "1":  # container đã giới hạn RAM thật (--memory); RLIMIT_AS làm pandas/BLAS hỏng
+                resource.setrlimit(resource.RLIMIT_AS, (MEM_LIMIT, MEM_LIMIT))
             resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_LIMIT, FILE_LIMIT))
     except Exception as e:  # không có giới hạn vẫn chạy (còn timeout + audit hook), nhưng báo ra stderr
         print(f"[sandbox] không đặt được giới hạn tài nguyên: {e}", file=sys.stderr)
 
 
+def _preload(src):
+    """Nạp sẵn thư viện dữ liệu tin cậy TRƯỚC khi khoá: lúc khởi tạo chúng đọc registry (dateutil trên Windows), dò font,
+    dành bộ nhớ ảo cho BLAS — những việc hook/giới hạn sẽ chặn. Mã người dùng vẫn chạy sau khi đã khoá."""
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+    os.environ.setdefault("MPLBACKEND", "Agg")
+    if "pandas" in src or "matplotlib" in src:
+        try:
+            import numpy  # noqa: F401
+            import pandas  # noqa: F401
+            if "matplotlib" in src:
+                import matplotlib
+
+                matplotlib.use("Agg")
+                import matplotlib.pyplot  # noqa: F401
+        except Exception as e:  # thiếu thư viện: để mã người dùng tự báo lỗi import
+            print(f"[sandbox] không nạp sẵn được thư viện: {e}", file=sys.stderr)
+
+
 def main():
     code_path, tmpdir = sys.argv[1], sys.argv[2]
+    for stream in (sys.stdout, sys.stderr):  # -I bỏ qua PYTHONIOENCODING: in tiếng Việt trên Windows sẽ vỡ (cp1252)
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    os.environ["MPLCONFIGDIR"] = os.path.join(tmpdir, ".mpl")  # bộ đệm font nằm trong thư mục con, không lẫn vào tệp kết quả
     with open(code_path, encoding="utf-8") as f:
         src = f.read()
     compiled = compile(src, "analysis.py", "exec")
     import builtins as _b  # noqa: F401  (nạp trước để hook không phải import muộn)
+    _preload(src)
     _limit_resources()
     _install(tmpdir)
     exec(compiled, {"__name__": "__main__", "__builtins__": __builtins__})

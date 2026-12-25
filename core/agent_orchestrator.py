@@ -16,7 +16,7 @@ from pathlib import Path
 
 from flask import current_app
 
-from core import auth, brain, context_bus, experts, goals, knowledge, llm, memory_store, project_rag, reach, recipes, skills_loader, tool_registry
+from core import auth, brain, context_bus, data_analyst, experts, goals, knowledge, llm, memory_store, project_rag, reach, recipes, skills_loader, tool_registry
 from core.jobs import UPLOAD_DIR
 
 LEGAL_KEYWORDS = (
@@ -101,6 +101,10 @@ def _arena_autoplay_intent(p: str):
     if not re.search(r"cờ|caro|đấu trường|world cup|arena|giải đấu|trận", p):
         return None
     return True
+
+
+_DATA_CUES = re.compile(r"phân tích|thống kê|tổng hợp|biểu đồ|vẽ|tính|bao nhiêu|trung bình|tỷ lệ|tỉ lệ|xu hướng|so sánh|top \d|"
+                        r"lọc|đếm|doanh thu|chi phí|lợi nhuận|theo (tháng|quý|năm|vùng|khu vực|nhóm|sản phẩm)|dashboard")
 
 
 def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
@@ -277,6 +281,13 @@ def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
             steps = [{"tool": "cv.review", "args": {"position": prompt}}]
             return _maybe_append_exports(steps, p, "Đánh giá hồ sơ ứng viên (CV)")
 
+    # 7a. Phân tích dữ liệu: đính kèm (hoặc nhắc tên) tệp Excel/CSV → AI viết & chạy mã pandas, ra số đúng + biểu đồ + Excel kết quả
+    data_files = data_analyst.find_files(ctx) if (attachments or _DATA_CUES.search(p)) else []
+    if data_files and not re.search(r"hóa đơn|hoá đơn|chứng từ|biên lai|bảng kê thuế|dịch\b|dịch sang|hợp đồng", p):
+        steps = [{"tool": "data.analyze", "args": {"question": prompt}}]
+        p_no_xl = re.sub(r"xuất excel|file excel|\.xlsx|tạo excel|bảng tính excel", "", p)  # data.analyze đã xuất Excel kết quả
+        return _maybe_append_exports(steps, p_no_xl, "Báo cáo phân tích dữ liệu")
+
     # 7b. Attached Document Reader + Cross-Module Chaining (Contract -> Legal RAG -> Word/Excel!)
     doc_exts = (".pdf", ".docx", ".doc", ".xlsx", ".xls", ".csv", ".txt", ".md", ".json", ".xml", ".html", ".py", ".js", ".ts")
     has_doc = any(
@@ -359,6 +370,7 @@ def _llm_plan_tools(model: str, prompt: str, matched_skills: list, ctx: dict):
     if not has_attachments and not matched_skills and not any(h in p_low for h in action_hints):
         return []
 
+    (ctx.get("emit") or (lambda *_a: None))("step", {"phase": "plan", "label": "Lập kế hoạch: chọn công cụ & các bước cần làm"})
     use_model = llm.resolve_model(model)
     catalog = [t for t in tool_registry.catalog_for_llm(ctx.get("user")) if t["name"] != "ui.open_module"]
     skill_notes = "\n".join(f"- Skill [{s['name']}]: {s['instructions']}" for s in matched_skills)
@@ -407,6 +419,36 @@ def _llm_plan_tools(model: str, prompt: str, matched_skills: list, ctx: dict):
         return []
 
 
+# Sản phẩm người dùng đòi trong câu: (nhãn, mẫu câu, đuôi tệp chứng minh đã làm, bước bù nếu còn thiếu)
+_DELIVERABLES = (
+    ("tệp Word", r"xuất word|file word|tạo word|báo cáo word|\.docx", (".docx",),
+     {"tool": "doc.create_word", "args": {"title": "Báo cáo tổng hợp ZEROXAI", "content": "$last_output"}}),
+    ("tệp Excel", r"xuất excel|file excel|tạo excel|bảng tính excel|\.xlsx", (".xlsx",),
+     {"tool": "doc.create_excel", "args": {"title": "Bang_tong_hop_ZEROXAI"}}),
+    ("biểu đồ", r"biểu đồ|đồ thị|\bchart\b", (".png",), {"tool": "data.analyze", "args": {}}),
+    ("tệp âm thanh", r"đọc thành giọng nói|tạo giọng đọc|file âm thanh|kèm giọng đọc", (".wav", ".mp3"),
+     {"tool": "voxcpm.speak", "args": {"text": "$last_output"}}),
+)
+
+
+def _missing_deliverables(prompt: str, artifacts: list, ctx: dict) -> list:
+    """Sản phẩm người dùng yêu cầu mà chưa có tệp nào chứng minh -> [(nhãn, bước bù)] (bỏ qua khi không bù được)."""
+    p = (prompt or "").lower()
+    names = [str(a.get("name") or "").lower() for a in artifacts or []]
+    out = []
+    for label, rx, exts, step in _DELIVERABLES:
+        if not re.search(rx, p) or any(n.endswith(exts) for n in names):
+            continue
+        if step["tool"] == "data.analyze":
+            if not data_analyst.find_files(ctx):
+                continue
+            step = {"tool": "data.analyze", "args": {"question": prompt}}
+        elif not ctx.get("last_output_text"):
+            continue
+        out.append((label, step))
+    return out
+
+
 def _compute_followup_steps(
     *,
     prompt: str,
@@ -414,6 +456,7 @@ def _compute_followup_steps(
     ctx: dict,
     model: str | None,
     round_idx: int,
+    artifacts: list | None = None,
 ) -> list[dict]:
     """Reflect on executed tool results and return follow-up steps (self-healing fallbacks + multi-hop reasoning)."""
     already_called = {(t, json.dumps(a, sort_keys=True, ensure_ascii=False)) for t, a, _ in executed_records}
@@ -436,6 +479,12 @@ def _compute_followup_steps(
             s for s in followups
             if (s["tool"], json.dumps(s.get("args") or {}, sort_keys=True, ensure_ascii=False)) not in already_called
         ][:3]
+
+    # 1b. Làm trọn việc: người dùng đòi tệp Word/Excel/biểu đồ/âm thanh mà chưa có → tự làm nốt (mỗi loại một lần)
+    missing = [(lb, st) for lb, st in _missing_deliverables(prompt, artifacts or [], ctx) if st["tool"] not in used_tools]
+    if missing:
+        (ctx.get("emit") or (lambda *_a: None))("step", {"phase": "reflect", "label": f"Kiểm tra sản phẩm: còn thiếu {', '.join(lb for lb, _ in missing)} — làm nốt"})
+        return [st for _, st in missing][:3]
 
     # 2. LLM Multi-Hop Reflection (only when prompt asks for multi-stage reasoning or a step failed)
     p_low = (prompt or "").lower()
@@ -478,6 +527,12 @@ def _compute_followup_steps(
         ]
     except Exception:
         return []
+
+
+def _step_label(step: dict) -> str:
+    spec = tool_registry.TOOLS.get(step.get("tool")) or {}
+    desc = re.split(r"[(:.;]| — ", spec.get("description") or "", maxsplit=1)[0].strip()
+    return (desc[:70] or step.get("tool") or "Bước").rstrip(",")
 
 
 def _can_run_parallel(plan: list) -> bool:
@@ -722,8 +777,10 @@ def _run_agent_inner(
 
     pending_approval = None
 
+    analysis = None
+
     def _absorb_result(idx_label: int, tname: str, targs: dict, res: dict):
-        nonlocal live_job, action, pending_approval
+        nonlocal live_job, action, pending_approval, analysis
         if res.get("needs_approval"):  # Governance L2: dừng cả lượt, chờ người dùng bấm Duyệt
             pending_approval = res["needs_approval"]
             execution_steps.append(f"Chờ duyệt: {pending_approval['label']}")
@@ -747,6 +804,8 @@ def _run_agent_inner(
             emit("artifact", a)
         if res.get("live_job"):
             live_job = res["live_job"]
+        if res.get("analysis"):
+            analysis = res["analysis"]
         if res.get("action"):
             action = res["action"]
         if res.get("suggested_tool"):
@@ -760,6 +819,9 @@ def _run_agent_inner(
             break
         react_rounds += 1
         total_in_batch = step_counter + len(current_plan)
+        if len(current_plan) >= 2 or react_rounds > 1:  # danh sách việc sắp làm: giao diện tích dần khi từng bước xong
+            emit("plan", {"steps": [{"step": step_counter + i, "tool": st["tool"], "label": _step_label(st)}
+                                    for i, st in enumerate(current_plan, 1)]})
 
         if _can_run_parallel(current_plan):
             emit("step", {"phase": "parallel", "label": f"Vòng {react_rounds}: Điều phối song song {len(current_plan)} công cụ AI"})
@@ -796,6 +858,7 @@ def _run_agent_inner(
             ctx=ctx,
             model=None if (used_fast_plan and all(r.get("ok") and not r.get("no_grounding") for _, _, r in executed_records)) else model,
             round_idx=react_rounds,
+            artifacts=artifacts,
         )
         if followups:
             emit("step", {"phase": "reflect", "label": f"Tự phản tư & liên kết thêm {len(followups)} công cụ bổ trợ"})
@@ -915,6 +978,9 @@ def _run_agent_inner(
         "Luôn xưng là ZEROXAI, không dùng tên SONXIT. "
         "NGUYÊN TẮC TRUNG THỰC TUYỆT ĐỐI: Chỉ báo cáo số liệu, căn cứ luật và tệp xuất ra có thật trong mục KẾT QUẢ THỰC THI CHUỖI CÔNG CỤ THẬT hoặc CONTEXT BUS; "
         "KHÔNG BAO GIỜ bịa đặt đã chạy công cụ hoặc tạo tệp nếu mục đó không có."
+        + ("\nCó kết quả PHÂN TÍCH DỮ LIỆU do Python tính: dùng ĐÚNG các con số đã in (không tự tính lại, không làm tròn khác), "
+           "trình bày gọn (bảng markdown khi có nhiều dòng), nêu nhận xét/ý nghĩa chính; biểu đồ và tệp Excel đã hiện bên dưới tin nhắn "
+           "nên chỉ cần nhắc tên, không chèn link, không chép lại mã." if "data.analyze" in all_tools_run else "")
         + mem_block
         + bus_block
         + skill_block
@@ -1011,6 +1077,7 @@ def _run_agent_inner(
         "tools_executed": all_tools_run,
         "react_rounds": react_rounds,
         "verified": verified,
+        "analysis": analysis,
         "expert": chosen_expert["slug"] if chosen_expert else None,
         "recipe": chosen_recipe["slug"] if chosen_recipe else None,
         "plan_steps": plan_steps,

@@ -48,9 +48,24 @@ function renderMarkdown(raw) {
     if (inOl) { out.push('</ol>'); inOl = false; }
   };
 
-  for (const line of lines) {
-    const trimmed = line.trim();
+  const cells = (row) => row.replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+  for (let li = 0; li < lines.length; li++) {
+    const trimmed = lines[li].trim();
     if (!trimmed) { closeLists(); continue; }
+    if (/^\|.*\|$/.test(trimmed)) {  // bảng markdown (kết quả phân tích dữ liệu hay trả về dạng bảng)
+      closeLists();
+      const rows = [];
+      while (li < lines.length && /^\|.*\|$/.test(lines[li].trim())) rows.push(lines[li++].trim());
+      li--;
+      const sepAt = rows.findIndex((r) => /^\|[\s:|-]+\|$/.test(r) && r.includes('-'));
+      const head = sepAt === 1 ? cells(rows[0]) : null;
+      const body = rows.filter((_, i) => i !== sepAt && !(head && i === 0));
+      const align = sepAt >= 0 ? cells(rows[sepAt]).map((c) => (/:$/.test(c) ? 'right' : (/^:/.test(c) ? 'left' : ''))) : [];
+      const td = (tag, c, i) => `<${tag}${align[i] ? ` style="text-align:${align[i]}"` : ''}>${inline(c)}</${tag}>`;
+      out.push(`<div class="sx-md-table"><table>${head ? `<thead><tr>${head.map((c, i) => td('th', c, i)).join('')}</tr></thead>` : ''}<tbody>${body.map((r) => `<tr>${cells(r).map((c, i) => td('td', c, i)).join('')}</tr>`).join('')}</tbody></table></div>`);
+      continue;
+    }
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) { closeLists(); out.push('<hr class="sx-md-hr" />'); continue; }
     const cbMatch = trimmed.match(/^@@CODEBLOCK_(\d+)@@$/);
     if (cbMatch) { closeLists(); out.push(blocks[Number(cbMatch[1])]); continue; }
     const olMatch = trimmed.match(/^(\d+)\.\s+(.+)$/);
@@ -74,6 +89,49 @@ function renderMarkdown(raw) {
   }
   closeLists();
   return out.join('');
+}
+
+// Gom sự kiện tiến trình (SSE trực tiếp, hoặc phát lại từ /progress khi mở lại trang) thành danh sách bước để vẽ.
+// state = { steps: [{label, status: todo|active|done|error, step?, t?, details?}], text }
+function reduceLive(state, ev, data, ts = Date.now() / 1000) {
+  const steps = state.steps;
+  const closeActive = () => steps.forEach((s) => { if (s.status === 'active') s.status = 'done'; });
+  const push = (item) => {  // bước mới nằm trước các việc "sắp làm"
+    const i = steps.findIndex((s) => s.status === 'todo');
+    if (i < 0) steps.push(item); else steps.splice(i, 0, item);
+  };
+  const lastReal = () => [...steps].reverse().find((s) => s.status !== 'todo');
+  if (ev === 'token') state.text += (data.t || '');
+  else if (ev === 'replace') state.text = data.text || state.text;
+  else if (ev === 'plan') {
+    (data.steps || []).forEach((p) => { if (!steps.some((s) => s.step === p.step)) steps.push({ label: p.label, status: 'todo', step: p.step }); });
+  } else if (ev === 'step') { closeActive(); push({ label: data.label || 'Đang xử lý', status: 'active', t: ts }); }
+  else if (ev === 'step_done') { closeActive(); push({ label: data.label, status: 'done' }); }
+  else if (ev === 'tool_start') {
+    closeActive();
+    const todo = steps.find((s) => s.status === 'todo' && s.step === data.step);
+    if (todo) Object.assign(todo, { label: data.label || todo.label, status: 'active', t: ts });
+    else push({ label: data.label || `Đang gọi ${data.tool}`, status: 'active', step: data.step, t: ts });
+  } else if (ev === 'tool_end') {
+    closeActive();
+    const st = [...steps].reverse().find((s) => s.step === data.step && s.status !== 'todo') || lastReal();
+    if (st) { st.status = data.ok ? 'done' : 'error'; if (data.summary) st.label = data.summary; }
+  } else if (ev === 'step_detail') {
+    const st = lastReal();
+    if (st) st.details = [...(st.details || []).filter((d) => d.kind !== data.kind), { kind: data.kind, text: String(data.text || '') }];
+  }
+  if (steps.length > 40) steps.splice(0, steps.length - 40);
+  return state;
+}
+
+function renderLiveSteps(steps) {
+  return steps.map((st) => `
+    <div class="sx-tstep ${esc(st.status)}">
+      <span class="sx-tstep-dot"></span>
+      <span class="sx-tstep-label">${esc(st.label)}${st.status === 'active' ? '…' : ''}</span>
+      ${st.status === 'active' && st.t ? `<span class="sx-tstep-time" data-since="${st.t}"></span>` : ''}
+    </div>
+    ${(st.details || []).map((d) => `<pre class="sx-tstep-${d.kind === 'code' ? 'code' : 'out'}" title="${d.kind === 'code' ? 'Mã Python AI vừa viết' : 'Kết quả chạy mã'}">${esc(d.text.slice(0, 4000))}</pre>`).join('')}`).join('');
 }
 
 export const chatModule = {
@@ -103,6 +161,8 @@ export const chatModule = {
   _liveJobStates: {},
   _liveJobTimers: {},
   _bgPoll: null,
+  _bg: null,
+  _tick: null,
   _expert: '', // '' = để ZEROXAI tự chọn chuyên gia
   _recipe: '', // quy trình liên-Studio chọn cho lần gửi tới ('' = không)
   _unsub: null,
@@ -206,7 +266,7 @@ export const chatModule = {
     this._sending = true;
     this._pendingUserMsg = { id: 'pending_u', role: 'user', content, attachments };
     this._sendingTarget = this._detectSendingTarget(content, attachments);
-    this._liveSteps = [{ label: 'Phân tích yêu cầu & ngữ cảnh', status: 'active' }];
+    this._liveSteps = [{ label: 'Phân tích yêu cầu & ngữ cảnh', status: 'active', t: Date.now() / 1000 }];
     this._streamText = '';
     this._abortCtrl = new AbortController();
     const activeMods = new Set();
@@ -226,8 +286,9 @@ export const chatModule = {
         this._activeId,
         { content, attachments, model: modelSel, expert: this._expert || null, recipe: recipeSlug, voice },
         (ev, data) => {
+          const live = reduceLive({ steps: this._liveSteps, text: this._streamText }, ev, data);
+          this._streamText = live.text;
           if (ev === 'token') {
-            this._streamText += (data.t || '');
             if (!rafTokenPending && router.currentModule?.id === 'chat') {
               rafTokenPending = true;
               requestAnimationFrame(() => {
@@ -246,18 +307,11 @@ export const chatModule = {
             return;
           }
           if (ev === 'replace') {  // tự kiểm tra xong: thay bản nháp bằng câu trả lời đã sửa
-            this._streamText = data.text || this._streamText;
             const liveEl = containerEl.querySelector('#chatStreamLive');
             if (liveEl) liveEl.innerHTML = renderMarkdown(this._streamText);
             return;
           }
-          if (ev === 'step') {
-            this._liveSteps.forEach((s) => { if (s.status === 'active') s.status = 'done'; });
-            this._liveSteps.push({ label: data.label || 'Đang xử lý', status: 'active' });
-          } else if (ev === 'step_done') {
-            this._liveSteps.forEach((s) => { if (s.status === 'active') s.status = 'done'; });
-            this._liveSteps.push({ label: data.label, status: 'done' });
-          } else if (ev === 'window_open') {
+          if (ev === 'window_open') {
             agentStage.openWindow(data);
           } else if (ev === 'cursor_action') {
             agentStage.queueCursorAction(data);
@@ -268,18 +322,11 @@ export const chatModule = {
           } else if (ev === 'window_done') {
             agentStage.finishWindow(data);
           } else if (ev === 'tool_start') {
-            this._liveSteps.forEach((s) => { if (s.status === 'active') s.status = 'done'; });
-            this._liveSteps.push({ label: data.label || `Đang gọi ${data.tool}`, status: 'active' });
             if (data.module_id && !activeMods.has(data.module_id) && globalStore.beginModuleWork) {
               globalStore.beginModuleWork(data.module_id);
               activeMods.add(data.module_id);
             }
           } else if (ev === 'tool_end') {
-            const last = this._liveSteps[this._liveSteps.length - 1];
-            if (last) {
-              last.status = data.ok ? 'done' : 'error';
-              if (data.summary) last.label = data.summary;
-            }
             if (data.module_id && activeMods.has(data.module_id) && globalStore.endModuleWork) {
               globalStore.endModuleWork(data.module_id);
               activeMods.delete(data.module_id);
@@ -574,7 +621,10 @@ export const chatModule = {
                 const approvalHtml = !ap ? '' : ap.status === 'pending'
                   ? `<div style="margin-top:6px;display:flex;gap:6px;"><button type="button" class="btn btn-primary btn-sm" data-approve="${esc(ap.id)}" data-ok="1">✅ Duyệt</button><button type="button" class="btn btn-secondary btn-sm" data-approve="${esc(ap.id)}" data-ok="0">✖ Từ chối</button></div>`
                   : `<div style="margin-top:4px;font-size:11.5px;opacity:.7;">${ap.status === 'approved' ? '✅ Đã duyệt' : ap.status === 'rejected' ? '✖ Đã từ chối' : '⌛ Hết hạn duyệt'}</div>`;
-                return `<div class="sx-msg sx-msg-${m.role}">${stepsHtml}<div class="sx-bubble ${m.error ? 'sx-msg-error' : ''}">${body}${attHtml}${approvalHtml}</div>${liveJobHtml}${artifactsHtml}${m.suggested_tools?.length ? `<div class="sx-tool-recs">${m.suggested_tools.map((t) => `<button type="button" class="sx-tool-pill" data-open-tool="${esc(t.route)}">${svgIcon('arrow', 13, 2)} Mở ${esc(t.name)}</button>`).join('')}</div>` : ''}${rateHtml}${saveRecipeHtml}</div>`;
+                const analysisHtml = (m.role === 'assistant' && m.analysis?.code)
+                  ? `<details class="sx-analysis"><summary>🐍 Mã Python đã chạy để ra số liệu · đã lưu vào Bộ não › Phân tích (chạy lại khi có số liệu mới)</summary><pre>${esc(m.analysis.code)}</pre></details>`
+                  : '';
+                return `<div class="sx-msg sx-msg-${m.role}">${stepsHtml}<div class="sx-bubble ${m.error ? 'sx-msg-error' : ''}">${body}${attHtml}${approvalHtml}${analysisHtml}</div>${liveJobHtml}${artifactsHtml}${m.suggested_tools?.length ? `<div class="sx-tool-recs">${m.suggested_tools.map((t) => `<button type="button" class="sx-tool-pill" data-open-tool="${esc(t.route)}">${svgIcon('arrow', 13, 2)} Mở ${esc(t.name)}</button>`).join('')}</div>` : ''}${rateHtml}${saveRecipeHtml}</div>`;
               }).join('') : `
                 <div style="text-align:center;padding:56px 16px;color:var(--text-secondary);">
                   <div style="margin-bottom:10px;color:var(--accent-primary);">${svgIcon('spark', 28, 1.8)}</div>
@@ -593,11 +643,7 @@ export const chatModule = {
                       ${this._sendingTarget ? `<button type="button" class="btn btn-secondary btn-sm" data-open-tool="${esc(this._sendingTarget.route)}" style="padding:3px 9px;font-size:11.5px;">${svgIcon('arrow', 12, 2)} Mở ${esc(this._sendingTarget.name)}</button>` : ''}
                     </div>
                     <div class="sx-thinking-steps">
-                      ${(this._liveSteps.length ? this._liveSteps : [{ label: 'Đang phân tích yêu cầu…', status: 'active' }]).map((st) => `
-                        <div class="sx-tstep ${st.status === 'done' ? 'done' : (st.status === 'active' ? 'active' : '')}">
-                          <span class="sx-tstep-dot"></span>
-                          <span>${esc(st.label)}${st.status === 'active' ? '…' : ''}</span>
-                        </div>`).join('')}
+                      ${renderLiveSteps(this._liveSteps.length ? this._liveSteps : [{ label: 'Đang phân tích yêu cầu', status: 'active' }])}
                     </div>
                     <div class="sx-stream-live" id="chatStreamLive" style="display:${this._streamText ? 'block' : 'none'};margin-top:10px;">${this._streamText ? renderMarkdown(this._streamText) + '<span class="sx-stream-caret">▍</span>' : ''}</div>
                   </div>
@@ -613,8 +659,10 @@ export const chatModule = {
                       <button type="button" class="btn btn-secondary btn-sm" id="chatBgStop" style="padding:3px 9px;font-size:11.5px;">■ Dừng</button>
                     </div>
                     <div class="sx-thinking-steps">
-                      <div class="sx-tstep active"><span class="sx-tstep-dot"></span><span>Câu trả lời sẽ tự hiện khi xong. Có thể đóng trang, kết quả không mất.</span></div>
+                      ${this._bg?.id === active?.id && this._bg.steps.length ? renderLiveSteps(this._bg.steps) : ''}
+                      <div class="sx-tstep"><span class="sx-tstep-dot"></span><span>Câu trả lời sẽ tự hiện khi xong. Có thể đóng trang, kết quả không mất.</span></div>
                     </div>
+                    ${this._bg?.id === active?.id && this._bg.text ? `<div class="sx-stream-live" style="margin-top:10px;">${renderMarkdown(this._bg.text)}<span class="sx-stream-caret">▍</span></div>` : ''}
                   </div>
                 </div>` : ''}
             </div>
@@ -975,13 +1023,36 @@ export const chatModule = {
       eventBus.emit('toast:show', { message: 'Đã yêu cầu dừng, ZEROXAI sẽ dừng sau bước đang chạy', type: 'info' });
     });
     if (bgRunning && !this._bgPoll) {
-      this._bgPoll = setInterval(async () => {
+      const pollBg = async () => {
+        const convId = this._activeId;
+        const pr = await workspaceStore.getRunProgress(convId);
+        if (pr?.running) {  // phát lại toàn bộ sự kiện đã có: thấy đúng AI đang làm bước nào, đã viết tới đâu
+          const off = Date.now() / 1000 - (pr.now || Date.now() / 1000);
+          const st = { steps: [], text: '' };
+          (pr.events || []).forEach(([ev, data, ts]) => reduceLive(st, ev, data, ts + off));
+          this._bg = { id: convId, steps: st.steps, text: pr.text || '' };
+          if (router.currentModule?.id === 'chat' && this._container) this._draw(this._container);
+          return;
+        }
         await workspaceStore.refreshConversations();
-        if (!(workspaceStore.runningIds || []).length) {
+        if (!(workspaceStore.runningIds || []).includes(convId)) {
           clearInterval(this._bgPoll);
           this._bgPoll = null;
+          this._bg = null;
+          await workspaceStore.loadAll().catch(() => {});
         }
-      }, 4000);
+      };
+      this._bgPoll = setInterval(pollBg, 2500);
+      pollBg();
+    }
+    if (!this._tick) {  // đồng hồ đếm giây ở bước đang chạy
+      this._tick = setInterval(() => {
+        const now = Date.now() / 1000;
+        document.querySelectorAll('.sx-tstep-time[data-since]').forEach((el) => {
+          const sec = Math.max(0, Math.round(now - Number(el.dataset.since)));
+          el.textContent = sec >= 60 ? `${Math.floor(sec / 60)}p${String(sec % 60).padStart(2, '0')}` : `${sec}s`;
+        });
+      }, 1000);
     }
     containerEl.querySelector('#chatMicBtn')?.addEventListener('click', () => this._ensureVoice(containerEl).toggleMic());
     containerEl.querySelector('#chatHandsFreeBtn')?.addEventListener('click', () => this._ensureVoice(containerEl).toggleHandsFree());
@@ -1047,6 +1118,9 @@ export const chatModule = {
     this._liveJobTimers = {};
     if (this._bgPoll) clearInterval(this._bgPoll);
     this._bgPoll = null;
+    this._bg = null;
+    if (this._tick) clearInterval(this._tick);
+    this._tick = null;
     if (this._swarm) {
       this._swarm.unmount();
       this._swarm = null;

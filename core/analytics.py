@@ -324,7 +324,7 @@ def _log_request(resp):
     _put("requests", {
         "ts": time.time(), "method": request.method, "path": p[:300], "route": norm_path(p),
         "query_keys": ",".join(sorted(request.args.keys()))[:200] or None, "module": "scan" if scan else module_of(p), "status": status,
-        "ms": round(ms, 1), "bytes": resp.calculate_content_length() if not resp.direct_passthrough else None,
+        "ms": round(ms, 1), "bytes": None if (resp.direct_passthrough or resp.is_streamed) else resp.calculate_content_length(),  # đo luồng SSE = gom hết luồng
         "user": user, "ip": ip, "country": request.headers.get("CF-IPCountry"), "browser": browser, "os": os_,
         "device": device, "ref": ref_host, "error": g.get("_an_error"),
     })

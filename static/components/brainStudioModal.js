@@ -81,6 +81,9 @@ class BrainStudioModal {
       } else if (this._tab === 'watchers') {
         const d = await apiJson('/api/workspace/watchers');
         this._watchers = d.watchers || [];
+      } else if (this._tab === 'analyses') {
+        const d = await apiJson('/api/workspace/analyses');
+        this._analyses = d.analyses || [];
       } else if (this._tab === 'goals') {
         const d = await apiJson('/api/workspace/goals');
         this._goals = (d.goals || []).filter((g) => g.status !== 'cancelled');
@@ -275,6 +278,40 @@ class BrainStudioModal {
       `;
     }
 
+    if (this._tab === 'analyses') {
+      const when = (ts) => new Date(ts * 1000).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+      return `
+        <div style="font-size:12.5px;color:var(--text-secondary);">
+          Mỗi lần nhờ ZEROXAI phân tích tệp Excel/CSV trong chat (vd: <em>“doanh thu theo vùng, vẽ biểu đồ theo tháng”</em>), kết quả được lưu ở đây.
+          Khi có số liệu mới, tải tệp <strong>cùng tên</strong> lên rồi bấm <strong>Chạy lại</strong>: chạy đúng đoạn mã cũ (không cần AI, ra số ngay).
+        </div>
+        ${this._analyses?.length ? this._analyses.map((a) => {
+          const run = (a.runs || [])[0] || {};
+          const imgs = (run.artifacts || []).filter((x) => /\.png$/i.test(x.name || ''));
+          const files = (run.artifacts || []).filter((x) => !/\.png$/i.test(x.name || ''));
+          return `
+          <div class="zs-card" style="flex-direction:column;align-items:stretch;gap:6px;">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <strong style="font-size:13.5px;flex:1;min-width:160px;">📊 ${esc(a.title)}</strong>
+              <span class="mac-badge" style="font-size:10.5px;">${esc((a.files || []).map((f) => f.name).join(', '))}</span>
+              <span class="mac-badge" style="font-size:10.5px;">chạy ${run.ts ? when(run.ts) : '—'}</span>
+              <button type="button" class="mac-btn mac-btn-ghost" data-rerun-analysis="${esc(a.id)}" style="font-size:12px;padding:5px 9px;">↻ Chạy lại</button>
+              <button type="button" class="mac-icon-btn" data-del-analysis="${esc(a.id)}" title="Xoá">${svgIcon('trash', 14, 1.8)}</button>
+            </div>
+            ${imgs.length ? `<div style="display:flex;gap:8px;overflow-x:auto;">${imgs.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener"><img src="${esc(x.url)}" alt="${esc(x.name)}" loading="lazy" style="height:150px;border-radius:8px;border:1px solid var(--border-subtle);background:#fff;" /></a>`).join('')}</div>` : ''}
+            ${run.stdout ? `<pre style="margin:0;max-height:200px;overflow:auto;padding:8px 10px;border-radius:8px;background:var(--bg-surface-secondary);font:11.5px/1.45 ui-monospace,Consolas,monospace;white-space:pre;">${esc(run.stdout)}</pre>` : ''}
+            <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px;">
+              ${files.map((x) => `<a class="mac-btn mac-btn-ghost" href="${esc(x.url)}${String(x.url).includes('?') ? '&' : '?'}download=1" download="${esc(x.name)}" style="font-size:12px;padding:4px 9px;">⬇ ${esc(x.name)}</a>`).join('')}
+              <details style="flex-basis:100%;"><summary style="cursor:pointer;color:var(--text-muted);">Câu hỏi & mã Python</summary>
+                <div style="margin:4px 0;color:var(--text-secondary);">${esc(a.question)}</div>
+                <pre style="margin:0;max-height:240px;overflow:auto;padding:8px 10px;border-radius:8px;background:var(--bg-surface-secondary);font:11.5px/1.45 ui-monospace,Consolas,monospace;white-space:pre;">${esc(a.code)}</pre>
+              </details>
+            </div>
+          </div>`;
+        }).join('') : `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px;">Chưa có bảng phân tích nào. Đính kèm tệp Excel/CSV trong chat và hỏi bằng lời để bắt đầu.</div>`}
+      `;
+    }
+
     if (this._tab === 'goals') {
       const ST = { active: ['Đang chạy', 'mac-badge-green'], paused: ['Tạm dừng', ''], done: ['Hoàn thành', 'mac-badge-blue'] };
       const ICON = { todo: '⬜', running: '⏳', done: '✅', skipped: '⏭️', needs_approval: '⚠️', error: '❌', blocked: '⛔' };
@@ -390,6 +427,7 @@ class BrainStudioModal {
               <button type="button" class="zs-tab ${this._tab === 'watchers' ? 'active' : ''}" data-zs-tab="watchers">Theo dõi</button>
               <button type="button" class="zs-tab ${this._tab === 'recipes' ? 'active' : ''}" data-zs-tab="recipes">Quy trình</button>
               <button type="button" class="zs-tab ${this._tab === 'goals' ? 'active' : ''}" data-zs-tab="goals">Mục tiêu</button>
+              <button type="button" class="zs-tab ${this._tab === 'analyses' ? 'active' : ''}" data-zs-tab="analyses">Phân tích</button>
             </div>
           </div>
           <button type="button" class="mac-icon-btn" id="zsCloseBtn" title="Đóng">${svgIcon('x', 15, 2)}</button>
@@ -611,6 +649,28 @@ class BrainStudioModal {
         await apiJson(`/api/workspace/goals/${encodeURIComponent(b.dataset.pauseGoal)}`, {
           method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: b.dataset.next }),
         }).catch((err) => eventBus.emit('toast:show', { message: err.message, type: 'error' }));
+        await this._loadCurrent();
+      });
+    });
+    this._el.querySelectorAll('[data-rerun-analysis]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        b.textContent = 'Đang chạy…';
+        try {
+          await apiJson(`/api/workspace/analyses/${encodeURIComponent(b.dataset.rerunAnalysis)}/run`, { method: 'POST' });
+          eventBus.emit('toast:show', { message: 'Đã chạy lại trên số liệu mới nhất', type: 'success' });
+          await this._loadCurrent();
+        } catch (err) {
+          eventBus.emit('toast:show', { message: err.message, type: 'error' });
+          b.disabled = false;
+          b.textContent = '↻ Chạy lại';
+        }
+      });
+    });
+    this._el.querySelectorAll('[data-del-analysis]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!window.confirm('Xoá bảng phân tích này? Các tệp biểu đồ/Excel đã tạo vẫn còn trong mục Tệp.')) return;
+        await apiJson(`/api/workspace/analyses/${encodeURIComponent(b.dataset.delAnalysis)}`, { method: 'DELETE' });
         await this._loadCurrent();
       });
     });

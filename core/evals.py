@@ -58,6 +58,8 @@ FAST_PATH_CASES = [
     ("xong bước 2 của mục tiêu ra mắt sơn", "goal.manage"),
     ("làm bước tiếp theo của mục tiêu", "goal.manage"),
     ("mục tiêu doanh số quý 3 nên đặt bao nhiêu là hợp lý", None),
+    ("vẽ biểu đồ doanh thu theo tháng", None),  # không có tệp dữ liệu nào → không chạy phân tích
+    ("phân tích xu hướng thị trường sơn năm 2027", None),
     ("tìm trên mạng lịch nghỉ tết 2027", "web.search"),
     ("giá vàng hôm nay bao nhiêu", "web.search"),
     # Không có fast path → LLM tự lập kế hoạch
