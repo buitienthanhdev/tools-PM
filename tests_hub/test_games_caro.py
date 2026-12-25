@@ -103,8 +103,10 @@ def test_opening_rules():
 
 # ── API ──────────────────────────────────────────────────────
 @pytest.fixture
-def client():
+def client(tmp_path):
     api._rooms.clear()
+    from modules.games import arena
+    arena.reset(str(tmp_path / "arena.json"))  # phòng caro gọi tới dữ liệu đấu trường: không đụng tệp thật
     app = Flask(__name__)
     app.register_blueprint(api.bp)
     return app.test_client()

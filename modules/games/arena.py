@@ -1,0 +1,593 @@
+"""/api/games/arena/* — Caro World Cup: giải đấu loại trực tiếp, Bảng Vàng và hồ sơ kỳ thủ.
+
+Một giải tại một thời điểm: đăng ký → bấm Sẵn sàng → đủ người thì đếm ngược khai mạc → máy chủ khoá danh sách,
+bốc thăm (secrets.SystemRandom, chia lượt miễn đấu nếu số người không phải luỹ thừa 2) → từng trận là một phòng caro
+thật (api._rooms, ghế gắn với kỳ thủ) → người thắng tự vào vòng sau → chung kết → nhà vô địch vào Bảng Vàng.
+
+Danh tính không cần đăng nhập: trình duyệt giữ một khoá bí mật (localStorage), máy chủ chỉ lưu băm của nó.
+  id  = sha256(khoá)[:12]   — mã công khai của kỳ thủ
+  sk  = sha256("seat:"+khoá) — token ghế trong phòng đấu (không suy ra được khoá)
+Mọi thứ (giải đang chạy, nước đi từng trận, Bảng Vàng, hồ sơ) ghi ra <PM_DATA_DIR>/games/arena.json sau mỗi thay đổi;
+khởi động lại máy chủ thì nạp lại và dựng lại phòng của các trận đang dở (đánh lại từ các nước đã lưu).
+
+Luật xử lý: trận mở → hai kỳ thủ có CHECKIN giây để vào phòng; chỉ một người vào → người đó thắng (đối thủ vắng mặt);
+không ai vào → bốc thăm người đi tiếp (ghi rõ lý do). Đang đánh: mỗi nước tối đa TIMER giây, hết giờ là thua (mất kết
+nối quá lâu cũng thành hết giờ). Hoà (kín bàn) → đánh lại ván quyết định, đổi màu. Không xin đi lại, không cầu hoà.
+"""
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import threading
+import time
+
+from flask import jsonify, request
+
+from core import config as hubcfg
+
+from . import api, caro
+
+PATH = os.path.join(hubcfg.DATA_DIR, "games", "arena.json")
+RULE, SIZE, OPENING, TIMER = "blocked", 15, "free", 30
+CAPACITIES = (4, 8, 16, 32)
+CAPACITY = 16
+MIN_PLAYERS = 4
+COUNTDOWN = 60       # đủ người sẵn sàng → khai mạc sau chừng này giây (người khác vẫn kịp vào)
+FULL_COUNTDOWN = 10  # đủ chỗ → khai mạc gần như ngay
+STALE = 90           # đăng ký mà quá chừng này giây không mở trang đấu trường → coi như rời giải
+CHECKIN = 100        # giây để vào phòng đấu khi trận mở (vòng 1 tính cả màn bốc thăm)
+REPLAY_AFTER = 4     # hoà → giây chờ trước ván quyết định
+ARCHIVE = 20
+AVATARS = ("🦁", "🐯", "🦊", "🐼", "🐨", "🐸", "🐵", "🦄", "🐲", "🦅", "🐺", "🐙", "🐧", "🦖", "🐬", "🐝",
+           "⚡", "🔥", "🌟", "🎯", "🚀", "👑", "🥷", "🤖")
+ROUND_NAMES = {2: "Chung kết", 4: "Bán kết", 8: "Tứ kết", 16: "Vòng 1/8", 32: "Vòng 1/16"}
+REASONS = {"five": "xếp đủ 5 quân", "timeout": "đối thủ hết giờ", "resign": "đối thủ bỏ cuộc", "left": "đối thủ rời trận",
+           "bye": "miễn đấu (bốc thăm)", "noshow": "đối thủ không vào trận", "coin": "cả hai vắng mặt, bốc thăm người đi tiếp"}
+BADGES = (  # (mã, biểu tượng, tên, mô tả, điều kiện)
+    ("first_win", "🥇", "Chiến thắng đầu tiên", "Thắng trận đầu tiên ở đấu trường", lambda p: p["wins"] >= 1),
+    ("fighter", "⚔️", "Chiến binh đấu trường", "Tham dự 3 kỳ World Cup", lambda p: p["apps"] >= 3),
+    ("quarter", "🎖️", "Vào Tứ kết", "Lọt vào nhóm 8 người cuối cùng", lambda p: 0 < p["best"] <= 8),
+    ("semi", "🏅", "Vào Bán kết", "Lọt vào nhóm 4 người cuối cùng", lambda p: 0 < p["best"] <= 4),
+    ("champ", "🏆", "Nhà vô địch World Cup", "Giành cúp vô địch", lambda p: p["titles"] >= 1),
+    ("legend", "👑", "Huyền thoại", "Vô địch 3 lần trở lên", lambda p: p["titles"] >= 3),
+)
+
+_data = None
+_version = 0
+_ticker = None
+_KEY = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+
+
+# ── Lưu trữ ─────────────────────────────────────────────────
+def _blank():
+    return {"edition": 0, "current": None, "last": None, "hall": [], "archive": [], "profiles": {}}
+
+
+def _save():
+    os.makedirs(os.path.dirname(PATH), exist_ok=True)
+    tmp = PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(_data, f, ensure_ascii=False)
+    os.replace(tmp, PATH)
+
+
+def _changed():
+    global _version
+    _version += 1
+    _save()
+    api._cond.notify_all()
+
+
+def _ensure():
+    """Gọi khi giữ api._lock: nạp dữ liệu lần đầu, dựng lại phòng các trận đang dở, chạy luồng nhịp."""
+    global _data, _ticker
+    if _data is None:
+        try:
+            with open(PATH, encoding="utf-8") as f:
+                _data = {**_blank(), **json.load(f)}
+        except (OSError, ValueError):
+            _data = _blank()
+        t = _data["current"]
+        if t and t["status"] == "running":
+            for m in _matches(t):
+                if m["status"] in ("checkin", "playing"):
+                    _open_room(t, m, resume=True)
+        if not t or t["status"] != "registration" and t["status"] != "running":
+            _new_tournament()
+        _save()
+    if _ticker is None or not _ticker.is_alive():
+        _ticker = threading.Thread(target=_tick_loop, daemon=True)
+        _ticker.start()
+
+
+def reset(path=None):
+    """Cho kiểm thử: đổi tệp lưu và xoá trạng thái trong bộ nhớ."""
+    global _data, PATH
+    with api._lock:
+        if path:
+            PATH = path
+        for c in [c for c, r in api._rooms.items() if r.get("arena")]:
+            del api._rooms[c]
+        _data = None
+
+
+def _tick_loop():
+    while True:
+        time.sleep(1)
+        try:
+            with api._lock:
+                if _data is not None:
+                    tick(time.time())
+        except Exception as e:  # nhịp lỗi không được làm chết luồng
+            print(f"[arena] nhịp lỗi: {type(e).__name__}: {e}")
+
+
+# ── Kỳ thủ ──────────────────────────────────────────────────
+def _ident(key):
+    if not key or not _KEY.match(str(key)):
+        return None, None
+    return hashlib.sha256(key.encode()).hexdigest()[:12], hashlib.sha256(("seat:" + key).encode()).hexdigest()[:32]
+
+
+def _profile(pid, sk=None, name=None, avatar=None):
+    p = _data["profiles"].get(pid)
+    if not p:
+        p = _data["profiles"][pid] = {"name": "Kỳ thủ", "avatar": AVATARS[int(pid[:4], 16) % len(AVATARS)], "sk": sk,
+                                      "apps": 0, "wins": 0, "losses": 0, "titles": 0, "best": 0, "history": [],
+                                      "created": time.time()}
+    if sk:
+        p["sk"] = sk
+    if name is not None:
+        p["name"] = api._name(name, p["name"])
+    if avatar in AVATARS:
+        p["avatar"] = avatar
+    return p
+
+
+def _pub(pid):
+    p = _data["profiles"].get(pid) or {}
+    return {"id": pid, "name": p.get("name", "Kỳ thủ"), "avatar": p.get("avatar", "🎯")}
+
+
+def _badges(p):
+    return [{"id": b[0], "icon": b[1], "name": b[2], "desc": b[3], "got": bool(b[4](p))} for b in BADGES]
+
+
+# ── Giải đấu ────────────────────────────────────────────────
+def _new_tournament():
+    _data["edition"] += 1
+    _data["current"] = {"tid": secrets.token_hex(6), "edition": _data["edition"], "status": "registration",
+                        "created": time.time(), "capacity": CAPACITY, "players": {}, "countdown_end": None,
+                        "rounds": [], "dropped": [], "champion": None, "runner_up": None}
+
+
+def _matches(t):
+    return [m for rnd in t["rounds"] for m in rnd]
+
+
+def _round_name(t, r):
+    return ROUND_NAMES.get(2 * len(t["rounds"][r]), f"Vòng {r + 1}")
+
+
+def _start(t, now):
+    """Khoá danh sách, bốc thăm, mở các trận vòng 1."""
+    eligible = [pid for pid, p in t["players"].items() if p["ready"] and now - p["seen"] < STALE]
+    t["dropped"] = [t["players"][pid]["name"] for pid in t["players"] if pid not in eligible]
+    t["players"] = {pid: t["players"][pid] for pid in eligible}
+    rng = secrets.SystemRandom()
+    rng.shuffle(eligible)
+    size = 1
+    while size < len(eligible):
+        size *= 2
+    byes = size - len(eligible)
+    # mỗi trận nhận tối đa một lượt miễn đấu: byes trận đầu có 1 người, còn lại 2 người (thứ tự đã xáo ngẫu nhiên)
+    first, it = [], iter(eligible)
+    for i in range(size // 2):
+        a = next(it)
+        b = None if i < byes else next(it)
+        first.append((a, b))
+    rng.shuffle(first)  # rải các trận miễn đấu khắp nhánh đấu
+    t["rounds"] = []
+    n = size // 2
+    r = 0
+    while n >= 1:
+        t["rounds"].append([{"id": f"r{r}m{i}", "r": r, "i": i, "a": None, "b": None, "status": "pending", "winner": None,
+                             "reason": None, "room": None, "colors": None, "moves": [], "game_no": 1, "checkin_until": None,
+                             "in": [], "ended": None} for i in range(n)])
+        n //= 2
+        r += 1
+    t.update(status="running", started=now, countdown_end=None, size=len(eligible), bracket=size)
+    for pid in eligible:
+        p = _profile(pid)
+        p["apps"] += 1
+        p["best"] = min(p["best"] or 999, size)
+    for m, (a, b) in zip(t["rounds"][0], first):
+        m["a"], m["b"] = a, b
+        if b is None:
+            _decide(t, m, a, "bye", now)
+        else:
+            _open_room(t, m)
+
+
+def _open_room(t, m, resume=False):
+    now = time.time()
+    if not m["colors"]:
+        pair = [m["a"], m["b"]]
+        secrets.SystemRandom().shuffle(pair)
+        m["colors"] = {"X": pair[0], "O": pair[1]}
+    code = m["room"] or api._code()
+    seats = {}
+    for col in ("X", "O"):
+        prof = _data["profiles"][m["colors"][col]]
+        seats[col] = api._seat(prof["sk"], prof["name"])
+        seats[col]["seen"] = 0
+    r = {"code": code, "rule": RULE, "size": SIZE, "opening": OPENING, "timer": TIMER, "public": False, "players": seats,
+         "watchers": {}, "version": 0, "touched": now, "game_no": m["game_no"], "ai": None,
+         "arena": {"tid": t["tid"], "mid": m["id"], "edition": t["edition"], "round": _round_name(t, m["r"]),
+                   "final": m["r"] == len(t["rounds"]) - 1}}
+    api._new_game(r)
+    if m["status"] == "playing":
+        for x, y in m["moves"]:  # dựng lại ván dở sau khi máy chủ khởi động lại
+            if api._apply_move(r, x, y):
+                break
+        r["last_at"] = now
+        if r["status"] == "finished":  # không thể xảy ra: ván đã xong thì trận đã được ghi kết quả
+            r["status"] = "playing"
+    else:
+        r["status"] = "waiting"
+        m["status"] = "checkin"
+        m["in"] = []
+        m["checkin_until"] = now + CHECKIN
+    if resume:
+        r["arena"]["note"] = "Máy chủ vừa khởi động lại: ván đấu được khôi phục, đồng hồ tính lại từ đầu."
+    r["arena"]["checkin_until"] = m["checkin_until"] or 0
+    m["room"] = code
+    api._rooms[code] = r
+    api._bump(r)
+
+
+def _decide(t, m, winner, reason, now):
+    if m["status"] == "done":
+        return
+    loser = m["b"] if winner == m["a"] else m["a"]
+    m.update(status="done", winner=winner, reason=reason, ended=now)
+    rname = _round_name(t, m["r"])
+    if reason != "bye":
+        pw = _profile(winner)
+        pw["wins"] += 1
+        if loser:
+            pl = _profile(loser)
+            pl["losses"] += 1
+            pl["history"].insert(0, {"edition": t["edition"], "at": now, "result": f"Dừng bước ở {rname}",
+                                     "by": _pub(winner)["name"]})
+            del pl["history"][10:]
+    final = m["r"] == len(t["rounds"]) - 1
+    if final:
+        _finish_tournament(t, winner, loser, now)
+        return
+    nxt = t["rounds"][m["r"] + 1][m["i"] // 2]
+    nxt["a" if m["i"] % 2 == 0 else "b"] = winner
+    remaining = 2 * len(t["rounds"][m["r"] + 1])
+    p = _profile(winner)
+    p["best"] = min(p["best"] or 999, remaining)
+    if nxt["a"] and nxt["b"] and nxt["status"] == "pending":
+        _open_room(t, nxt)
+
+
+def _finish_tournament(t, champ, runner, now):
+    t.update(status="finished", champion=champ, runner_up=runner, finished_at=now)
+    pc = _profile(champ)
+    pc["titles"] += 1
+    pc["best"] = 1
+    pc["history"].insert(0, {"edition": t["edition"], "at": now, "result": "🏆 Vô địch", "by": None})
+    del pc["history"][10:]
+    if not any(h["tid"] == t["tid"] for h in _data["hall"]):  # không ghi trùng một giải
+        _data["hall"].append({"tid": t["tid"], "edition": t["edition"], "at": now, "size": t["size"],
+                              "champion": _pub(champ), "runner_up": _pub(runner) if runner else None})
+    _data["archive"].insert(0, _compact(t))
+    del _data["archive"][ARCHIVE:]
+    _data["last"] = t
+    _new_tournament()
+
+
+def _compact(t):
+    return {"tid": t["tid"], "edition": t["edition"], "size": t.get("size"), "started": t.get("started"),
+            "finished_at": t.get("finished_at"), "champion": t["champion"], "runner_up": t["runner_up"]}
+
+
+def on_room_finish(r):
+    """api._finish gọi (giữ khoá): ghi kết quả trận. Hoà thì nhịp sẽ mở ván quyết định."""
+    a = r.get("arena")
+    t = _data and _data["current"]
+    if not a or not t or t["tid"] != a["tid"] or not r["winner"]:
+        return
+    m = next((m for m in _matches(t) if m["id"] == a["mid"]), None)
+    if m and m["status"] == "playing":
+        m["moves"] = [list(q) for q in r["moves"]]
+        _decide(t, m, m["colors"][r["winner"]], r["reason"], time.time())
+        _changed()
+
+
+def on_room_change(r):
+    """api._bump gọi: lưu nước đi để khôi phục được nếu máy chủ khởi động lại."""
+    a = r.get("arena")
+    t = _data and _data["current"]
+    if not t or t["tid"] != a["tid"]:
+        return
+    m = next((m for m in _matches(t) if m["id"] == a["mid"]), None)
+    if m and m["status"] == "playing" and m["moves"] != r["moves"]:
+        m["moves"] = [list(q) for q in r["moves"]]
+        _save()
+
+
+def on_room_seen(r, col):
+    """Kỳ thủ mở phòng đấu: ghi nhận có mặt; đủ hai người thì bắt đầu (đồng hồ chạy từ đây)."""
+    a = r.get("arena")
+    t = _data and _data["current"]
+    if not t or t["tid"] != a["tid"] or r["status"] != "waiting":
+        return
+    m = next((m for m in _matches(t) if m["id"] == a["mid"]), None)
+    if not m or m["status"] != "checkin":
+        return
+    pid = m["colors"][col]
+    if pid not in m["in"]:
+        m["in"].append(pid)
+        if len(m["in"]) == 2:
+            m["status"] = "playing"
+            r["status"] = "playing"
+            r["last_at"] = time.time()
+        api._bump(r)
+        _changed()
+
+
+def tick(now):
+    t = _data["current"]
+    dirty = False
+    if t["status"] == "registration":
+        for pid in [pid for pid, p in t["players"].items() if now - p["seen"] > STALE]:
+            del t["players"][pid]
+            dirty = True
+        ready = sum(1 for p in t["players"].values() if p["ready"])
+        if ready >= MIN_PLAYERS:
+            want = now + (FULL_COUNTDOWN if ready >= t["capacity"] else COUNTDOWN)
+            if not t["countdown_end"] or want < t["countdown_end"]:
+                t["countdown_end"] = want
+                dirty = True
+            elif now >= t["countdown_end"]:
+                _start(t, now)
+                dirty = True
+        elif t["countdown_end"]:
+            t["countdown_end"] = None  # có người huỷ sẵn sàng/rời đi: chờ đủ người lại
+            dirty = True
+    elif t["status"] == "running":
+        for m in _matches(t):
+            r = api._rooms.get(m["room"]) if m["room"] else None
+            if m["status"] == "checkin" and now > m["checkin_until"]:
+                if len(m["in"]) == 1:
+                    _decide(t, m, m["in"][0], "noshow", now)
+                else:
+                    _decide(t, m, secrets.choice([m["a"], m["b"]]), "coin", now)
+                if r:
+                    w = "X" if m["colors"]["X"] == m["winner"] else "O"
+                    api._finish(r, w, "noshow" if m["reason"] == "noshow" else "coin")
+                    api._bump(r)
+                dirty = True
+            elif m["status"] == "playing" and r:
+                api._check_timeout(r, now)
+                if r["status"] == "finished" and not r["winner"] and now - r["last_at"] > REPLAY_AFTER:
+                    # hoà trong trận loại trực tiếp: đánh lại ván quyết định, đổi màu
+                    r["players"]["X"], r["players"]["O"] = r["players"]["O"], r["players"]["X"]
+                    m["colors"] = {"X": m["colors"]["O"], "O": m["colors"]["X"]}
+                    m["game_no"] += 1
+                    r["game_no"] = m["game_no"]
+                    m["moves"] = []
+                    api._new_game(r)
+                    api._bump(r)
+                    dirty = True
+        if t is not _data["current"]:
+            dirty = True
+    # phòng các trận đã xong: giữ 10 phút cho người xem lại rồi bỏ
+    for c in [c for c, r in api._rooms.items() if r.get("arena") and r["status"] == "finished"
+              and r["winner"] and now - r["touched"] > 600]:
+        del api._rooms[c]
+    if dirty:
+        _changed()
+
+
+# ── Trình bày ───────────────────────────────────────────────
+def _match_view(t, m, pid):
+    a, b = (_pub(m["a"]) if m["a"] else None), (_pub(m["b"]) if m["b"] else None)
+    v = {"id": m["id"], "r": m["r"], "i": m["i"], "a": a, "b": b, "status": m["status"], "winner": m["winner"],
+         "reason": m["reason"], "why": REASONS.get(m["reason"]), "room": m["room"] if m["status"] != "pending" else None,
+         "game_no": m["game_no"], "checkin_left": max(0, m["checkin_until"] - time.time()) if m["status"] == "checkin" else None}
+    if m["colors"]:
+        v["x"] = m["colors"]["X"]
+    if pid and pid in (m["a"], m["b"]):
+        v["mine"] = True
+    return v
+
+
+def _bracket(t, pid):
+    return [{"name": _round_name(t, r), "matches": [_match_view(t, m, pid) for m in rnd]} for r, rnd in enumerate(t["rounds"])]
+
+
+def _state(pid, sk):
+    t = _data["current"]
+    now = time.time()
+    me = None
+    if pid:
+        p = _data["profiles"].get(pid)
+        me = {"id": pid, "name": p["name"], "avatar": p["avatar"], "titles": p["titles"]} if p else {"id": pid}
+        reg = t["players"].get(pid)
+        me["registered"] = bool(reg)
+        me["ready"] = bool(reg and reg["ready"])
+        if t["status"] == "running":
+            mine = [m for m in _matches(t) if pid in (m["a"], m["b"])]
+            alive = [m for m in mine if m["status"] != "done" or m["winner"] == pid]
+            me["eliminated"] = bool(mine) and not alive
+            cur = next((m for m in mine if m["status"] in ("checkin", "playing")), None)
+            if cur:
+                opp = cur["b"] if cur["a"] == pid else cur["a"]
+                me["match"] = {"id": cur["id"], "room": cur["room"], "token": sk, "round": _round_name(t, cur["r"]),
+                               "opponent": _pub(opp), "status": cur["status"],
+                               "color": "X" if cur["colors"]["X"] == pid else "O",
+                               "checkin_left": max(0, cur["checkin_until"] - now) if cur["status"] == "checkin" else None}
+            elif mine and alive:
+                me["waiting_next"] = True
+    titles = {}
+    for h in _data["hall"]:
+        titles[h["champion"]["id"]] = titles.get(h["champion"]["id"], 0) + 1
+    champ = _data["hall"][-1] if _data["hall"] else None
+    last = _data["last"]
+    return {
+        "ok": True, "version": _version, "now": now,
+        "settings": {"rule": RULE, "size": SIZE, "timer": TIMER, "min": MIN_PLAYERS, "countdown": COUNTDOWN,
+                     "checkin": CHECKIN, "avatars": AVATARS},
+        "tournament": {
+            "tid": t["tid"], "edition": t["edition"], "status": t["status"], "capacity": t["capacity"],
+            "players": sorted(({**_pub(k), "ready": v["ready"], "online": now - v["seen"] < 30, "joined": v["joined"],
+                                "titles": titles.get(k, 0)} for k, v in t["players"].items()), key=lambda x: x["joined"]),
+            "countdown": max(0, t["countdown_end"] - now) if t["countdown_end"] else None,
+            "rounds": _bracket(t, pid), "size": t.get("size"), "started": t.get("started"), "bracket": t.get("bracket"), "dropped": t.get("dropped", []),
+        },
+        "me": me,
+        "champion": champ and {**champ, "titles": titles.get(champ["champion"]["id"], 0)},
+        "last": last and {"tid": last["tid"], "edition": last["edition"], "size": last.get("size"),
+                          "finished_at": last.get("finished_at"), "champion": _pub(last["champion"]),
+                          "runner_up": _pub(last["runner_up"]) if last["runner_up"] else None,
+                          "rounds": _bracket(last, pid)},
+    }
+
+
+# ── API ─────────────────────────────────────────────────────
+def _body_ident():
+    d = request.get_json(silent=True) or {}
+    pid, sk = _ident(d.get("key"))
+    return d, pid, sk
+
+
+@api.bp.route("/arena", methods=["GET"])
+def arena_state():
+    pid, sk = _ident(request.headers.get("X-Arena-Key"))
+    try:
+        since = int(request.args.get("v", -1))
+    except ValueError:
+        since = -1
+    got = api._waiters.acquire(blocking=False)
+    try:
+        with api._lock:
+            _ensure()
+            end = time.time() + (api.WAIT_MAX if got else 0)
+            while True:
+                now = time.time()
+                reg = pid and _data["current"]["players"].get(pid)
+                if reg:
+                    reg["seen"] = now
+                if _version != since or now >= end:
+                    break
+                _ensure()
+                api._cond.wait(min(end - now, 5))
+            body = _state(pid, sk)
+            body["waited"] = got
+            return jsonify(body)
+    finally:
+        if got:
+            api._waiters.release()
+
+
+@api.bp.route("/arena/profile", methods=["POST"])
+def arena_profile_save():
+    d, pid, sk = _body_ident()
+    if not pid:
+        return api._err("Thiếu mã kỳ thủ.")
+    with api._lock:
+        _ensure()
+        p = _profile(pid, sk, d.get("name"), d.get("avatar"))
+        reg = _data["current"]["players"].get(pid)
+        if reg:
+            reg.update(name=p["name"], avatar=p["avatar"])
+        _changed()
+        return jsonify({"ok": True})
+
+
+@api.bp.route("/arena/join", methods=["POST"])
+def arena_join():
+    d, pid, sk = _body_ident()
+    if not pid:
+        return api._err("Thiếu mã kỳ thủ.")
+    with api._lock:
+        _ensure()
+        t = _data["current"]
+        if t["status"] != "registration":
+            return api._err("Giải đang thi đấu, hãy chờ kỳ sau.")
+        p = _profile(pid, sk, d.get("name"), d.get("avatar"))
+        if pid in t["players"]:
+            t["players"][pid]["seen"] = time.time()
+            return jsonify({"ok": True, "already": True})
+        if len(t["players"]) >= t["capacity"]:
+            return api._err("Giải đã đủ chỗ. Hãy chờ kỳ sau nhé!")
+        now = time.time()
+        t["players"][pid] = {"name": p["name"], "avatar": p["avatar"], "ready": False, "seen": now, "joined": now}
+        _changed()
+        return jsonify({"ok": True})
+
+
+@api.bp.route("/arena/ready", methods=["POST"])
+def arena_ready():
+    d, pid, _ = _body_ident()
+    with api._lock:
+        _ensure()
+        t = _data["current"]
+        reg = pid and t["players"].get(pid)
+        if t["status"] != "registration" or not reg:
+            return api._err("Bạn chưa đăng ký giải này.")
+        reg["ready"] = bool(d.get("ready", True))
+        reg["seen"] = time.time()
+        tick(time.time())
+        _changed()
+        return jsonify({"ok": True})
+
+
+@api.bp.route("/arena/leave", methods=["POST"])
+def arena_leave():
+    _, pid, _ = _body_ident()
+    with api._lock:
+        _ensure()
+        t = _data["current"]
+        if t["status"] != "registration" or not pid or pid not in t["players"]:
+            return api._err("Bạn không ở trong danh sách đăng ký.")
+        del t["players"][pid]
+        tick(time.time())
+        _changed()
+        return jsonify({"ok": True})
+
+
+@api.bp.route("/arena/hall", methods=["GET"])
+def arena_hall():
+    with api._lock:
+        _ensure()
+        counts = {}
+        for h in _data["hall"]:
+            counts[h["champion"]["id"]] = counts.get(h["champion"]["id"], 0) + 1
+        hall = [{**h, "champion": _pub(h["champion"]["id"]) if h["champion"]["id"] in _data["profiles"] else h["champion"],
+                 "titles": counts[h["champion"]["id"]]} for h in reversed(_data["hall"])]
+        kings = sorted(({**_pub(k), "titles": v} for k, v in counts.items()), key=lambda x: -x["titles"])[:10]
+        return jsonify({"ok": True, "hall": hall, "kings": kings, "archive": [
+            {**a, "champion": _pub(a["champion"]), "runner_up": _pub(a["runner_up"]) if a["runner_up"] else None}
+            for a in _data["archive"]]})
+
+
+@api.bp.route("/arena/profile", methods=["GET"])
+def arena_profile():
+    pid = request.args.get("id") or _ident(request.headers.get("X-Arena-Key"))[0]
+    with api._lock:
+        _ensure()
+        p = pid and _data["profiles"].get(pid)
+        if not p:
+            return jsonify({"ok": True, "profile": None})
+        return jsonify({"ok": True, "profile": {
+            "id": pid, "name": p["name"], "avatar": p["avatar"], "apps": p["apps"], "wins": p["wins"], "losses": p["losses"],
+            "titles": p["titles"], "best": p["best"], "best_name": "Vô địch" if p["best"] == 1 else ROUND_NAMES.get(p["best"]),
+            "history": p["history"], "badges": _badges(p)}})

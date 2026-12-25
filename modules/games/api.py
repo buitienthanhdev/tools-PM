@@ -47,7 +47,7 @@ def _code():
 
 
 def _sweep(now):
-    for c in [c for c, r in _rooms.items() if now - r["touched"] > ROOM_IDLE]:
+    for c in [c for c, r in _rooms.items() if now - r["touched"] > ROOM_IDLE and not r.get("arena")]:
         del _rooms[c]
 
 
@@ -59,6 +59,8 @@ def _bump(r):
     r["version"] += 1
     r["touched"] = time.time()
     _cond.notify_all()
+    if r.get("arena"):
+        arena.on_room_change(r)
     _maybe_bot(r)
 
 
@@ -152,10 +154,12 @@ def _finish(r, winner, reason, line=None):
     r.update(status="finished", winner=winner, reason=reason, line=line, pending={})
     if winner:
         r["players"][winner]["score"] += 1
+    if r.get("arena"):
+        arena.on_room_finish(r)
 
 
 def _check_timeout(r, now):
-    if r["status"] == "playing" and r["timer"] and r["moves"] and now > r["last_at"] + r["timer"]:
+    if r["status"] == "playing" and r["timer"] and (r["moves"] or r.get("arena")) and now > r["last_at"] + r["timer"]:
         loser = _actor(r)
         _finish(r, caro.other(loser), "timeout")
         _bump(r)
@@ -176,13 +180,17 @@ def _view(r, token):
         s = r["players"][col]
         players[col] = s and {"name": s["name"], "score": s["score"], "bot": s.get("bot"),
                               "online": bool(s.get("bot")) or now - s["seen"] < ONLINE_GRACE}
-    deadline = (r["last_at"] + r["timer"]) if r["timer"] and r["status"] == "playing" and r["moves"] else None
+    timed = r["moves"] or r.get("arena")
+    deadline = (r["last_at"] + r["timer"]) if r["timer"] and r["status"] == "playing" and timed else None
+    ar = r.get("arena")
+    if ar:
+        ar = {**ar, "checkin_left": max(0.0, ar["checkin_until"] - now) if r["status"] == "waiting" else None}
     return {
         "ok": True, "code": r["code"], "version": r["version"], "rule": r["rule"], "size": r["size"],
         "opening": r["opening"], "timer": r["timer"], "public": r["public"], "status": r["status"],
         "players": players, "you": you, "turn": _turn(r), "actor": _actor(r), "moves": r["moves"],
         "winner": r["winner"], "reason": r["reason"], "line": r["line"], "pending": r["pending"],
-        "forbidden": r["forbidden"], "game_no": r["game_no"], "ai": r.get("ai"),
+        "forbidden": r["forbidden"], "game_no": r["game_no"], "ai": r.get("ai"), "arena": ar,
         "remaining": max(0.0, deadline - now) if deadline else None,
         "spectators": sum(1 for t in r["watchers"].values() if now - t < ONLINE_GRACE),
     }
@@ -235,6 +243,7 @@ def create_room():
 def join_room(code):
     d = request.get_json(silent=True) or {}
     with _lock:
+        arena._ensure()  # phòng đấu World Cup được dựng lại khi nạp dữ liệu đấu trường
         r = _rooms.get(code.upper())
         if not r:
             return _err("Không tìm thấy phòng (mã sai hoặc phòng đã đóng).", 404)
@@ -264,10 +273,14 @@ def room_state(code):
     got = _waiters.acquire(blocking=False)
     try:
         with _lock:
+            arena._ensure()
             r = _rooms.get(code.upper())
             if not r:
                 return _err("Phòng đã đóng hoặc không tồn tại.", 404)
-            if not _who(r, token):
+            seat = _who(r, token)
+            if seat and r.get("arena"):
+                arena.on_room_seen(r, seat)
+            if not seat:
                 r["watchers"][request.headers.get("X-Caro-Viewer", "")[:40] or request.remote_addr] = time.time()
             r["touched"] = time.time()
             end = time.time() + (WAIT_MAX if got else 0)
@@ -277,7 +290,7 @@ def room_state(code):
                 if r["version"] != since or now >= end or r["code"] not in _rooms:
                     break
                 wait = end - now
-                if r["timer"] and r["status"] == "playing" and r["moves"]:
+                if r["timer"] and r["status"] == "playing" and (r["moves"] or r.get("arena")):
                     wait = min(wait, max(0.05, r["last_at"] + r["timer"] - now + 0.05))
                 _cond.wait(wait)
             body = _view(r, token)
@@ -385,6 +398,15 @@ def action(code):
         opp = caro.other(col)
         pend = r["pending"]
         vs_bot = bool(r["players"][opp] and r["players"][opp].get("bot"))
+        if r.get("arena"):  # trận World Cup: chỉ được bỏ cuộc (rời trận khi đang đánh = bỏ cuộc)
+            if act not in ("resign", "leave"):
+                return _err("Trận đấu trường không cho xin đi lại, cầu hoà hay đổi tên.")
+            if r["status"] in ("playing", "choose"):
+                _finish(r, opp, "resign" if act == "resign" else "left")
+                _bump(r)
+            elif act == "resign":
+                return _err("Ván chưa bắt đầu.")
+            return jsonify({"ok": True})
 
         if act == "rename":
             r["players"][col]["name"] = _name(d.get("name"), r["players"][col]["name"])
@@ -446,3 +468,6 @@ def action(code):
             return _err("Hành động không hợp lệ.")
         _bump(r)
         return jsonify({"ok": True})
+
+
+from . import arena  # noqa: E402  (đăng ký các route /api/games/arena/* trên cùng blueprint)

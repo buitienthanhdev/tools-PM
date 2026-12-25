@@ -3,9 +3,11 @@
  *   /games              → danh sách trò chơi
  *   /games?g=caro       → sảnh caro (tạo phòng, vào phòng, phòng đang mở)
  *   /games?room=MÃ      → phòng chơi (gửi link này cho bạn để mời; chơi với máy cũng là một phòng, máy giữ ghế còn lại)
+ *   /games?g=arena|hall|profile → Caro World Cup: đấu trường, Bảng Vàng, hồ sơ kỳ thủ (arenaUI.js)
  * Máy chủ: /api/games/caro/* (modules/games/api.py), cập nhật bằng long-poll.
  */
 import { pageHero, panelHead } from '../../components/pageHero.js';
+import { arenaMethods, ARENA_CSS } from './arenaUI.js';
 
 const API = '/api/games/caro';
 const ASSET = '/modules/games/assets';
@@ -123,7 +125,7 @@ export const gamesModule = {
     this.unmount();
     if (!document.getElementById('gz-css')) {
       const st = document.createElement('style');
-      st.id = 'gz-css'; st.textContent = CSS; document.head.appendChild(st);
+      st.id = 'gz-css'; st.textContent = CSS + ARENA_CSS; document.head.appendChild(st);
     }
     this._s = { el, alive: true };
     this._route();
@@ -134,6 +136,7 @@ export const gamesModule = {
     if (!s) return;
     s.alive = false;
     this._stopRoom();
+    this._stopArena();
     if (s.lobbyTimer) clearInterval(s.lobbyTimer);
     this._s = null;
   },
@@ -147,11 +150,17 @@ export const gamesModule = {
     const s = this._s;
     if (!s) return;
     this._stopRoom();
+    this._stopArena();
     if (s.lobbyTimer) { clearInterval(s.lobbyTimer); s.lobbyTimer = null; }
+    window.scrollTo?.(0, 0);
     const q = new URLSearchParams(location.search);
     const room = (q.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const g = q.get('g');
     if (room) this._enterRoom(room);
-    else if (q.get('g') === 'caro') this._lobby();
+    else if (g === 'caro') this._lobby();
+    else if (g === 'arena') this._arena();
+    else if (g === 'hall') this._hall();
+    else if (g === 'profile') this._profilePage(q.get('id'));
     else this._hub();
   },
 
@@ -161,14 +170,19 @@ export const gamesModule = {
     s.el.innerHTML = `${pageHero(this, {
       title: 'Khu <span class="thin">Game</span>',
       sub: 'Chơi trực tuyến với bạn bè ngay trên trình duyệt, không cần cài đặt hay đăng nhập.',
-      word: 'PLAY', meta: ['Online 2 người', 'Mời bằng link', 'Có khán giả'],
+      word: 'PLAY', meta: ['Online 2 người', 'Mời bằng link', 'Có khán giả', 'Giải đấu World Cup'],
     })}<div class="gz-wrap"><div class="gz-games">
       <button class="gz-card gz-game" data-g="caro">
         <img src="${ASSET}/caro-icon.png" alt="">
         <div><b>Cờ Caro</b><div class="gz-muted">Online 2 người hoặc chơi với máy (3 mức) trên giấy kẻ ô. Tự do, chuẩn, chặn 2 đầu, Renju; khai cuộc Pro, Swap.</div></div>
       </button>
+      <button class="gz-card gz-game" data-g="arena" style="background:linear-gradient(135deg,#0d1a45,#1d3a8a);color:#fff;border-color:#f5c542">
+        <span style="font-size:52px;width:72px;text-align:center;flex:none">🏆</span>
+        <div><b style="color:#ffe58a">Caro World Cup</b><div class="gz-muted" style="color:#c7d2fe">Đấu trường loại trực tiếp: đăng ký, bốc thăm, vượt qua từng vòng, lên ngôi và khắc tên vào Bảng Vàng.</div></div>
+      </button>
     </div></div>`;
     s.el.querySelector('[data-g="caro"]').onclick = () => this._go('?g=caro');
+    s.el.querySelector('[data-g="arena"]').onclick = () => this._go('?g=arena');
   },
 
   // ── Sảnh caro ──────────────────────────────────────────────
@@ -184,8 +198,12 @@ export const gamesModule = {
       title: 'Cờ <span class="thin">Caro</span>',
       sub: 'Đánh vào góc ô (giao điểm) như trên giấy kẻ ô. Tạo phòng rồi gửi link cho bạn, hoặc vào một phòng đang chờ.',
       word: 'X·O', meta: ['Online 2 người', 'Chơi với máy 3 mức', 'Xin đi lại · Cầu hoà', 'Tính điểm nhiều ván'],
-    })}<div class="gz-wrap"><div class="gz-grid">
-      <div class="gz-card">
+    })}<div class="gz-wrap"><div class="gz-modes">
+        <button class="gz-mode" data-mode="human"><i>👥</i><div><b>Đấu thường</b><span class="gz-muted">Tạo phòng, gửi link mời bạn</span></div></button>
+        <button class="gz-mode" data-mode="ai"><i>🤖</i><div><b>Đấu với AI</b><span class="gz-muted">3 mức: Dễ · Vừa · Khó</span></div></button>
+        <button class="gz-mode wcm" data-mode="arena"><i>🏆</i><div><b>Đấu trường World Cup</b><span>Tranh cúp · Bảng Vàng</span></div></button>
+      </div><div class="gz-grid">
+      <div class="gz-card" id="gzCreateCard">
         ${panelHead('01', 'Tạo phòng', ai ? 'chọn luật rồi đấu với máy' : 'chọn luật rồi mời bạn')}
         <div class="gz-field"><label>Đối thủ</label><div class="gz-chips">${chips('vs', OPPONENTS)}</div></div>
         <div class="gz-field"><label>Tên của bạn</label><input class="gz-input" id="gzName" maxlength="24" placeholder="Ví dụ: Minh" value="${esc(ls.get('caro.name', ''))}"></div>
@@ -217,6 +235,15 @@ export const gamesModule = {
         </div>
       </div>
     </div></div>`;
+    s.el.querySelectorAll('[data-mode]').forEach((b) => {
+      b.onclick = () => {
+        const m = b.dataset.mode;
+        if (m === 'arena') return this._go('?g=arena');
+        o.vs = m === 'ai' ? (o.vs !== 'human' ? o.vs : 'normal') : 'human';
+        this._lobby();
+        this._s.el.querySelector('#gzCreateCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+    });
     s.el.querySelectorAll('[data-k]').forEach((b) => {
       b.onclick = () => {
         const v = b.dataset.v;
@@ -343,6 +370,8 @@ export const gamesModule = {
     s.el.querySelector('#gzBack').onclick = () => this._go('?g=caro');
   },
 
+  ...arenaMethods,
+
   _beep(freq, dur = 0.08) {
     try {
       const ac = this._ac ||= new (window.AudioContext || window.webkitAudioContext)();
@@ -368,7 +397,7 @@ export const gamesModule = {
           <div class="cr-zoom"><button id="crZin" title="Phóng to">+</button><button id="crZout" title="Thu nhỏ">−</button><button id="crZfit" title="Vừa khung">⤢</button></div></div>
         <div class="cr-side" id="crSide"></div>
       </div></div>`;
-    s.el.querySelector('#crBack').onclick = () => this._go('?g=caro');
+    s.el.querySelector('#crBack').onclick = () => this._go(room.state?.arena ? '?g=arena' : '?g=caro');
     s.el.querySelector('#crCopy').onclick = (e) => {
       navigator.clipboard?.writeText(`${location.origin}/games?room=${room.code}`).then(() => {
         e.target.textContent = 'Đã chép!'; setTimeout(() => { e.target.textContent = 'Chép link mời'; }, 1500);
@@ -438,6 +467,15 @@ export const gamesModule = {
 
   _statusText(st) {
     const name = (c) => esc(st.players[c]?.name || c);
+    if (st.status === 'waiting' && st.arena) {
+      const left = `<b data-checkin>${Math.ceil(st.arena.checkin_left || 0)}</b> giây`;
+      return st.you ? `Đang chờ đối thủ vào trận… còn ${left}. Quá hạn, kỳ thủ vắng mặt bị xử thua.` : `Đang chờ hai kỳ thủ vào trận (còn ${left}).`;
+    }
+    if (st.status === 'finished' && st.arena && (st.reason === 'noshow' || st.reason === 'coin')) {
+      const w = name(st.winner);
+      return st.reason === 'noshow' ? `${w} đi tiếp — đối thủ không vào trận.` : `Cả hai vắng mặt — bốc thăm: ${w} đi tiếp.`;
+    }
+    if (st.status === 'finished' && st.arena && !st.winner) return 'Hoà! Ván quyết định sẽ bắt đầu ngay, hai bên đổi màu…';
     if (st.status === 'waiting') return 'Đang chờ đối thủ vào phòng… Gửi link mời hoặc mã phòng cho bạn.';
     if (st.status === 'choose') return st.you === 'O' ? 'Khai cuộc Swap: chọn màu bạn muốn cầm.' : st.players.O?.bot ? 'Máy đang chọn màu…' : `Đang chờ ${name('O')} chọn màu…`;
     if (st.status === 'finished') {
@@ -457,7 +495,9 @@ export const gamesModule = {
     const s = this._s, room = s?.room, st = room?.state;
     if (!st) return;
     const box = s.el.querySelector('#crSide');
+    const ar = st.arena;
     s.el.querySelector('#crCopy').style.display = st.ai ? 'none' : '';
+    s.el.querySelector('#crBack').textContent = ar ? '← Đấu trường' : '← Sảnh';
     s.el.querySelector('#crTags').innerHTML = [RULES[st.rule][0], `${st.size}×${st.size}`, st.opening !== 'free' && `Khai cuộc ${OPENINGS[st.opening][0]}`,
       st.timer && `${st.timer}s/nước`, st.spectators && `👁 ${st.spectators}`].filter(Boolean).map((t) => `<span class="cr-tag">${t}</span>`).join('');
     const player = (c) => {
@@ -480,15 +520,26 @@ export const gamesModule = {
     if (st.you && st.status === 'finished' && rem.length && !rem.includes(st.you)) asks.push(['rematch', 'Đối thủ muốn chơi ván mới.']);
     if (st.you && rem.includes(st.you)) waits.push('Đang chờ đối thủ đồng ý ván mới…');
     const playing = st.status === 'playing' || st.status === 'choose';
-    box.innerHTML = `${player('X')}${player('O')}
-      <div class="gz-card"><div class="gz-muted" style="margin-bottom:4px">Ván ${st.game_no}</div><div class="cr-status">${this._statusText(st)}</div>
+    let arenaEnd = '';
+    if (ar && st.status === 'finished' && st.winner) {
+      const won = st.you && st.winner === st.you;
+      arenaEnd = `<div class="cr-result">${st.you ? (won ? `<b>${ar.final ? '🏆 BẠN LÀ NHÀ VÔ ĐỊCH!' : '🎉 CHIẾN THẮNG! Vào vòng trong'}</b>${ar.final ? 'Tên bạn đã được khắc vào Bảng Vàng.' : 'Về đấu trường để chờ đối thủ tiếp theo.'}`
+        : `<b>Dừng bước ở ${esc(ar.round)}</b>Bạn đã chiến đấu hết mình! Ở lại xem ai sẽ lên ngôi nhé.`) : `<b>${esc(st.players[st.winner]?.name)} đi tiếp</b>`}
+        <div style="margin-top:12px"><button class="btn btn-primary" data-arena>Về đấu trường</button></div></div>`;
+    }
+    box.innerHTML = `${ar ? `<div class="cr-arena">🏆 World Cup #${ar.edition} · ${esc(ar.round)}</div>${ar.note ? `<div class="gz-muted">${esc(ar.note)}</div>` : ''}` : ''}
+      ${player('X')}${player('O')}${arenaEnd}
+      <div class="gz-card"><div class="gz-muted" style="margin-bottom:4px">Ván ${st.game_no}${ar && st.game_no > 1 ? ' (ván quyết định)' : ''}</div><div class="cr-status">${this._statusText(st)}</div>
         ${room.msg ? `<div class="gz-err">${esc(room.msg)}</div>` : ''}
         ${waits.map((w) => `<div class="gz-muted" style="margin-top:6px">${w}</div>`).join('')}</div>
       ${st.status === 'choose' && st.you === 'O' ? `<div class="cr-ask">Bạn muốn cầm màu nào? (O đi nước tiếp theo)
         <div class="cr-actions" style="margin-top:8px"><button class="btn btn-primary" data-pick="X">Cầm X</button><button class="btn btn-secondary" data-pick="O">Cầm O</button></div></div>` : ''}
       ${asks.map(([k, t]) => `<div class="cr-ask">${t}<div class="cr-actions" style="margin-top:8px">
         <button class="btn btn-primary" data-reply="${k}" data-ok="1">Đồng ý</button><button class="btn btn-secondary" data-reply="${k}">Từ chối</button></div></div>`).join('')}
-      ${st.you ? `<div class="cr-actions">
+      ${ar ? (st.you && playing ? '<button class="btn btn-secondary" data-a="resign">🏳 Bỏ cuộc</button>' : '')
+        + (st.you ? '' : '<div class="gz-card gz-muted">Bạn đang xem trực tiếp trận đấu World Cup.</div>')
+        + (arenaEnd ? '' : '<button class="btn btn-secondary" data-arena>Về đấu trường</button>')
+    : st.you ? `<div class="cr-actions">
         <button class="btn btn-secondary" data-a="undo" ${st.status !== 'playing' || !st.moves.length || pend.undo ? 'disabled' : ''}>↶ ${st.ai ? 'Đi lại' : 'Xin đi lại'}</button>
         <button class="btn btn-secondary" data-a="draw" ${st.status !== 'playing' || !st.moves.length || pend.draw ? 'disabled' : ''}>🤝 Cầu hoà</button>
         <button class="btn btn-secondary" data-a="resign" ${!playing || !st.players[opp] ? 'disabled' : ''}>🏳 Đầu hàng</button>
@@ -503,7 +554,7 @@ export const gamesModule = {
     box.querySelectorAll('[data-a]').forEach((b) => {
       b.onclick = async () => {
         const a = b.dataset.a;
-        if (a === 'resign' && !confirm('Đầu hàng ván này?')) return;
+        if (a === 'resign' && !confirm(ar ? 'Bỏ cuộc sẽ bị loại khỏi giải. Chắc chắn?' : 'Đầu hàng ván này?')) return;
         if (a === 'leave') {
           if (!st.ai && st.status === 'playing' && st.moves.length && !confirm('Rời phòng khi đang chơi sẽ bị tính thua. Rời phòng?')) return;
           await this._act('leave');
@@ -518,6 +569,7 @@ export const gamesModule = {
       b.onclick = () => (b.dataset.reply === 'rematch' ? this._act(b.dataset.ok ? 'rematch' : 'rematch_decline')
         : this._act(`${b.dataset.reply}_reply`, { accept: !!b.dataset.ok }));
     });
+    box.querySelectorAll('[data-arena]').forEach((b) => { b.onclick = () => this._go('?g=arena'); });
     box.querySelectorAll('[data-pick]').forEach((b) => { b.onclick = () => this._act('swap_choice', { pick: b.dataset.pick }); });
     const rn = box.querySelector('#crRename');
     if (rn) {
@@ -538,6 +590,8 @@ export const gamesModule = {
       c.textContent = mine ? ` · ⏱ ${Math.ceil(left)}s` : '';
       c.classList.toggle('low', mine && left <= 5);
     });
+    const ck = this._s.el.querySelector('[data-checkin]');
+    if (ck && st.arena) ck.textContent = Math.max(0, Math.ceil((st.arena.checkin_left || 0) - (performance.now() - room.recvAt) / 1000));
   },
 
   // ── Vẽ bàn cờ giấy kẻ ô ────────────────────────────────────

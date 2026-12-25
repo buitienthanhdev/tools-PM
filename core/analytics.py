@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 STATIC_EXT = re.compile(r"\.(js|mjs|css|map|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|mp4|webm|json|txt)$", re.I)
 # GET thăm dò định kỳ: chỉ ghi khi lỗi
 POLL = re.compile(r"^/api/(health|gpu/status|jobs?/[^/]+$|job/|accounting/o/[^/]+/(tasks/[^/]+$|review-count|overview)|"
-                  r"video/(jobs|status|videos)$|video/jobs/[^/]+$|admin/analytics/live|track/|games/caro/rooms(/[^/]+)?$)")
+                  r"video/(jobs|status|videos)$|video/jobs/[^/]+$|admin/analytics/live|track/|games/caro/rooms(/[^/]+)?$|games/arena$)")
 # Đường dẫn máy quét lỗ hổng hay thử (SPA trả 200 cho mọi đường dẫn lạ nên phải nhận diện theo mẫu)
 SCAN = re.compile(r"\.(php\d?|aspx?|jsp|cgi|env|git|svn|bak|sql|ini|log|yml|yaml|config)(/|$)|/wp-|/wordpress|phpmyadmin|/\.|"
                   r"/(cgi-bin|vendor|actuator|console|server-status|xmlrpc|boaform|HNAP1|owa|autodiscover)", re.I)
