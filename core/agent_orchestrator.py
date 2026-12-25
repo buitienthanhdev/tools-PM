@@ -16,7 +16,7 @@ from pathlib import Path
 
 from flask import current_app
 
-from core import auth, brain, context_bus, experts, llm, memory_store, project_rag, reach, skills_loader, tool_registry
+from core import auth, brain, context_bus, experts, llm, memory_store, project_rag, reach, recipes, skills_loader, tool_registry
 from core.jobs import UPLOAD_DIR
 
 LEGAL_KEYWORDS = (
@@ -328,6 +328,7 @@ def _llm_plan_tools(model: str, prompt: str, matched_skills: list, ctx: dict):
         "- Câu hỏi về thư viện lập trình, kho GitHub, tài liệu Microsoft: dùng các công cụ `mcp.*` tương ứng.\n"
         "- Người dùng nhắc tới cuộc trò chuyện cũ: `memory.recall_chats`. Muốn ZEROXAI tự làm việc gì đó định kỳ: `automation.schedule`. Muốn được BÁO KHI có thay đổi (tin mới, trang đổi, giá vượt ngưỡng, video/phiên bản mới): `watch.manage`.\n"
         "QUY TẮC LIÊN KẾT CÔNG CỤ:\n"
+        "- Cần soạn lại/tóm tắt/biến đổi kết quả bước trước trước khi xuất file: chèn `text.transform` với `instruction` (vd: whisper.transcribe → text.transform → doc.create_word).\n"
         "- Bước sau có thể lấy văn bản bước trước bằng `\"$last_output\"` (vd: `doc.create_word`, `doc.create_excel`, `genreport.generate`, `voxcpm.speak`).\n"
         "- Bước xử lý ảnh nối tiếp có thể lấy tệp ảnh bước trước bằng `\"file_id\": \"$last_artifact\"`.\n"
         "- Khi cần tính toán số liệu chính xác, luôn ưu tiên gọi `python.run_analysis`.\n"
@@ -520,6 +521,7 @@ def _run_agent_inner(
     on_event=None,
     cancel_event=None,
     expert=None,
+    recipe=None,
 ):
     """Execute the multi-round ZEROXAI ReAct Agent loop and return assistant message fields."""
     emit = on_event or (lambda _ev, _data: None)
@@ -576,8 +578,23 @@ def _run_agent_inner(
                 execution_steps.append(f"Tra cứu Vector RAG dự án: {len(rag_snippets)} đoạn tài liệu liên quan")
                 emit("step_done", {"label": f"Tra cứu Vector RAG dự án ({len(rag_snippets)} đoạn)"})
 
-    # Step 2: Initial Tool Plan (Composite Fast-path or Context-Aware LLM Planner)
-    current_plan = _detect_fast_plan(prompt, attachments, ctx)
+    # Step 2: Initial Tool Plan — Quy trình liên-Studio (chọn tay / tự nhận) → Fast-path → LLM Planner
+    chosen_recipe = recipes.get(recipe, user_dir) if recipe else recipes.detect(prompt, attachments, ctx)
+    if recipe and not chosen_recipe:
+        return {"content": "Không tìm thấy quy trình đã chọn (có thể đã bị xoá).", "error": None, "execution_steps": execution_steps,
+                "artifacts": [], "live_job": None, "action": None, "skills_used": skill_names, "suggested_tools": [],
+                "tools_executed": [], "react_rounds": 0}
+    current_plan = None
+    if chosen_recipe:
+        current_plan, recipe_err = recipes.plan(chosen_recipe, prompt, ctx)
+        if recipe_err:
+            return {"content": recipe_err, "error": None, "execution_steps": execution_steps, "artifacts": [], "live_job": None,
+                    "action": None, "skills_used": skill_names, "suggested_tools": [], "tools_executed": [], "react_rounds": 0}
+        label = f"Quy trình: {chosen_recipe['emoji']} {chosen_recipe['name']} ({len(current_plan)} bước)"
+        execution_steps.append(label)
+        emit("step_done", {"label": label})
+    else:
+        current_plan = _detect_fast_plan(prompt, attachments, ctx)
     used_fast_plan = current_plan is not None
     if current_plan is None and model:
         current_plan = _llm_plan_tools(model, prompt, matched_skills, ctx)
@@ -716,6 +733,18 @@ def _run_agent_inner(
         current_plan = followups
 
     all_tools_run = [t for t, _, _ in executed_records]
+    plan_steps = recipes.plan_steps_from_records(executed_records)
+
+    # Quy trình chạy trọn vẹn: trả thẳng sản phẩm của các bước (không tổng hợp lại bằng LLM lần nữa)
+    if chosen_recipe and executed_records and not live_job and all(r.get("ok") for _, _, r in executed_records):
+        head = f"**{chosen_recipe['emoji']} {chosen_recipe['name']}** — đã chạy xong {len(executed_records)} bước."
+        return {
+            "content": head + ("\n\n" + ctx["last_output_text"] if ctx["last_output_text"] else ""),
+            "error": None, "execution_steps": execution_steps, "artifacts": artifacts, "live_job": None, "action": action,
+            "skills_used": skill_names, "suggested_tools": suggested_tools, "tools_executed": all_tools_run,
+            "react_rounds": react_rounds, "recipe": chosen_recipe["slug"], "plan_steps": plan_steps,
+            "expert": chosen_expert["slug"] if chosen_expert else None,
+        }
 
     # Direct return if single tool failed and no recovery succeeded
     if len(executed_records) == 1 and not executed_records[0][2].get("ok"):
@@ -748,6 +777,7 @@ def _run_agent_inner(
             "suggested_tools": suggested_tools,
             "tools_executed": all_tools_run,
             "react_rounds": react_rounds,
+            "plan_steps": plan_steps,
         }
 
     if len(executed_records) == 1 and all_tools_run[0] in ("legal.ask", "image.inspect", "cv.review", "accounting.extract", "research.deep", "automation.schedule", "watch.manage") and ctx["last_output_text"]:
@@ -891,5 +921,7 @@ def _run_agent_inner(
         "react_rounds": react_rounds,
         "verified": verified,
         "expert": chosen_expert["slug"] if chosen_expert else None,
+        "recipe": chosen_recipe["slug"] if chosen_recipe else None,
+        "plan_steps": plan_steps,
         "_brain_lesson_ids": ctx.get("brain_lesson_ids") or [],
     }

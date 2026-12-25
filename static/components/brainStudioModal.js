@@ -31,6 +31,7 @@ class BrainStudioModal {
     this._skills = [];
     this._automations = [];
     this._watchers = [];
+    this._recipes = { builtin: [], saved: [] };
     this._lessons = [];
     this._exps = [];
     this._stats = null;
@@ -75,6 +76,8 @@ class BrainStudioModal {
       } else if (this._tab === 'skills') {
         const d = await apiJson('/api/workspace/skills');
         this._skills = d.skills || [];
+      } else if (this._tab === 'recipes') {
+        this._recipes = await workspaceStore.loadRecipes(true);
       } else if (this._tab === 'watchers') {
         const d = await apiJson('/api/workspace/watchers');
         this._watchers = d.watchers || [];
@@ -202,6 +205,31 @@ class BrainStudioModal {
       `;
     }
 
+    if (this._tab === 'recipes') {
+      const card = (r) => `
+        <div class="zs-card">
+          <div style="min-width:0;flex:1;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:13.5px;">${esc(r.emoji)} ${esc(r.name)}</strong>
+              <span class="mac-badge" style="font-size:10.5px;">${r.steps.length} bước</span>
+            </div>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:4px;">${esc(r.description)}</div>
+            <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">${esc(r.steps.join(' → '))} · ${esc(r.hint || '')}</div>
+          </div>
+          ${r.saved ? `<button type="button" class="mac-icon-btn" data-del-recipe="${esc(r.slug)}" title="Xoá quy trình">${svgIcon('trash', 14, 1.8)}</button>` : ''}
+        </div>`;
+      return `
+        <div style="font-size:12.5px;color:var(--text-secondary);">
+          Quy trình nối nhiều Studio thành một lệnh. Chọn ở ô <b>🧩 Quy trình</b> cạnh nút gửi (hoặc nhắn tự nhiên, vd "làm biên bản họp" kèm file ghi âm).
+          Sau một lượt chạy nhiều bước ưng ý, bấm <b>🧩 Lưu thành quy trình</b> dưới câu trả lời để dùng lại.
+        </div>
+        <div style="font-size:12px;font-weight:600;color:var(--text-secondary);">Của tôi</div>
+        ${this._recipes.saved.length ? this._recipes.saved.map(card).join('') : `<div style="padding:10px;color:var(--text-muted);font-size:12.5px;">Chưa lưu quy trình nào.</div>`}
+        <div style="font-size:12px;font-weight:600;color:var(--text-secondary);">Có sẵn</div>
+        ${this._recipes.builtin.map(card).join('')}
+      `;
+    }
+
     if (this._tab === 'watchers') {
       const KIND = { page: 'Trang web', news: 'Tin tức', github: 'GitHub', youtube: 'YouTube', value: 'Con số' };
       const STATUS = { ok: ['Đang canh', 'mac-badge-green'], new: ['Chờ ghi mốc', 'mac-badge-blue'], retrying: ['Đang thử lại', ''], error: ['Lỗi', ''] };
@@ -311,6 +339,7 @@ class BrainStudioModal {
               <button type="button" class="zs-tab ${this._tab === 'skills' ? 'active' : ''}" data-zs-tab="skills">Skill Studio</button>
               <button type="button" class="zs-tab ${this._tab === 'automations' ? 'active' : ''}" data-zs-tab="automations">Lịch tự động</button>
               <button type="button" class="zs-tab ${this._tab === 'watchers' ? 'active' : ''}" data-zs-tab="watchers">Theo dõi</button>
+              <button type="button" class="zs-tab ${this._tab === 'recipes' ? 'active' : ''}" data-zs-tab="recipes">Quy trình</button>
             </div>
           </div>
           <button type="button" class="mac-icon-btn" id="zsCloseBtn" title="Đóng">${svgIcon('x', 15, 2)}</button>
@@ -437,6 +466,14 @@ class BrainStudioModal {
     this._el.querySelectorAll('[data-del-sk]').forEach((b) => {
       b.addEventListener('click', async () => {
         await apiJson(`/api/workspace/skills/${encodeURIComponent(b.dataset.delSk)}`, { method: 'DELETE' });
+        await this._loadCurrent();
+      });
+    });
+
+    // Recipe handlers
+    this._el.querySelectorAll('[data-del-recipe]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await workspaceStore.deleteRecipe(b.dataset.delRecipe);
         await this._loadCurrent();
       });
     });

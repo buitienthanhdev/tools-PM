@@ -102,6 +102,7 @@ export const chatModule = {
   _liveJobTimers: {},
   _bgPoll: null,
   _expert: '', // '' = để ZEROXAI tự chọn chuyên gia
+  _recipe: '', // quy trình liên-Studio chọn cho lần gửi tới ('' = không)
   _unsub: null,
 
   async render(containerEl) {
@@ -216,9 +217,11 @@ export const chatModule = {
     let rafTokenPending = false;
     try {
       const modelSel = containerEl.querySelector('#chatModelSel')?.value || null;
+      const recipeSlug = this._recipe || null;
+      this._recipe = ''; // quy trình chỉ áp cho lần gửi này
       const res = await workspaceStore.sendMessageStream(
         this._activeId,
-        { content, attachments, model: modelSel, expert: this._expert || null },
+        { content, attachments, model: modelSel, expert: this._expert || null, recipe: recipeSlug },
         (ev, data) => {
           if (ev === 'token') {
             this._streamText += (data.t || '');
@@ -529,7 +532,10 @@ export const chatModule = {
                 const rateHtml = (m.role === 'assistant' && m.experience_id)
                   ? `<div class="sx-rate" style="display:flex;gap:4px;margin-top:4px;opacity:.75;">${[[1, '👍', 'Trả lời tốt'], [-1, '👎', 'Chưa tốt — AI sẽ rút kinh nghiệm']].map(([r, ic, t]) => `<button type="button" class="mac-btn mac-btn-ghost" data-rate-msg="${esc(m.experience_id)}" data-rating="${r}" title="${t}" style="font-size:12.5px;padding:2px 7px;${m.rating === r ? 'background:var(--bg-surface-secondary);opacity:1;' : ''}">${ic}</button>`).join('')}</div>`
                   : '';
-                return `<div class="sx-msg sx-msg-${m.role}">${stepsHtml}<div class="sx-bubble ${m.error ? 'sx-msg-error' : ''}">${body}${attHtml}</div>${liveJobHtml}${artifactsHtml}${m.suggested_tools?.length ? `<div class="sx-tool-recs">${m.suggested_tools.map((t) => `<button type="button" class="sx-tool-pill" data-open-tool="${esc(t.route)}">${svgIcon('arrow', 13, 2)} Mở ${esc(t.name)}</button>`).join('')}</div>` : ''}${rateHtml}</div>`;
+                const saveRecipeHtml = (m.role === 'assistant' && (m.plan_steps || []).length >= 2 && !(m.recipe && !m.recipe.startsWith('u-')))
+                  ? `<div style="margin-top:4px;"><button type="button" class="btn btn-secondary btn-sm" data-save-recipe="${esc(m.id)}" title="Lưu chuỗi ${m.plan_steps.length} bước này để lần sau chạy lại bằng một lần chọn" style="font-size:11.5px;padding:3px 9px;">🧩 Lưu thành quy trình</button></div>`
+                  : '';
+                return `<div class="sx-msg sx-msg-${m.role}">${stepsHtml}<div class="sx-bubble ${m.error ? 'sx-msg-error' : ''}">${body}${attHtml}</div>${liveJobHtml}${artifactsHtml}${m.suggested_tools?.length ? `<div class="sx-tool-recs">${m.suggested_tools.map((t) => `<button type="button" class="sx-tool-pill" data-open-tool="${esc(t.route)}">${svgIcon('arrow', 13, 2)} Mở ${esc(t.name)}</button>`).join('')}</div>` : ''}${rateHtml}${saveRecipeHtml}</div>`;
               }).join('') : `
                 <div style="text-align:center;padding:56px 16px;color:var(--text-secondary);">
                   <div style="margin-bottom:10px;color:var(--accent-primary);">${svgIcon('spark', 28, 1.8)}</div>
@@ -589,6 +595,14 @@ export const chatModule = {
                   <select id="chatExpertSel" class="sx-composer-select" title="Chuyên gia đảm nhận câu trả lời (Tự động = ZEROXAI tự chọn theo câu hỏi)">
                     <option value="">🧭 Chuyên gia: Tự động</option>
                     ${(workspaceStore.experts || []).map((x) => `<option value="${esc(x.slug)}" ${x.slug === this._expert ? 'selected' : ''}>${esc(x.emoji)} ${esc(x.name_vi)}</option>`).join('')}
+                  </select>
+                  <select id="chatRecipeSel" class="sx-composer-select" title="Chạy một quy trình nhiều bước (nối các Studio) cho lần gửi này">
+                    <option value="">🧩 Quy trình: Không</option>
+                    ${(() => {
+                      const rc = workspaceStore.recipes || { builtin: [], saved: [] };
+                      const opt = (r) => `<option value="${esc(r.slug)}" ${r.slug === this._recipe ? 'selected' : ''}>${esc(r.emoji)} ${esc(r.name)}</option>`;
+                      return `<optgroup label="Có sẵn">${rc.builtin.map(opt).join('')}</optgroup>${rc.saved.length ? `<optgroup label="Của tôi">${rc.saved.map(opt).join('')}</optgroup>` : ''}`;
+                    })()}
                   </select>
                 </div>
                 ${this._sending
@@ -874,7 +888,8 @@ export const chatModule = {
       if (items.length) addChatFiles(items);
     });
     const submit = async () => {
-      const content = (input?.value || '').trim();
+      const recipeObj = this._recipe ? [...(workspaceStore.recipes?.builtin || []), ...(workspaceStore.recipes?.saved || [])].find((r) => r.slug === this._recipe) : null;
+      const content = (input?.value || '').trim() || (recipeObj && this._attachments.length ? `Chạy quy trình: ${recipeObj.name}` : '');
       if (!content && !this._attachments.length) return;
       if (this._swarmMode && content) {
         if (input) input.value = '';
@@ -919,6 +934,25 @@ export const chatModule = {
       }, 4000);
     }
     containerEl.querySelector('#chatExpertSel')?.addEventListener('change', (e) => { this._expert = e.target.value; });
+    containerEl.querySelector('#chatRecipeSel')?.addEventListener('change', (e) => {
+      this._recipe = e.target.value;
+      const r = [...(workspaceStore.recipes?.builtin || []), ...(workspaceStore.recipes?.saved || [])].find((x) => x.slug === this._recipe);
+      if (input) input.placeholder = r ? `${r.emoji} ${r.hint || r.description}` : 'Nhắn cho ZEROXAI…';
+    });
+    if (!workspaceStore.recipes) workspaceStore.loadRecipes().then(() => { if (router.currentModule?.id === 'chat') this._draw(containerEl); });
+    containerEl.querySelectorAll('[data-save-recipe]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const name = window.prompt('Đặt tên cho quy trình (vd: Biên bản họp giao ban):');
+        if (name === null) return;
+        try {
+          const r = await workspaceStore.saveRecipe(this._activeId, b.dataset.saveRecipe, name);
+          eventBus.emit('toast:show', { message: `Đã lưu quy trình "${r.name}" — chọn ở ô 🧩 Quy trình để chạy lại`, type: 'success' });
+          this._draw(containerEl);
+        } catch (err) {
+          eventBus.emit('toast:show', { message: err.message, type: 'error' });
+        }
+      });
+    });
     if (!workspaceStore.experts) workspaceStore.loadExperts().then(() => { if (router.currentModule?.id === 'chat') this._draw(containerEl); });
     containerEl.querySelector('#chatComposer')?.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
     input?.addEventListener('keydown', (e) => {

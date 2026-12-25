@@ -162,18 +162,41 @@ class WorkspaceStore {
     return this.experts;
   }
 
-  async sendMessageStream(convId, { content, attachments = [], model = null, expert = null }, onEvent = () => {}, { signal = null } = {}) {
+  async loadRecipes(force = false) {
+    if (this.recipes && !force) return this.recipes;
+    try {
+      const d = await req('/api/workspace/recipes');
+      this.recipes = { builtin: d.builtin || [], saved: d.saved || [] };
+    } catch { this.recipes = { builtin: [], saved: [] }; }
+    return this.recipes;
+  }
+
+  async saveRecipe(convId, messageId, name) {
+    const d = await req('/api/workspace/recipes', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conv_id: convId, message_id: messageId, name }),
+    });
+    await this.loadRecipes(true);
+    return d.recipe;
+  }
+
+  async deleteRecipe(slug) {
+    await req(`/api/workspace/recipes/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+    await this.loadRecipes(true);
+  }
+
+  async sendMessageStream(convId, { content, attachments = [], model = null, expert = null, recipe = null }, onEvent = () => {}, { signal = null } = {}) {
     if (!this.isServerBacked()) {
-      return this.sendMessage(convId, { content, attachments, model, expert });
+      return this.sendMessage(convId, { content, attachments, model, expert, recipe });
     }
     const res = await fetch(`/api/workspace/conversations/${encodeURIComponent(convId)}/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content, attachments, model, expert }),
+      body: JSON.stringify({ content, attachments, model, expert, recipe }),
       signal: signal || undefined,
     });
     if (!res.ok || !res.body) {
-      return this.sendMessage(convId, { content, attachments, model, expert });
+      return this.sendMessage(convId, { content, attachments, model, expert, recipe });
     }
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -217,12 +240,12 @@ class WorkspaceStore {
     return finalPayload;
   }
 
-  async sendMessage(convId, { content, attachments = [], model = null, expert = null }) {
+  async sendMessage(convId, { content, attachments = [], model = null, expert = null, recipe = null }) {
     if (this.isServerBacked()) {
       const d = await req(`/api/workspace/conversations/${encodeURIComponent(convId)}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content, attachments, model, expert }),
+        body: JSON.stringify({ content, attachments, model, expert, recipe }),
       });
       this.conversations = this.conversations.map((c) => (c.id === convId ? d.conversation : c));
       eventBus.emit('workspace:updated');

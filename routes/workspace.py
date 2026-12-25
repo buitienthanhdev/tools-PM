@@ -290,6 +290,7 @@ def _prepare_message_turn(conv_id, d):
         "user_dir": udir,
         "model": _pick_model(d.get("model")),
         "expert": str(d.get("expert") or "").strip()[:60] or None,
+        "recipe": str(d.get("recipe") or "").strip()[:60] or None,
     }, None
 
 
@@ -307,6 +308,8 @@ def _persist_assistant_message(udir, conv_id, agent_res, model_name):
         "action": agent_res.get("action"),
         "skills_used": agent_res.get("skills_used", []),
         "expert": agent_res.get("expert"),
+        "recipe": agent_res.get("recipe"),
+        "plan_steps": agent_res.get("plan_steps") or [],
         "suggested_tools": agent_res.get("suggested_tools", []),
         "created_at": int(time.time() * 1000),
     }
@@ -350,6 +353,7 @@ def send_message(conv_id):
         model=turn["model"],
         register_artifact=reg_art,
         expert=turn["expert"],
+        recipe=turn["recipe"],
     )
     assistant_msg, conv = _persist_assistant_message(udir, conv_id, agent_res, turn["model"])
     return jsonify({"user_message": turn["user_msg"], "assistant_message": assistant_msg, "conversation": conv})
@@ -396,6 +400,7 @@ def stream_message(conv_id):
                     on_event=lambda ev, data: q.put((ev, data)),
                     cancel_event=cancel_event,
                     expert=turn["expert"],
+                    recipe=turn["recipe"],
                 )
                 assistant_msg, conv = _persist_assistant_message(udir, conv_id, agent_res, turn["model"])
                 q.put(("final", {"user_message": turn["user_msg"], "assistant_message": assistant_msg, "conversation": conv}))
@@ -762,6 +767,43 @@ def automation_detail_api(auto_id):
     if not it:
         return jsonify({"error": "Không tìm thấy tác vụ tự động"}), 404
     return jsonify({"automation": it})
+
+
+# ── Quy trình liên-Studio ─────────────────────────────────────
+@bp.route("/recipes", methods=["GET"])
+def list_recipes_api():
+    from core import recipes
+
+    return jsonify({"builtin": [recipes.public(r) for r in recipes.BUILTIN],
+                    "saved": [recipes.public(r) for r in recipes.list_saved(_user_dir())]})
+
+
+@bp.route("/recipes", methods=["POST"])
+def save_recipe_api():
+    """Lưu các bước đã chạy của một tin nhắn trợ lý thành quy trình riêng để chạy lại."""
+    from core import recipes
+
+    d = request.get_json(silent=True) or {}
+    conv = next((c for c in _read_store("conversations", []) if c.get("id") == d.get("conv_id")), None)
+    msgs = (conv or {}).get("messages") or []
+    idx = next((i for i, m in enumerate(msgs) if m.get("id") == d.get("message_id") and m.get("role") == "assistant"), None)
+    if idx is None:
+        return jsonify({"error": "Không tìm thấy tin nhắn cần lưu."}), 404
+    prompt = next((m.get("content") or "" for m in reversed(msgs[:idx]) if m.get("role") == "user"), "")
+    try:
+        r = recipes.save_from_steps(_user_dir(), d.get("name"), msgs[idx].get("plan_steps") or [], prompt)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"recipe": recipes.public(r)}), 201
+
+
+@bp.route("/recipes/<slug>", methods=["DELETE"])
+def delete_recipe_api(slug):
+    from core import recipes
+
+    if not recipes.delete_saved(_user_dir(), slug):
+        return jsonify({"error": "Không tìm thấy quy trình (quy trình có sẵn không xoá được)."}), 404
+    return jsonify({"ok": True})
 
 
 # ── Agent theo dõi ────────────────────────────────────────────
