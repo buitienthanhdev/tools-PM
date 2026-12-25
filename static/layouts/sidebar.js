@@ -1,7 +1,7 @@
 /* ============================================================
-   SONXIT — Collapsible macOS Left Sidebar (3 Exact Sections)
+   SONXIT — Left Sidebar: 3 khung tách bạch
    1. WORKSPACE: Home, AI Assistant, Projects, Files & Assets
-   2. APPLICATIONS: công cụ nhóm theo hạng mục (thu gọn được) + chấm 3 điểm khi đang chạy
+   2. APPLICATIONS: cây thư mục luôn mở — hạng mục ▸ công cụ (chấm 3 điểm khi đang chạy)
    3. SYSTEM: Tài khoản, Quản trị, Tình trạng máy
    ============================================================ */
 
@@ -17,9 +17,6 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 // Module đã có chỗ riêng ở mục Workspace/System nên không lặp lại trong các nhóm hạng mục
 const NOT_APPS = new Set(['catalog', 'chat', 'studio', 'projects', 'files', 'apps', 'system', 'ai_hub', 'admin', 'login']);
-const COLLAPSED_KEY = 'sx.sidebar.collapsedCats';
-const readCollapsed = () => { try { return new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '[]')); } catch { return new Set(); } };
-const writeCollapsed = (set) => { try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...set])); } catch { /* bỏ qua */ } };
 
 /** Nhóm ứng dụng theo hạng mục (thứ tự theo modules/categories.json); công cụ mới thả vào modules/ tự có mặt. */
 function appGroups(match) {
@@ -90,7 +87,6 @@ export function renderSidebar(containerEl) {
     const fWorkspace = workspaceNav.filter(match);
     const groups = appGroups(match);
     const appCount = groups.reduce((n, g) => n + g.items.length, 0);
-    const collapsed = readCollapsed();
     const fSystem = systemNav.filter(match);
 
     containerEl.innerHTML = `
@@ -107,40 +103,35 @@ export function renderSidebar(containerEl) {
 
         <nav class="mac-sidebar-nav">
           ${fWorkspace.length ? `
-            <div class="mac-nav-group">
-              <div class="mac-nav-group-label">Workspace</div>
+            <section class="mac-nav-group box-ws">
+              <div class="mac-nav-group-label"><span>Workspace</span></div>
               <ul class="mac-nav-list">
                 ${fWorkspace.map((item) => navItem(item, svgIcon(item.icon, 16, 1.85), item.id === 'chat' && workingSet.has('chat'))).join('')}
               </ul>
-            </div>` : ''}
+            </section>` : ''}
 
           ${groups.length ? `
-            <div class="mac-nav-group">
+            <section class="mac-nav-group box-apps">
               <div class="mac-nav-group-label">
                 <span>Applications</span>
-                <span class="mac-nav-badge">${appCount}</span>
+                <span class="mac-nav-count">${appCount}</span>
               </div>
-              ${groups.map((g) => {
-                const isOpen = !!q || !collapsed.has(g.id) || g.items.some((m) => m.route.toLowerCase() === activeRoute);
-                return `
-              <button type="button" class="mac-nav-cat" data-cat="${esc(g.id)}" aria-expanded="${isOpen}">
-                <span class="mac-nav-cat-chev">${isOpen ? '▾' : '▸'}</span>
-                <span>${esc(g.name)}</span>
-                <span class="mac-nav-badge">${g.items.length}</span>
-              </button>
-              ${isOpen ? `<ul class="mac-nav-list mac-nav-cat-list">
-                ${g.items.map((m) => navItem(m, moduleIcon(m, 16, 1.85), workingSet.has(m.id))).join('')}
-              </ul>` : ''}`;
-              }).join('')}
-            </div>` : ''}
+              ${groups.map((g) => `
+              <div class="mac-tree">
+                <div class="mac-tree-cat">${svgIcon('projects', 14, 1.9)}<span>${esc(g.name)}</span></div>
+                <ul class="mac-nav-list mac-tree-list">
+                  ${g.items.map((m) => navItem(m, moduleIcon(m, 16, 1.85), workingSet.has(m.id))).join('')}
+                </ul>
+              </div>`).join('')}
+            </section>` : ''}
 
           ${fSystem.length ? `
-            <div class="mac-nav-group">
-              <div class="mac-nav-group-label">System</div>
+            <section class="mac-nav-group box-sys">
+              <div class="mac-nav-group-label"><span>System</span></div>
               <ul class="mac-nav-list">
                 ${fSystem.map((item) => navItem(item, svgIcon(item.icon, 16, 1.85))).join('')}
               </ul>
-            </div>` : ''}
+            </section>` : ''}
         </nav>
 
         <div class="mac-sidebar-footer">
@@ -152,16 +143,6 @@ export function renderSidebar(containerEl) {
 
     containerEl.querySelectorAll('.mac-nav-btn[data-route]').forEach((btn) => {
       btn.addEventListener('click', () => router.navigate(btn.dataset.route));
-    });
-
-    containerEl.querySelectorAll('.mac-nav-cat').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const set = readCollapsed();
-        const id = btn.dataset.cat;
-        if (set.has(id)) set.delete(id); else set.add(id);
-        writeCollapsed(set);
-        build();
-      });
     });
 
     containerEl.querySelector('#sidebarCollapseBtn')?.addEventListener('click', () => {

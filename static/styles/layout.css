@@ -407,7 +407,7 @@
 
 .mac-sidebar.collapsed .mac-sidebar-search-wrap,
 .mac-sidebar.collapsed .mac-nav-group-label,
-.mac-sidebar.collapsed .mac-nav-cat,
+.mac-sidebar.collapsed .mac-tree-cat,
 .mac-sidebar.collapsed .mac-nav-label,
 .mac-sidebar.collapsed .mac-nav-badge,
 .mac-sidebar.collapsed .mac-sidebar-footer-text {
@@ -417,44 +417,75 @@
 .mac-sidebar-nav {
   flex: 1;
   overflow-y: auto;
-  padding: 6px 10px 16px;
+  padding: 4px 10px 14px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
 }
+
+/* Mỗi phần là một khung riêng: Workspace / Applications / System */
+.mac-nav-group {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-primary);
+  border-radius: 12px;
+  padding: 8px 6px 6px;
+  box-shadow: var(--shadow-xs);
+}
+.mac-sidebar.collapsed .mac-nav-group { padding: 4px 2px; border-radius: 10px; }
 
 .mac-nav-group-label {
   font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-weight: 700;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: var(--text-muted);
-  padding: 0 10px;
-  margin-bottom: 4px;
+  color: var(--text-primary);
+  padding: 2px 8px 8px;
+  margin: 0 0 4px;
+  border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
+}
+.mac-nav-group-label::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--sec-c, var(--accent-primary));
+  flex-shrink: 0;
+}
+.box-ws { --sec-c: #3b82f6; }
+.box-apps { --sec-c: #8b5cf6; }
+.box-sys { --sec-c: #64748b; }
+.mac-nav-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--text-muted);
 }
 
-.mac-nav-cat {
+/* Cây thư mục: hạng mục (cấp 1) ▸ công cụ (cấp 2, thụt vào, có đường dẫn dọc) — luôn mở */
+.mac-tree + .mac-tree { margin-top: 6px; }
+.mac-tree-cat {
   display: flex;
   align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 5px 10px;
-  margin-top: 6px;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 12px;
+  gap: 7px;
+  padding: 5px 8px 3px;
+  font-size: 12.5px;
   font-weight: 600;
-  color: var(--text-secondary);
-  cursor: pointer;
-  border-radius: 6px;
+  color: var(--text-primary);
+  cursor: default;
+  user-select: none;
 }
-.mac-nav-cat:hover { background: var(--bg-hover, rgba(127,127,127,.1)); }
-.mac-nav-cat .mac-nav-badge { margin-left: auto; }
-.mac-nav-cat-chev { width: 10px; font-size: 10px; color: var(--text-muted); }
+.mac-tree-cat svg { color: var(--sec-c); flex-shrink: 0; }
+.mac-tree-list {
+  margin-left: 15px;
+  padding-left: 8px;
+  border-left: 1.5px solid var(--border-primary);
+}
+.mac-tree-list .mac-nav-btn { font-size: 13px; padding: 6px 8px; }
+.mac-sidebar.collapsed .mac-tree-list { margin-left: 0; padding-left: 0; border-left: 0; }
 
 .mac-nav-list {
   list-style: none;

@@ -51,6 +51,9 @@ const CSS = `
 .gz-game{display:flex;gap:14px;align-items:center;cursor:pointer;transition:transform .15s,box-shadow .15s;text-align:left;font:inherit;color:inherit}
 .gz-game:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(0,0,0,.12)}
 .gz-game img{width:72px;height:72px;border-radius:16px;flex:none}
+.gz-caro{cursor:default;align-items:flex-start;grid-column:span 2;max-width:560px}.gz-caro:hover{transform:none}
+.gz-caro-act{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.gz-cupbtn{background:linear-gradient(135deg,#0d1a45,#1d3a8a)!important;color:#ffe58a!important;border-color:#f5c542!important}
+@media(max-width:620px){.gz-caro{grid-column:auto}}
 .gz-game b{font-size:16px}.gz-muted{color:var(--text-secondary);font-size:13px;line-height:1.5}
 .gz-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(280px,1fr);gap:16px}
 @media(max-width:1000px){.gz-grid{grid-template-columns:minmax(0,1fr)}}
@@ -172,17 +175,13 @@ export const gamesModule = {
       sub: 'Chơi trực tuyến với bạn bè ngay trên trình duyệt, không cần cài đặt hay đăng nhập.',
       word: 'PLAY', meta: ['Online 2 người', 'Mời bằng link', 'Có khán giả', 'Giải đấu World Cup'],
     })}<div class="gz-wrap"><div class="gz-games">
-      <button class="gz-card gz-game" data-g="caro">
+      <div class="gz-card gz-game gz-caro">
         <img src="${ASSET}/caro-icon.png" alt="">
-        <div><b>Cờ Caro</b><div class="gz-muted">Online 2 người hoặc chơi với máy (3 mức) trên giấy kẻ ô. Tự do, chuẩn, chặn 2 đầu, Renju; khai cuộc Pro, Swap.</div></div>
-      </button>
-      <button class="gz-card gz-game" data-g="arena" style="background:linear-gradient(135deg,#0d1a45,#1d3a8a);color:#fff;border-color:#f5c542">
-        <span style="font-size:52px;width:72px;text-align:center;flex:none">🏆</span>
-        <div><b style="color:#ffe58a">Caro World Cup</b><div class="gz-muted" style="color:#c7d2fe">Đấu trường loại trực tiếp: đăng ký, bốc thăm, vượt qua từng vòng, lên ngôi và khắc tên vào Bảng Vàng.</div></div>
-      </button>
+        <div><b>Cờ Caro</b><div class="gz-muted">Online 2 người hoặc chơi với máy (3 mức) trên giấy kẻ ô, và đấu trường World Cup loại trực tiếp lên ngôi Bảng Vàng.</div>
+          <div class="gz-caro-act"><button class="btn btn-primary" data-g="caro">▶ Chơi ngay</button><button class="btn gz-cupbtn" data-g="arena">🏆 World Cup</button></div></div>
+      </div>
     </div></div>`;
-    s.el.querySelector('[data-g="caro"]').onclick = () => this._go('?g=caro');
-    s.el.querySelector('[data-g="arena"]').onclick = () => this._go('?g=arena');
+    s.el.querySelectorAll('[data-g]').forEach((b) => { b.onclick = () => this._go(`?g=${b.dataset.g}`); });
   },
 
   // ── Sảnh caro ──────────────────────────────────────────────
