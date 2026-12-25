@@ -43,12 +43,13 @@ def register(c, n, ready=True):
     return ks
 
 
+def battle(c, k):
+    return c.post("/api/games/arena/battle", json={"key": k})
+
+
 def start(c, n):
     ks = register(c, n)
-    tick()
-    tick(arena.COUNTDOWN + 1)
-    if n < arena.MIN_PLAYERS:
-        tick(arena.COUNTDOWN + arena.BOT_INTRO + 3)
+    assert battle(c, ks[0]).get_json()["ok"]
     s = st(c, ks[0])
     assert s["tournament"]["status"] == "running", s["tournament"]
     return ks
@@ -94,30 +95,49 @@ def test_identity_and_duplicate_registration(client):
     assert "key" not in json.dumps(s) or key(0) not in json.dumps(s)  # khoá bí mật không bao giờ bị trả ra
 
 
-def test_join_counts_down_and_everyone_leaving_cancels(client):
-    ks = register(client, 2, ready=False)  # vào ghế chờ là sẵn sàng luôn
+def test_waiting_room_has_no_timer_and_everyone_leaving_cancels(client):
+    ks = register(client, 5, ready=False)  # vào ghế chờ là sẵn sàng luôn
+    tick(arena.STALE - 5)  # ghế chờ không đếm giờ: đủ người cũng không tự khai mạc
     s = st(client, ks[0])
-    assert s["me"]["ready"] and 0 < s["tournament"]["countdown"] <= arena.COUNTDOWN
-    for k in ks:
+    assert s["me"]["ready"] and s["tournament"]["status"] == "registration" and len(s["tournament"]["players"]) == 5
+    assert s["tournament"]["host"] == arena._ident(ks[0])[0]
+    client.post("/api/games/arena/leave", json={"key": ks[0]})  # chủ phòng rời ghế → người kế tiếp làm chủ phòng
+    assert st(client)["tournament"]["host"] == arena._ident(ks[1])[0]
+    for k in ks[1:]:
         client.post("/api/games/arena/leave", json={"key": k})
     s = st(client)
-    assert s["tournament"]["status"] == "registration" and s["tournament"]["countdown"] is None
-    assert s["tournament"]["players"] == []
+    assert s["tournament"]["status"] == "registration" and s["tournament"]["players"] == [] and s["tournament"]["host"] is None
+
+
+def test_click_empty_seat_adds_bot_and_only_host_battles(client, monkeypatch):
+    monkeypatch.setattr(arena, "CAPACITY", 6)
+    arena.reset(arena.PATH)
+    ks = register(client, 2)
+    add = lambda k: client.post("/api/games/arena/bot", json={"key": k})
+    assert add(key(9)).status_code == 403  # chưa ngồi ghế chờ thì không mời bot được
+    assert add(ks[1]).get_json()["ok"]
+    t = st(client)["tournament"]
+    assert len(t["players"]) == 3 and t["players"][-1]["bot"]
+    for _ in range(3):
+        add(ks[0])
+    assert add(ks[0]).status_code == 400  # kín 6 ghế
+    assert len(st(client)["tournament"]["players"]) == 6
+    assert battle(client, ks[1]).status_code == 403  # chỉ chủ phòng bấm Battle
+    assert battle(client, ks[0]).get_json()["ok"]
+    t = st(client, ks[0])["tournament"]
+    assert t["status"] == "running" and t["size"] == 6 and t["bracket"] == 8
+    assert add(ks[0]).status_code == 400 and battle(client, ks[0]).status_code == 400
 
 
 def test_bots_fill_when_not_enough_players(client, monkeypatch):
     monkeypatch.setattr(arena, "BOTS", tuple(b for b in arena.BOTS if b[3] == "easy"))  # trận bot–bot đánh nhanh
     ks = register(client, 1)
-    tick()
-    tick(arena.COUNTDOWN + 1)
-    t = st(client)["tournament"]
-    assert t["status"] == "registration" and len(t["players"]) == arena.MIN_PLAYERS
-    bots = [p for p in t["players"] if p.get("bot")]
-    assert len(bots) == 3 and all(p["name"].startswith("Bot") for p in bots)
-    assert any(e["kind"] == "chat" and e["from"].get("bot") for e in st(client)["events"])  # bot vào là chọc ngay
-    tick(arena.COUNTDOWN + arena.BOT_INTRO + 3)
+    assert battle(client, ks[0]).get_json()["ok"]  # chủ phòng bấm Battle khi mới có 1 người: bot vào cho đủ 4
     s = st(client, ks[0])
     assert s["tournament"]["status"] == "running" and s["tournament"]["size"] == 4
+    bots = [p for p in s["tournament"]["players"] if p.get("bot")]
+    assert len(bots) == 3 and all(p["name"].startswith("Bot") for p in bots)
+    assert any(e["kind"] == "chat" and e["from"].get("bot") for e in s["events"])  # bot vào là chọc ngay
     # trận bot gặp bot tự đánh xong; trận của người thật chờ người đó vào phòng
     deadline = time.time() + 30
     while time.time() < deadline:
@@ -146,8 +166,7 @@ def test_unready_and_stale_players_are_not_drawn(client):
     ks = register(client, 4)
     client.post("/api/games/arena/join", json={"key": key(7)})
     client.post("/api/games/arena/ready", json={"key": key(7), "ready": False})  # huỷ sẵn sàng
-    tick()
-    tick(arena.COUNTDOWN + 1)
+    assert battle(client, ks[0]).get_json()["ok"]
     t = st(client, ks[0])["tournament"]
     assert t["status"] == "running" and t["size"] == 4 and t["bracket"] == 4
     names = {p["name"] for m in t["rounds"][0]["matches"] for p in (m["a"], m["b"])}

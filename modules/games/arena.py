@@ -1,7 +1,8 @@
 """/api/games/arena/* — Caro World Cup: giải đấu loại trực tiếp, Bảng Vàng và hồ sơ kỳ thủ.
 
-Một giải tại một thời điểm: lưu thẻ kỳ thủ là vào ghế chờ → có người là đếm ngược khai mạc; hết giờ mà chưa đủ
-MIN_PLAYERS thì Bot AI (ghi rõ là máy) vào cho đủ → máy chủ khoá danh sách, bốc thăm (secrets.SystemRandom, chia lượt
+Một giải tại một thời điểm: lưu thẻ kỳ thủ là vào ghế chờ (không giới hạn thời gian) → ai đang ngồi cũng bấm ghế trống
+để thêm Bot AI (ghi rõ là máy) → chủ phòng (người thật vào ghế sớm nhất) bấm "Battle": thiếu thì Bot AI vào cho đủ
+MIN_PLAYERS → máy chủ khoá danh sách, bốc thăm (secrets.SystemRandom, chia lượt
 miễn đấu nếu số người không phải luỹ thừa 2) → từng trận là một phòng caro thật (api._rooms, ghế gắn với kỳ thủ; ghế
 của bot do caro_ai đánh) → vòng sau chỉ mở khi mọi trận của vòng trước đã xong → chung kết → Bảng Vàng.
 Ghế chờ và nhánh đấu có trò chuyện / ném đồ vào avatar (sự kiện tạm thời trong bộ nhớ, không ghi đĩa); phòng đấu có
@@ -38,12 +39,9 @@ RULE, SIZE, OPENING, TIMER = "blocked", 15, "free", 30
 CAPACITIES = (4, 8, 16, 32)
 CAPACITY = 16
 MIN_PLAYERS = 4
-COUNTDOWN = 45       # có người trong ghế chờ → khai mạc sau chừng này giây (người khác vẫn kịp vào)
-FULL_COUNTDOWN = 10  # đủ chỗ → khai mạc gần như ngay
 STALE = 90           # đăng ký mà quá chừng này giây không mở trang đấu trường → coi như rời giải
 CHECKIN = 100        # giây để vào phòng đấu khi trận mở (vòng 1 tính cả màn bốc thăm)
 REPLAY_AFTER = 4     # hoà → giây chờ trước ván quyết định
-BOT_INTRO = 6        # bot vào ghế chờ → chừng này giây sau mới khai mạc (cho mọi người thấy bot vào, chọc nhau)
 NEXT_ROUND = 6       # cả vòng đã xong → chừng này giây sau mở vòng kế (avatar người thắng leo lên nhánh)
 BOTS = (  # (mã, tên, avatar, mức AI) — luôn hiện nhãn "Bot AI", không giả làm người
     ("bot-gamo", "Bot Gà Mờ", "🐔", "easy"), ("bot-ngongac", "Bot Ngơ Ngác", "🤖", "easy"),
@@ -215,7 +213,7 @@ def _badges(p):
 def _new_tournament():
     _data["edition"] += 1
     _data["current"] = {"tid": secrets.token_hex(6), "edition": _data["edition"], "status": "registration",
-                        "created": time.time(), "capacity": CAPACITY, "players": {}, "countdown_end": None,
+                        "created": time.time(), "capacity": CAPACITY, "players": {},
                         "rounds": [], "dropped": [], "champion": None, "runner_up": None}
 
 
@@ -227,9 +225,29 @@ def _round_name(t, r):
     return ROUND_NAMES.get(2 * len(t["rounds"][r]), f"Vòng {r + 1}")
 
 
+def _host(t):
+    """Chủ phòng: người thật vào ghế chờ sớm nhất (rời ghế thì người kế tiếp lên thay)."""
+    return next((pid for pid, p in t["players"].items() if not p.get("bot")), None)  # dict giữ thứ tự vào ghế
+
+
+def _eligible(t, now):
+    return [pid for pid, p in t["players"].items() if p["ready"] and (p.get("bot") or now - p["seen"] < STALE)]
+
+
+def _add_bots(t, n, now):
+    """Thêm tối đa n Bot AI chưa có mặt vào ghế chờ; bot vào là chọc một câu. Trả về số bot đã thêm."""
+    free = [b for b in BOTS if b[0] not in t["players"]]
+    n = max(0, min(n, len(free), t["capacity"] - len(t["players"])))
+    for i, b in enumerate(secrets.SystemRandom().sample(free, n)):
+        pid = _bot_profile(b)
+        t["players"][pid] = {"name": b[1], "avatar": b[2], "ready": True, "seen": now, "joined": now + i * 1e-3, "bot": True}
+        _event("chat", pid, text=secrets.choice(TAUNTS))
+    return n
+
+
 def _start(t, now):
     """Khoá danh sách, bốc thăm, mở các trận vòng 1."""
-    eligible = [pid for pid, p in t["players"].items() if p["ready"] and (p.get("bot") or now - p["seen"] < STALE)]
+    eligible = _eligible(t, now)
     t["dropped"] = [t["players"][pid]["name"] for pid in t["players"] if pid not in eligible]
     t["players"] = {pid: t["players"][pid] for pid in eligible}
     rng = secrets.SystemRandom()
@@ -254,7 +272,7 @@ def _start(t, now):
                              "in": [], "ended": None} for i in range(n)])
         n //= 2
         r += 1
-    t.update(status="running", started=now, countdown_end=None, size=len(eligible), bracket=size)
+    t.update(status="running", started=now, size=len(eligible), bracket=size)
     for pid in eligible:
         p = _profile(pid)
         p["apps"] += 1
@@ -410,30 +428,12 @@ def tick(now):
         for pid in [pid for pid, p in players.items() if not p.get("bot") and now - p["seen"] > STALE]:
             del players[pid]
             dirty = True
-        humans = [pid for pid, p in players.items() if not p.get("bot") and p["ready"]]
-        if not humans:
-            if t["countdown_end"] or any(p.get("bot") for p in players.values()):
-                for pid in [pid for pid, p in players.items() if p.get("bot")]:  # hết người thật: bot cũng về
-                    del players[pid]
-                t["countdown_end"] = None
+        humans = [pid for pid, p in players.items() if not p.get("bot")]
+        if not humans:  # hết người thật: bot cũng về
+            for pid in [pid for pid, p in players.items() if p.get("bot")]:
+                del players[pid]
                 dirty = True
-        else:
-            ready = sum(1 for p in players.values() if p["ready"])
-            want = now + (FULL_COUNTDOWN if ready >= t["capacity"] else COUNTDOWN)
-            if not t["countdown_end"] or want < t["countdown_end"]:
-                t["countdown_end"] = want
-                dirty = True
-            elif now >= t["countdown_end"]:
-                if ready < MIN_PLAYERS:  # không đủ người: Bot AI vào ghế chờ cho đủ
-                    free = [b for b in BOTS if b[0] not in players]
-                    for b in secrets.SystemRandom().sample(free, min(len(free), MIN_PLAYERS - ready)):
-                        pid = _bot_profile(b)
-                        players[pid] = {"name": b[1], "avatar": b[2], "ready": True, "seen": now, "joined": now, "bot": True}
-                        _event("chat", pid, text=secrets.choice(TAUNTS))
-                    t["countdown_end"] = now + BOT_INTRO
-                else:
-                    _start(t, now)
-                dirty = True
+        else:  # ghế chờ không đếm giờ: chỉ khai mạc khi chủ phòng bấm Battle
             bots = [pid for pid, p in players.items() if p.get("bot")]
             if bots and secrets.randbelow(10) == 0:  # bot thỉnh thoảng chọc người thật
                 if secrets.randbelow(3):
@@ -528,13 +528,13 @@ def _state(pid, sk):
     last = _data["last"]
     return {
         "ok": True, "version": _version, "now": now,
-        "settings": {"rule": RULE, "size": SIZE, "timer": TIMER, "min": MIN_PLAYERS, "countdown": COUNTDOWN,
+        "settings": {"rule": RULE, "size": SIZE, "timer": TIMER, "min": MIN_PLAYERS,
                      "checkin": CHECKIN, "avatars": AVATARS},
         "tournament": {
             "tid": t["tid"], "edition": t["edition"], "status": t["status"], "capacity": t["capacity"],
             "players": sorted(({**_pub(k), "ready": v["ready"], "online": bool(v.get("bot")) or now - v["seen"] < 30, "joined": v["joined"],
                                 "titles": titles.get(k, 0)} for k, v in t["players"].items()), key=lambda x: x["joined"]),
-            "countdown": max(0, t["countdown_end"] - now) if t["countdown_end"] else None,
+            "host": _host(t) if t["status"] == "registration" else None,
             "rounds": _bracket(t, pid), "size": t.get("size"), "started": t.get("started"), "bracket": t.get("bracket"), "dropped": t.get("dropped", []),
             "next_in": max(0, t["next_at"] - now) if t.get("next_at") else None,
         },
@@ -648,6 +648,48 @@ def arena_leave():
             return api._err("Bạn không ở trong danh sách đăng ký.")
         del t["players"][pid]
         tick(time.time())
+        _changed()
+        return jsonify({"ok": True})
+
+
+@api.bp.route("/arena/bot", methods=["POST"])
+def arena_add_bot():
+    """Bấm ghế trống trong ghế chờ → thêm một Bot AI ngay."""
+    _, pid, _ = _body_ident()
+    with api._lock:
+        _ensure()
+        t = _data["current"]
+        if t["status"] != "registration":
+            return api._err("Giải đang thi đấu, hãy chờ kỳ sau.")
+        if not pid or pid not in t["players"]:
+            return api._err("Vào ghế chờ trước rồi mới mời bot được nhé.", 403)
+        if len(t["players"]) >= t["capacity"]:
+            return api._err("Ghế chờ đã kín chỗ.")
+        now = time.time()
+        t["players"][pid]["seen"] = now
+        if not _add_bots(t, 1, now):
+            return api._err("Hết Bot AI để mời rồi 😅")
+        _changed()
+        return jsonify({"ok": True})
+
+
+@api.bp.route("/arena/battle", methods=["POST"])
+def arena_battle():
+    """Chủ phòng bấm Battle: thiếu người thì Bot AI vào cho đủ rồi khai mạc ngay."""
+    _, pid, _ = _body_ident()
+    with api._lock:
+        _ensure()
+        t = _data["current"]
+        if t["status"] != "registration":
+            return api._err("Giải đã khai mạc rồi.")
+        if not pid or pid != _host(t):
+            return api._err("Chỉ chủ phòng mới bấm Battle được.", 403)
+        now = time.time()
+        t["players"][pid]["seen"] = now
+        _add_bots(t, MIN_PLAYERS - len(_eligible(t, now)), now)
+        if len(_eligible(t, now)) < 2:
+            return api._err("Chưa đủ người để khai mạc.")
+        _start(t, now)
         _changed()
         return jsonify({"ok": True})
 

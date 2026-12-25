@@ -111,6 +111,8 @@ export const ARENA_CSS = `
 .bo-seat.sel .bo-av{box-shadow:0 0 0 5px var(--red),2px 3px 0 var(--ink)}
 .bo-seat b{font-weight:400;font-size:16px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#fff;border:2px solid var(--ink);border-radius:8px;padding:0 6px}
 .bo-seat.empty{cursor:default;animation:none;opacity:.45}.bo-seat.empty .bo-av{border-style:dashed;box-shadow:none;color:#adb5bd;font-size:20px}
+.bo-seat.empty.add{cursor:pointer;opacity:.7}.bo-seat.empty.add .bo-av{font-size:28px;color:var(--blue)}
+.bo-seat.empty.add:hover{opacity:1}.bo-seat.empty.add:hover .bo-av{border-style:solid;background:#e7f5ff;box-shadow:2px 3px 0 var(--ink)}
 .bo-seat .off{font-size:12px;color:#adb5bd}
 @keyframes boPop{from{opacity:0;transform:translateY(16px) scale(.6)}}
 .bo-react{margin-top:14px;border-top:3px dashed #ced4da;padding-top:12px;display:flex;flex-direction:column;gap:10px}
@@ -365,7 +367,7 @@ export const arenaMethods = {
 
   _wcSig(st) {  // phần cần vẽ lại (bỏ qua sự kiện/đồng hồ) → chat, ném đồ không làm vẽ lại cả trang
     const t = st.tournament;
-    return JSON.stringify([t.tid, t.status, t.players.map((p) => [p.id, p.name, p.avatar, p.online, p.ready]), t.countdown != null,
+    return JSON.stringify([t.tid, t.status, t.players.map((p) => [p.id, p.name, p.avatar, p.online, p.ready]), t.host,
       t.rounds.map((r) => r.matches.map((m) => [m.status, m.winner, m.a?.id, m.b?.id, m.game_no])), t.next_in != null,
       st.me, st.champion?.tid, st.last?.tid]);
   },
@@ -480,27 +482,33 @@ export const arenaMethods = {
 
   _wcLobbyHtml(st) {
     const t = st.tournament, me = st.me || {};
-    const humans = t.players.filter((p) => !p.bot).length;
     const seats = Math.min(t.capacity, Math.max(8, t.players.length + 2));
-    const left = t.countdown;
     const sel = this._s.arena.sel;
-    const botsIn = t.players.some((p) => p.bot);
+    const host = t.players.find((p) => p.id === t.host);
+    const isHost = !!me.id && me.id === t.host;
+    const short = Math.max(0, st.settings.min - t.players.filter((p) => p.ready).length);
     return `<div class="bo-grid"><div class="bo-card">
         <h3 class="bo-h">🪑 Ghế chờ <small>${t.players.length}/${t.capacity} kỳ thủ · bấm avatar để chọn người ném</small></h3>
         <div class="bo-bench"><div class="bo-seats">${t.players.map((p) => `
           <div class="bo-seat ${sel === p.id ? 'sel' : ''}" data-sel="${esc(p.id)}">${av(p, 62, p.id === me.id ? 'me' : '')}
-            <b>${esc(p.name)}${p.id === me.id ? ' (bạn)' : ''}${p.titles ? ` 🏆${p.titles}` : ''}</b>${p.bot ? '<i class="bo-bot">BOT AI</i>' : p.online ? '' : '<span class="off">mất kết nối</span>'}</div>`).join('')}
-          ${Array.from({ length: Math.max(0, seats - t.players.length) }, () => '<div class="bo-seat empty"><span class="bo-av" style="--s:62px">?</span><b>trống</b></div>').join('')}
+            <b>${p.id === t.host ? '👑 ' : ''}${esc(p.name)}${p.id === me.id ? ' (bạn)' : ''}${p.titles ? ` 🏆${p.titles}` : ''}</b>${p.bot ? '<i class="bo-bot">BOT AI</i>' : p.online ? '' : '<span class="off">mất kết nối</span>'}</div>`).join('')}
+          ${Array.from({ length: Math.max(0, seats - t.players.length) }, () => (me.registered
+            ? '<div class="bo-seat empty add" data-addbot title="Bấm để mời Bot AI vào ghế này"><span class="bo-av" style="--s:62px">＋</span><b>mời Bot AI</b></div>'
+            : '<div class="bo-seat empty"><span class="bo-av" style="--s:62px">?</span><b>trống</b></div>')).join('')}
         </div></div>
         ${me.registered ? `<div class="bo-row" style="justify-content:space-between"><span class="bo-muted">Bạn đang ngồi ghế chờ. Cứ chọc ghẹo nhau thoải mái 😈</span>
           <button class="bo-btn sm" id="boLeave">Rời ghế</button></div>`
           : '<div class="bo-row" style="justify-content:center;margin-top:6px"><button class="bo-btn big y" id="boSit">🪑 Vào ghế chờ</button></div>'}
       </div>
       <div style="display:flex;flex-direction:column;gap:16px">
-        <div class="bo-card ${left != null ? 'y' : ''}" style="text-align:center">
-          <div class="bo-muted">${left != null ? (botsIn ? 'Bot AI đã vào! Ghép trận sau' : 'Ghép trận sau') : 'Chờ kỳ thủ đầu tiên vào ghế'}</div>
-          <div class="bo-count" data-cd="${left ?? ''}">${left != null ? mmss(left) : '—'}</div>
-          <div class="bo-muted" style="margin-top:6px">${humans < st.settings.min && !botsIn ? `Hết giờ mà chưa đủ ${st.settings.min} người, <b>Bot AI</b> sẽ nhảy vào cho đủ 🤖` : 'Đủ quân số rồi, chuẩn bị ghép trận!'}</div>
+        <div class="bo-card ${host ? 'y' : ''}" style="text-align:center">
+          ${isHost ? `<div class="bo-muted">👑 Bạn là chủ phòng</div>
+            <button class="bo-btn big r" id="boBattle" style="margin:10px 0 8px">⚔️ BATTLE!</button>
+            <div class="bo-muted">${short ? `Còn thiếu ${short} người, bấm là <b>Bot AI</b> vào cho đủ ${st.settings.min} rồi vô trận luôn 🤖` : 'Đủ quân số rồi, bấm là ghép trận ngay!'}</div>
+            <div class="bo-err" id="boBattleErr"></div>`
+          : host ? `<div class="bo-muted">Chủ phòng</div><div style="display:flex;justify-content:center;margin:8px 0">${av({ ...host, id: undefined }, 64)}</div>
+            <div style="font-size:22px">${esc(host.name)}</div><div class="bo-muted" style="margin-top:6px">Chờ chủ phòng bấm <b>Battle</b>… ghế chờ không giới hạn thời gian ☕</div>`
+          : '<div class="bo-muted">Ghế chờ đang trống</div><div class="bo-count">—</div><div class="bo-muted">Ai vào ghế đầu tiên sẽ làm chủ phòng 👑</div>'}
         </div>
         <div class="bo-card b"><h3 class="bo-h" style="font-size:21px">📜 Luật chơi</h3><div class="bo-muted" style="color:#343a40">
           • Ghép cặp ngẫu nhiên, thua là về. Số người lẻ thì có người được <b>miễn đấu</b>.<br>
@@ -675,6 +683,19 @@ export const arenaMethods = {
     });
     const sit = body.querySelector('#boSit');
     if (sit) sit.onclick = () => this._wcOnboard(this._s.arena.st, true);
+    body.querySelectorAll('[data-addbot]').forEach((b) => {
+      b.onclick = async () => {
+        b.style.pointerEvents = 'none';
+        try { await this._wcPost('/bot'); this._beep(620, 0.08); } catch (e) { alert(e.message); b.style.pointerEvents = ''; }
+      };
+    });
+    const bt = body.querySelector('#boBattle');
+    if (bt) {
+      bt.onclick = async () => {
+        bt.disabled = true;
+        try { await this._wcPost('/battle'); } catch (e) { body.querySelector('#boBattleErr').textContent = e.message; bt.disabled = false; }
+      };
+    }
     const lv = body.querySelector('#boLeave');
     if (lv) lv.onclick = async () => { if (!confirm('Rời ghế chờ giải này?')) return; this._s.skipSit = true; try { await this._wcPost('/leave'); } catch (e) { alert(e.message); } };
   },
