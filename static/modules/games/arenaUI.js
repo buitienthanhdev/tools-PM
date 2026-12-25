@@ -649,6 +649,7 @@ export const arenaMethods = {
             ? '<div class="bo-seat empty add" data-addbot title="Bấm để mời Bot AI vào ghế này"><span class="bo-av" style="--s:62px">＋</span><b>mời Bot AI</b></div>'
             : '<div class="bo-seat empty"><span class="bo-av" style="--s:62px">?</span><b>trống</b></div>')).join('')}
         </div></div>
+        ${me.auto ? '<div class="bo-muted" style="margin-top:6px">🤖 Trợ lý ZEROXAI đang đánh hộ bạn (chỉ bạn thấy dòng này). Nhắn "thôi đánh hộ" trong AI Assistant để tự đánh.</div>' : ''}
         ${me.registered ? '<div class="bo-row" style="justify-content:flex-end"><button class="bo-btn sm" id="boLeave">Rời ghế</button></div>'
           : '<div class="bo-row" style="justify-content:center;margin-top:6px"><button class="bo-btn big y" id="boSit">🪑 Vào ghế chờ</button></div>'}
       </div>`;
@@ -676,7 +677,7 @@ export const arenaMethods = {
     } else {
       top = '<div class="bo-card bo-status">👀 Giải đang đấu. Bấm 👀 Xem trên sơ đồ để vào xem trận — ghế chờ kỳ sau mở ngay khi có nhà vô địch.</div>';
     }
-    return `${top}
+    return `${top}${me.auto ? '<div class="bo-muted" style="margin-top:6px">🤖 Trợ lý ZEROXAI đang đánh hộ bạn (chỉ bạn thấy dòng này). Nhắn "thôi đánh hộ" trong AI Assistant để tự đánh.</div>' : ''}
       <div class="bo-card"><h3 class="bo-h">🗺️ Sơ đồ thi đấu <small>${t.size} kỳ thủ · bấm 👀 Xem để vào xem trận</small></h3>
         ${this._wcTreeHtml(t.rounds, me.id, 'cur')}</div>`;
   },

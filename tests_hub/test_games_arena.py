@@ -447,3 +447,89 @@ def test_spectators_sit_on_audience_bench(client):
     me = st(client, ks[0])["me"]["match"]
     assert client.post(url, json={"token": me["token"], "kind": "chat", "text": "gg"}).get_json()["ok"]
     assert room(client, code)["events"][-1]["from"]["col"] == me["color"]
+
+
+# ── Trợ lý ZEROXAI đánh hộ ─────────────────────────────────
+def test_autopilot_needs_profile_and_keeps_seat(client):
+    assert not arena.autopilot("", True)["ok"]  # trình duyệt chưa có mã kỳ thủ
+    with api._lock:
+        arena._ensure()
+    assert "hồ sơ" in arena.autopilot(key(5), True)["error"]  # chưa từng đặt tên ở Đấu trường
+    ks = register(client, 2)
+    res = arena.autopilot(ks[1], True)
+    assert res["ok"] and "Battle" in res["text"]
+    assert st(client, ks[1])["me"]["auto"] and not st(client, ks[0])["me"]["auto"]
+    pub = next(p for p in st(client, ks[0])["tournament"]["players"] if p["id"] == arena._ident(ks[1])[0])
+    assert "auto" not in pub and not pub.get("bot")  # người khác không biết là máy đánh hộ
+    arena._data["current"]["players"][pub["id"]]["seen"] -= arena.STALE + 5  # đóng trang từ lâu
+    tick()
+    pub = next(p for p in st(client, ks[0])["tournament"]["players"] if p["id"] == arena._ident(ks[1])[0])
+    assert pub["online"]  # vẫn giữ ghế, vẫn "online"
+    assert arena.autopilot(ks[1], False)["ok"] and not st(client, ks[1])["me"]["auto"]
+
+
+def test_autopilot_joins_from_profile_and_plays_whole_match(client, monkeypatch):
+    monkeypatch.setattr(arena, "BOTS", tuple(b for b in arena.BOTS if b[3] == "easy"))
+    ks = register(client, 1)
+    client.post("/api/games/arena/leave", json={"key": ks[0]})
+    assert arena.autopilot(ks[0], True)["ok"]  # đã có hồ sơ: trợ lý tự giữ ghế
+    assert [p["id"] for p in st(client)["tournament"]["players"]] == [arena._ident(ks[0])[0]]
+    assert st(client)["tournament"]["host"] == arena._ident(ks[0])[0]  # chỉ còn mình: vẫn là chủ phòng
+    other = key(3)
+    assert client.post("/api/games/arena/join", json={"key": other, "name": "Người mới"}).get_json()["ok"]  # người thật đang mở trang vào sau → làm chủ phòng (người đánh hộ đã đóng trang)
+    assert st(client)["tournament"]["host"] == arena._ident(other)[0]
+    client.post("/api/games/arena/leave", json={"key": other})
+    st(client, ks[0])  # mở lại trang Đấu trường: lấy lại quyền chủ phòng
+    assert battle(client, ks[0]).get_json()["ok"]
+    me = st(client, ks[0])["me"]["match"]
+    assert me["status"] == "playing"  # không cần mở phòng: trợ lý có mặt thay
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        r = room(client, me["room"])
+        if r["status"] == "finished":
+            break
+        time.sleep(0.1)
+    assert r["status"] == "finished" and r["winner"] == me["color"] and r["reason"] == "five"
+    assert not r["players"][me["color"]].get("bot") and "auto" not in r["players"][me["color"]]
+
+
+def test_autopilot_takes_over_running_match(client):
+    ks = start(client, 4)
+    k = next(k for k in ks if st(client, k)["me"].get("match"))
+    m = st(client, k)["me"]["match"]
+    res = arena.autopilot(k, True)
+    assert res["ok"] and "Đang đánh hộ" in res["text"]
+    r = api._rooms[m["room"]]
+    assert r["players"][m["color"]]["auto"] == arena.AUTO_LEVEL
+    assert arena._ident(k)[0] in next(x for x in arena._matches(arena._data["current"]) if x["id"] == m["id"])["in"]
+    assert arena.autopilot(k, False)["ok"] and "auto" not in r["players"][m["color"]]
+
+
+def test_chat_autoplay_intent_and_tool():
+    from core import agent_orchestrator as ao
+    from core import tool_registry as tr
+    assert ao._arena_autoplay_intent("đánh cờ hộ tôi với") is True
+    assert ao._arena_autoplay_intent("vào đấu trường chơi caro giùm mình") is True
+    assert ao._arena_autoplay_intent("thôi đánh hộ, để tôi tự đánh") is False
+    assert ao._arena_autoplay_intent("giúp tôi đánh giá hợp đồng này") is None
+    assert ao._arena_autoplay_intent("viết bài giúp tôi") is None
+    assert "games.arena_autoplay" in {t["name"] for t in tr.catalog_for_llm({"role": "user"})}
+    res = tr.TOOLS["games.arena_autoplay"]["handler"]({"on": True}, {"arena_key": None})
+    assert not res["ok"] and "/games?g=arena" in res["error"]
+
+
+def test_max_ai_beats_hard():
+    import random
+    from modules.games import caro, caro_ai
+    wins = 0
+    for i in range(6):
+        rng, board, turn = random.Random(i), {(7, 7): "X", (7 + i % 3 - 1, 8): "O"}, "X"
+        max_side = "X" if i % 2 == 0 else "O"
+        while len(board) < 225:
+            q = caro_ai.choose_move(board, 15, "blocked", "free", turn, "max" if turn == max_side else "hard", rng)
+            board[q] = turn
+            if caro.winning_line(board, 15, "blocked", *q):
+                wins += turn == max_side
+                break
+            turn = caro.other(turn)
+    assert wins >= 4

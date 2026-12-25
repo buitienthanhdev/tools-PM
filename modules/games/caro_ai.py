@@ -175,6 +175,8 @@ def choose_move(board, n, rule, opening, me, level="normal", rng=random):
     if len(cands) == 1:
         return cands[0]
     legal = set(cands)
+    if level == "max":
+        return _best_max(board, n, rule, opening, me, cands, legal)
     pf = PROFILES[level]
 
     def value(q):
@@ -206,6 +208,101 @@ def choose_move(board, n, rule, opening, me, level="normal", rng=random):
             return max(theirs, key=value)
     ranked = sorted(cands, key=value, reverse=True)
     return rng.choice(ranked[:pf["top"]])
+
+
+def _best_max(board, n, rule, opening, me, cands, legal, budget_vcf=1500):
+    """Mức 'max' (trợ lý đánh hộ): không ngẫu nhiên, đọc chuỗi tứ hai phía và nhìn trước một nước đáp."""
+    opp = caro.other(me)
+
+    def value(q):
+        return point_score(board, n, q, me) + 0.9 * point_score(board, n, q, opp)
+
+    for q in cands:  # 1. thắng ngay
+        if wins_at(board, n, rule, q, me):
+            return q
+    blocks = [q for q in win_points(board, n, rule, opp) if q in legal]
+    if blocks:  # 2. chặn nước thắng của đối thủ
+        return max(blocks, key=value)
+    win = vcf(board, n, rule, opening, me, 6, [budget_vcf])  # 3. chuỗi tứ của mình
+    if win:
+        return win
+    mine = _double_threats(board, n, rule, opening, me, cands, 25)
+    if mine:  # 4. đe doạ kép của mình
+        return max(mine, key=value)
+    ranked = sorted(cands, key=value, reverse=True)
+    top = ranked[:10]
+    theirs = [q for q in _double_threats(board, n, rule, "free", opp, candidates(board, n), 25) if q in legal]
+    if theirs:  # 5. đối thủ sắp có đe doạ kép: chặn ô đó, hoặc ô làm mất đe doạ
+        top = list(dict.fromkeys(theirs + top))[:12]
+    opp_vcf = vcf(board, n, rule, "free", opp, 5, [budget_vcf])
+    if opp_vcf and opp_vcf in legal:  # 6. đối thủ đang có chuỗi tứ thắng: phải phá
+        top = list(dict.fromkeys([opp_vcf] + top))[:12]
+
+    # 7. nhìn trước: sau nước q, đối thủ không được có chuỗi tứ/đe doạ kép; trong các nước an toàn chọn thế tốt nhất
+    def risk(q):
+        board[q] = me
+        try:
+            if win_points(board, n, rule, opp):
+                return 4
+            oc = candidates(board, n)
+            if vcf(board, n, rule, "free", opp, 4, [500]):
+                return 3
+            if any(threats_after(board, n, rule, c, opp) >= 2 for c in sorted(oc, key=lambda c: point_score(board, n, c, opp), reverse=True)[:12]):
+                return 2
+            return 0
+        finally:
+            del board[q]
+
+    risks = {q: risk(q) for q in top}
+    best = min(risks.values())
+    safe = [q for q in top if risks[q] == best]
+    if not LOOKAHEAD or len(safe) == 1:
+        return min(safe, key=lambda q: -value(q))
+
+    # 8. trong các nước an toàn như nhau: nhìn trước một nước đáp mạnh nhất của đối thủ, chọn thế cờ còn tốt nhất
+    def after_reply(q):
+        board[q] = me
+        try:
+            replies = sorted(candidates(board, n), key=lambda c: point_score(board, n, c, opp) + point_score(board, n, c, me),
+                             reverse=True)[:6]
+            worst = None
+            for c in replies:
+                board[c] = opp
+                e = evaluate(board, n, me)
+                del board[c]
+                worst = e if worst is None else min(worst, e)
+            return worst
+        finally:
+            del board[q]
+
+    return max(safe, key=after_reply)
+
+
+LOOKAHEAD = True
+
+
+def evaluate(board, n, me):
+    """Thế cờ nhìn từ phía `me`: tổng trọng số cửa sổ 5 ô của mình trừ của đối thủ (đối thủ đi tiếp nên nặng hơn)."""
+    opp = caro.other(me)
+    total = 0
+    for x in range(n):
+        for y in range(n):
+            for dx, dy in caro.DIRS:
+                ex, ey = x + 4 * dx, y + 4 * dy
+                if not (0 <= ex < n and 0 <= ey < n):
+                    continue
+                a = b = 0
+                for k in range(5):
+                    v = board.get((x + k * dx, y + k * dy))
+                    if v == me:
+                        a += 1
+                    elif v == opp:
+                        b += 1
+                if a and not b:
+                    total += W[a]
+                elif b and not a:
+                    total -= 1.2 * W[b]
+    return total
 
 
 def choose_swap(board, n):

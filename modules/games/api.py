@@ -66,13 +66,14 @@ def _bump(r):
 
 # ── Máy chơi ─────────────────────────────────────────────────
 def _bot_color(r):
-    """Màu của ghế máy đang tới lượt; không ai tới lượt thì ghế máy bất kỳ (trận đấu trường có thể cả hai ghế là máy)."""
+    """Màu của ghế máy đang tới lượt; không ai tới lượt thì ghế máy bất kỳ (trận đấu trường có thể cả hai ghế là máy).
+    Ghế "auto" là kỳ thủ thật nhờ Trợ lý ZEROXAI đánh hộ: máy đi thay nhưng ghế vẫn là của người đó."""
     s = r["players"][_actor(r)]
-    if s and s.get("bot"):
+    if s and (s.get("bot") or s.get("auto")):
         return _actor(r)
     for c in ("X", "O"):
         s = r["players"][c]
-        if s and s.get("bot"):
+        if s and (s.get("bot") or s.get("auto")):
             return c
     return None
 
@@ -89,12 +90,15 @@ def _maybe_bot(r):
 def _bot_turn(r, version):
     done = False
     try:
-        time.sleep(BOT_DELAY * (2 if r.get("arena") else 1))  # trận đấu trường: chậm hơn cho khán giả kịp xem
+        s = r["players"][_actor(r)] or {}
+        # trận đấu trường: chậm hơn cho khán giả kịp xem; đánh hộ thì nghĩ lâu ngắn khác nhau như người thật
+        time.sleep(BOT_DELAY * (random.uniform(3, 7) if s.get("auto") else 2 if r.get("arena") else 1))
         with _lock:
             if r["version"] != version or _rooms.get(r["code"]) is not r:
                 return
             col = _bot_color(r)
-            level, status, board = r["players"][col]["bot"], r["status"], dict(r["board"])
+            seat = r["players"][col]
+            level, status, board = seat.get("bot") or seat.get("auto"), r["status"], dict(r["board"])
             n, rule, opening, piece = r["size"], r["rule"], r["opening"], _turn(r)
         pick = q = None
         if status == "choose":
@@ -183,7 +187,7 @@ def _view(r, token):
     for col in ("X", "O"):
         s = r["players"][col]
         players[col] = s and {"name": s["name"], "score": s["score"], "bot": s.get("bot"),
-                              "online": bool(s.get("bot")) or now - s["seen"] < ONLINE_GRACE}
+                              "online": bool(s.get("bot") or s.get("auto")) or now - s["seen"] < ONLINE_GRACE}
     timed = r["moves"] or r.get("arena")
     deadline = (r["last_at"] + r["timer"]) if r["timer"] and r["status"] == "playing" and timed else None
     ar = r.get("arena")

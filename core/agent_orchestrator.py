@@ -79,6 +79,17 @@ def _is_watch_request(p: str) -> bool:
     return bool(_WATCH_ALERT.search(p) or _WATCH_LEAD.search(p.strip()))
 
 
+def _arena_autoplay_intent(p: str):
+    """True = nhờ đánh cờ hộ ở Đấu trường, False = thôi đánh hộ, None = không phải câu này."""
+    if not re.search(r"(đánh|chơi)( cờ( caro)?| caro)? (hộ|giùm|giúp|thay)|thay (tôi|mình|em|tao|tớ) (đánh|chơi)", p):
+        return None
+    if re.search(r"thôi|dừng|ngừng|tắt|huỷ|hủy|đừng|không cần|tự đánh|tự chơi", p):
+        return False
+    if not re.search(r"cờ|caro|đấu trường|world cup|arena|giải đấu|trận", p):
+        return None
+    return True
+
+
 def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
     """Fast deterministic planner for single, composite chained, or parallel multi-tool workflows."""
     p = (prompt or "").lower().strip()
@@ -99,6 +110,12 @@ def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
         if any(k in p for k in LEGAL_KEYWORDS):
             steps.append({"tool": "legal.ask", "args": {"question": prompt}})
         return _maybe_append_exports(steps, p, "Tóm tắt & Phân tích trang web")
+
+    # 1a00. Nhờ đánh cờ caro hộ ở Đấu trường ("đánh cờ hộ tôi", "thôi đánh hộ")
+    if not attachments:
+        autoplay = _arena_autoplay_intent(p)
+        if autoplay is not None:
+            return [{"tool": "games.arena_autoplay", "args": {"on": autoplay}}]
 
     # 1a0. Giao việc theo dõi lâu dài ("báo tôi khi có tin mới về X", "theo dõi https://… báo khi trên 160 triệu")
     if not attachments and _is_watch_request(p):
@@ -522,6 +539,7 @@ def _run_agent_inner(
     cancel_event=None,
     expert=None,
     recipe=None,
+    arena_key=None,
 ):
     """Execute the multi-round ZEROXAI ReAct Agent loop and return assistant message fields."""
     emit = on_event or (lambda _ev, _data: None)
@@ -548,6 +566,7 @@ def _run_agent_inner(
         "last_artifact": None,
         "last_output_text": "",
         "emit": emit,  # tool chạy lâu (research.deep) báo tiến độ từng bước
+        "arena_key": arena_key,  # mã kỳ thủ Đấu trường của trình duyệt ra lệnh (không đưa vào prompt/nhật ký)
     }
 
     # Step 0: Long-term Memory auto-capture
@@ -780,7 +799,7 @@ def _run_agent_inner(
             "plan_steps": plan_steps,
         }
 
-    if len(executed_records) == 1 and all_tools_run[0] in ("legal.ask", "image.inspect", "cv.review", "accounting.extract", "research.deep", "automation.schedule", "watch.manage") and ctx["last_output_text"]:
+    if len(executed_records) == 1 and all_tools_run[0] in ("legal.ask", "image.inspect", "cv.review", "accounting.extract", "research.deep", "automation.schedule", "watch.manage", "games.arena_autoplay") and ctx["last_output_text"]:
         return {
             "content": ctx["last_output_text"],
             "error": None,

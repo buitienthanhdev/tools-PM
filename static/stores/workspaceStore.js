@@ -25,6 +25,16 @@ function saveLS(key, val) {
   } catch { /* quota */ }
 }
 
+// Mã kỳ thủ Đấu trường của trình duyệt này: để "đánh cờ hộ tôi" trong chat dùng đúng ghế của người ra lệnh
+function chatHeaders() {
+  const h = { 'Content-Type': 'application/json' };
+  try {
+    const k = JSON.parse(localStorage.getItem('caro.wc.key') || 'null');
+    if (typeof k === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(k)) h['X-Arena-Key'] = k;
+  } catch { /* chưa vào Đấu trường */ }
+  return h;
+}
+
 async function req(url, opts = {}) {
   const res = await fetch(url, opts);
   const data = await res.json().catch(() => ({}));
@@ -191,7 +201,7 @@ class WorkspaceStore {
     }
     const res = await fetch(`/api/workspace/conversations/${encodeURIComponent(convId)}/stream`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: chatHeaders(),
       body: JSON.stringify({ content, attachments, model, expert, recipe }),
       signal: signal || undefined,
     });
@@ -244,7 +254,7 @@ class WorkspaceStore {
     if (this.isServerBacked()) {
       const d = await req(`/api/workspace/conversations/${encodeURIComponent(convId)}/messages`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: chatHeaders(),
         body: JSON.stringify({ content, attachments, model, expert, recipe }),
       });
       this.conversations = this.conversations.map((c) => (c.id === convId ? d.conversation : c));

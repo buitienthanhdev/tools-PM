@@ -42,6 +42,7 @@ MIN_PLAYERS = 4
 STALE = 90           # đăng ký mà quá chừng này giây không mở trang đấu trường → coi như rời giải
 ONLINE = 30          # quá chừng này giây không thấy trang → "mất kết nối", quyền chủ phòng chuyển cho người kế tiếp
 LEAVE_GRACE = 6      # đóng/tải lại trang: chờ chừng này giây, không quay lại (tải lại xong) thì rời ghế
+AUTO_LEVEL = "max"   # Trợ lý ZEROXAI đánh hộ kỳ thủ: mức mạnh nhất của caro_ai
 CHECKIN = 100        # giây để vào phòng đấu khi trận mở (vòng 1 tính cả màn bốc thăm)
 REPLAY_AFTER = 4     # hoà → giây chờ trước ván quyết định
 NEXT_ROUND = 6       # cả vòng đã xong → chừng này giây sau mở vòng kế (avatar người thắng leo lên nhánh)
@@ -236,7 +237,8 @@ def _host(t, now=None):
 
 
 def _eligible(t, now):
-    return [pid for pid, p in t["players"].items() if p["ready"] and (p.get("bot") or now - p["seen"] < STALE)]
+    auto = t.get("auto", [])
+    return [pid for pid, p in t["players"].items() if p["ready"] and (p.get("bot") or pid in auto or now - p["seen"] < STALE)]
 
 
 def _add_bots(t, n, now):
@@ -302,6 +304,8 @@ def _open_room(t, m, resume=False):
         prof = _data["profiles"][m["colors"][col]]
         seats[col] = api._seat(prof["sk"], prof["name"], bot=prof.get("bot"))
         seats[col]["seen"] = 0
+        if m["colors"][col] in t.get("auto", []):
+            seats[col]["auto"] = AUTO_LEVEL
     r = {"code": code, "rule": RULE, "size": SIZE, "opening": OPENING, "timer": TIMER, "public": False, "players": seats,
          "watchers": {}, "version": 0, "touched": now, "game_no": m["game_no"], "ai": None,
          "arena": {"tid": t["tid"], "mid": m["id"], "edition": t["edition"], "round": _round_name(t, m["r"]),
@@ -315,7 +319,7 @@ def _open_room(t, m, resume=False):
         if r["status"] == "finished":  # không thể xảy ra: ván đã xong thì trận đã được ghi kết quả
             r["status"] = "playing"
     else:
-        m["in"] = [pid for pid in (m["a"], m["b"]) if _data["profiles"][pid].get("bot")]  # bot luôn có mặt
+        m["in"] = [pid for pid in (m["a"], m["b"]) if _data["profiles"][pid].get("bot") or pid in t.get("auto", [])]  # bot/đánh hộ luôn có mặt
         m["checkin_until"] = now + CHECKIN
         m["status"] = "playing" if len(m["in"]) == 2 else "checkin"
         r["status"] = "playing" if len(m["in"]) == 2 else "waiting"
@@ -430,7 +434,8 @@ def tick(now):
     dirty = False
     if t["status"] == "registration":
         players = t["players"]
-        for pid in [pid for pid, p in players.items() if not p.get("bot") and (now - p["seen"] > STALE
+        auto = t.get("auto", [])
+        for pid in [pid for pid, p in players.items() if not p.get("bot") and pid not in auto and (now - p["seen"] > STALE
                     or (p.get("leaving") and now - p["leaving"] > LEAVE_GRACE))]:
             del players[pid]
             dirty = True
@@ -519,6 +524,7 @@ def _state(pid, sk):
         reg = t["players"].get(pid)
         me["registered"] = bool(reg)
         me["ready"] = bool(reg and reg["ready"])
+        me["auto"] = pid in t.get("auto", [])
         if t["status"] == "running":
             mine = [m for m in _matches(t) if pid in (m["a"], m["b"])]
             alive = [m for m in mine if m["status"] != "done" or m["winner"] == pid]
@@ -543,7 +549,7 @@ def _state(pid, sk):
                      "checkin": CHECKIN, "avatars": AVATARS},
         "tournament": {
             "tid": t["tid"], "edition": t["edition"], "status": t["status"], "capacity": t["capacity"],
-            "players": sorted(({**_pub(k), "ready": v["ready"], "online": bool(v.get("bot")) or (now - v["seen"] < ONLINE and not v.get("leaving")), "joined": v["joined"],
+            "players": sorted(({**_pub(k), "ready": v["ready"], "online": bool(v.get("bot")) or k in t.get("auto", []) or (now - v["seen"] < ONLINE and not v.get("leaving")), "joined": v["joined"],
                                 "titles": titles.get(k, 0)} for k, v in t["players"].items()), key=lambda x: x["joined"]),
             "host": _host(t) if t["status"] == "registration" else None,
             "rounds": _bracket(t, pid), "size": t.get("size"), "started": t.get("started"), "bracket": t.get("bracket"), "dropped": t.get("dropped", []),
@@ -888,3 +894,90 @@ def room_react(code):
         else:
             return api._err("Hành động không hợp lệ.")
         return jsonify({"ok": True})
+
+
+# ── Trợ lý ZEROXAI đánh hộ (tool games.arena_autoplay trong /chat) ──
+def autopilot(key, on=True):
+    """Bật/tắt đánh hộ cho kỳ thủ có mã `key` (mã bí mật của trình duyệt người ra lệnh). Trả {ok, text} hoặc {ok: False, error}.
+    Chỉ có hiệu lực trong giải đang mở; giải sau phải nhờ lại."""
+    pid, sk = _ident(key)
+    if not pid:
+        return {"ok": False, "error": "Trình duyệt này chưa có mã kỳ thủ Đấu trường. Mở /games?g=arena, đặt tên rồi vào ghế chờ, sau đó nhờ lại nhé."}
+    with api._lock:
+        _ensure()
+        t = _data["current"]
+        auto = t.setdefault("auto", [])
+        prof = _data["profiles"].get(pid)
+        if not on:
+            if pid in auto:
+                auto.remove(pid)
+            for m in _matches(t) if t["status"] == "running" else []:
+                r = api._rooms.get(m["room"]) if m["room"] and m["status"] in ("checkin", "playing") else None
+                if r and pid in (m["a"], m["b"]):
+                    col = "X" if m["colors"]["X"] == pid else "O"
+                    r["players"][col].pop("auto", None)
+                    api._bump(r)
+            _changed()
+            return {"ok": True, "text": "Đã thôi đánh hộ. Từ giờ bạn tự đánh nhé — vào Đấu trường để tiếp tục."}
+        if t["status"] == "registration":
+            if pid not in t["players"]:
+                if pid in t.get("kicked", []):
+                    return {"ok": False, "error": "Chủ phòng đã mời bạn ra khỏi giải này nên không đánh hộ được. Chờ kỳ sau nhé!"}
+                if not prof or not prof.get("name"):
+                    return {"ok": False, "error": "Bạn chưa có hồ sơ kỳ thủ. Mở /games?g=arena, đặt tên rồi vào ghế chờ, sau đó nhờ lại nhé."}
+                if len(t["players"]) >= t["capacity"]:
+                    return {"ok": False, "error": "Giải đã đủ chỗ, chờ kỳ sau nhé."}
+                now = time.time()
+                # "seen" lùi ONLINE giây: chưa mở trang Đấu trường thì không làm chủ phòng (không ai ở đó bấm Battle)
+                t["players"][pid] = {"name": prof["name"], "avatar": prof["avatar"], "ready": True, "seen": now - ONLINE, "joined": now}
+            t["players"][pid]["ready"] = True
+            if pid not in auto:
+                auto.append(pid)
+            tick(time.time())
+            _changed()
+            return {"ok": True, "text": (f"Đã giữ ghế cho **{prof['name']}** ở Đấu trường kỳ {t['edition']}. Khi chủ phòng bấm Battle, "
+                                         "mình sẽ đánh hộ bạn từng trận bằng mức mạnh nhất — bạn có thể đóng trang. "
+                                         "Muốn tự đánh lại thì nói \"thôi đánh hộ\".")}
+        mine = [m for m in _matches(t) if pid in (m["a"], m["b"])]
+        alive = [m for m in mine if m["status"] != "done" or m["winner"] == pid]
+        if not mine or not alive:
+            return {"ok": False, "error": "Bạn không còn trong giải đang đấu (chưa đăng ký hoặc đã bị loại). Chờ kỳ sau rồi nhờ lại nhé."}
+        if pid not in auto:
+            auto.append(pid)
+        cur = next((m for m in mine if m["status"] in ("checkin", "playing")), None)
+        r = cur and api._rooms.get(cur["room"])
+        if r:
+            col = "X" if cur["colors"]["X"] == pid else "O"
+            r["players"][col]["auto"] = AUTO_LEVEL
+            if cur["status"] == "checkin" and pid not in cur["in"]:
+                cur["in"].append(pid)
+                if len(cur["in"]) == 2:
+                    cur["status"] = "playing"
+                    r["status"] = "playing"
+                    r["last_at"] = time.time()
+            api._bump(r)
+        _changed()
+        if cur:
+            opp = _pub(cur["b"] if cur["a"] == pid else cur["a"])["name"]
+            return {"ok": True, "text": f"Đang đánh hộ bạn trận **{_round_name(t, cur['r'])}** với **{opp}**, sau đó đánh tiếp các vòng sau tới hết giải."}
+        return {"ok": True, "text": "Đã nhận đánh hộ: vòng kế tiếp mở là mình vào đánh thay bạn tới hết giải."}
+
+
+def _tool_autoplay(args, ctx):
+    on = str(args.get("on", True)).lower() not in ("false", "0", "off", "no", "tắt")
+    res = autopilot(ctx.get("arena_key"), on)
+    if res.get("ok"):
+        return {"ok": True, "summary": "Đánh cờ hộ: " + ("đã bật" if on else "đã tắt"), "output_text": res["text"]}
+    return res
+
+
+TOOLS = {
+    "games.arena_autoplay": {
+        "module_id": "chat",
+        "permission": None,
+        "description": ("Nhờ ZEROXAI ĐÁNH CỜ CARO HỘ người dùng ở Đấu trường World Cup (/games?g=arena), dùng chính ghế/kỳ thủ "
+                        "của họ, mức mạnh nhất. on=false để thôi đánh hộ. Ví dụ: 'đánh cờ hộ tôi', 'thôi đánh hộ'."),
+        "params": {"on": "true để bật (mặc định), false để tắt"},
+        "handler": _tool_autoplay,
+    },
+}

@@ -291,6 +291,7 @@ def _prepare_message_turn(conv_id, d):
         "model": _pick_model(d.get("model")),
         "expert": str(d.get("expert") or "").strip()[:60] or None,
         "recipe": str(d.get("recipe") or "").strip()[:60] or None,
+        "arena_key": (request.headers.get("X-Arena-Key") or "").strip()[:80] or None,
     }, None
 
 
@@ -354,6 +355,7 @@ def send_message(conv_id):
         register_artifact=reg_art,
         expert=turn["expert"],
         recipe=turn["recipe"],
+        arena_key=turn["arena_key"],
     )
     assistant_msg, conv = _persist_assistant_message(udir, conv_id, agent_res, turn["model"])
     return jsonify({"user_message": turn["user_msg"], "assistant_message": assistant_msg, "conversation": conv})
@@ -401,6 +403,7 @@ def stream_message(conv_id):
                     cancel_event=cancel_event,
                     expert=turn["expert"],
                     recipe=turn["recipe"],
+                    arena_key=turn["arena_key"],
                 )
                 assistant_msg, conv = _persist_assistant_message(udir, conv_id, agent_res, turn["model"])
                 q.put(("final", {"user_message": turn["user_msg"], "assistant_message": assistant_msg, "conversation": conv}))

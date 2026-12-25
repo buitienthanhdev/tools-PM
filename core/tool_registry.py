@@ -1395,6 +1395,10 @@ TOOLS.update(_research.TOOLS)
 TOOLS.update(_reach.TOOLS)
 TOOLS.update(_watchers.TOOLS)
 TOOLS.update(_recipes.TOOLS)
+
+from modules.games import arena as _arena  # noqa: E402
+
+TOOLS.update(_arena.TOOLS)  # nhờ đánh cờ hộ ở Đấu trường
 _mcp_client.register(TOOLS)  # tool của MCP server bên ngoài: mcp.<server>.<tool>
 
 
