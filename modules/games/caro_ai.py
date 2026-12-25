@@ -1,9 +1,9 @@
 """Máy chơi cờ caro: heuristic cửa sổ 5 ô + phát hiện đe doạ, theo đúng luật của phòng (caro.py).
 
-Mức độ:
-- easy:   thắng ngay nếu được, chặn nước thắng của người ~60% số lần, còn lại chọn ngẫu nhiên trong vài nước tốt.
-- normal: thắng ngay, chặn nước thắng, tạo/chặn đe doạ kép (tứ mở, 4-3...), rồi chọn nước có điểm cao nhất.
-- hard:   như normal, chặn đe doạ kép kỹ hơn (thử từng nước phòng thủ) và nhìn trước một nước của đối thủ.
+Mức độ (đo bằng ván giả lập với "người chơi phổ thông", xem PROFILES):
+- easy:   lơ đãng — hay bỏ lỡ nước thắng, chỉ chặn tứ khoảng 1/3 số lần, không để ý ba mở. Người mới thắng được.
+- normal: chặn tứ gần như luôn, thỉnh thoảng mới thấy đe doạ kép / ba mở, không tính chuỗi tứ. Người chơi phổ thông thắng ~60%.
+- hard:   luôn chặn tứ, tính chuỗi tứ ngắn, hay tạo và chặn đe doạ kép, vẫn còn sơ hở cho người chơi khá.
 """
 
 import random
@@ -153,6 +153,15 @@ def _double_threats(board, n, rule, opening, p, cands, limit=15):
     return [q for q in top if threats_after(board, n, rule, q, p) >= 2 and _legal(board, n, rule, opening, q, p)]
 
 
+# Tính cách từng mức: xác suất thấy nước thắng / chặn tứ / tạo và chặn đe doạ kép, độ sâu chuỗi tứ,
+# trọng số phòng thủ và số nước tốt nhất được bốc ngẫu nhiên (càng nhiều càng "lơ đãng").
+PROFILES = {
+    "easy":   {"win": 0.7, "block": 0.35, "make2": 0.0, "stop2": 0.0, "vcf": 0, "d": 0.15, "top": 10},
+    "normal": {"win": 1.0, "block": 0.85, "make2": 0.35, "stop2": 0.35, "vcf": 0, "d": 0.7, "top": 5},
+    "hard":   {"win": 1.0, "block": 1.0, "make2": 0.8, "stop2": 0.6, "vcf": 3, "d": 0.85, "top": 3},
+}
+
+
 def choose_move(board, n, rule, opening, me, level="normal", rng=random):
     """Nước đi (x, y) cho máy cầm quân `me`, hoặc None nếu không còn nước hợp lệ. Không sửa `board`."""
     board = dict(board)
@@ -166,88 +175,37 @@ def choose_move(board, n, rule, opening, me, level="normal", rng=random):
     if len(cands) == 1:
         return cands[0]
     legal = set(cands)
-    a, d = {"easy": (1.0, 0.6), "normal": (1.0, 0.9), "hard": (1.1, 1.0)}[level]
+    pf = PROFILES[level]
 
     def value(q):
-        return a * point_score(board, n, q, me) + d * point_score(board, n, q, opp)
+        return point_score(board, n, q, me) + pf["d"] * point_score(board, n, q, opp)
 
     # 1. thắng ngay
-    for q in cands:
-        if wins_at(board, n, rule, q, me):
-            return q
+    if rng.random() < pf["win"]:
+        for q in cands:
+            if wins_at(board, n, rule, q, me):
+                return q
     # 2. chặn nước thắng của đối thủ
     blocks = [q for q in win_points(board, n, rule, opp) if q in legal]
-    if blocks and (level != "easy" or rng.random() < 0.6):
+    if blocks and rng.random() < pf["block"]:
         return max(blocks, key=value)
-    if level != "easy":
-        # 2b. chuỗi tứ liên tục dẫn tới thắng
-        win = vcf(board, n, rule, opening, me, 12 if level == "hard" else 4, [3000 if level == "hard" else 400])
+    # 3. chuỗi tứ liên tục dẫn tới thắng
+    if pf["vcf"]:
+        win = vcf(board, n, rule, opening, me, pf["vcf"], [400])
         if win:
             return win
-        # 3. tạo đe doạ kép (tứ mở, 4-4, 4-3): đối thủ không chặn kịp
+    # 4. tạo đe doạ kép (tứ mở, 4-4, 4-3): đối thủ không chặn kịp
+    if rng.random() < pf["make2"]:
         mine = _double_threats(board, n, rule, opening, me, cands, 20)
         if mine:
             return max(mine, key=value)
-        # 4. đối thủ sắp có đe doạ kép → phòng thủ
-        opp_cands = candidates(board, n)
-        theirs = _double_threats(board, n, rule, "free", opp, opp_cands)
-        if level == "hard" and not theirs:
-            # đối thủ có chuỗi tứ thắng → chọn nước phá được chuỗi đó
-            threat = vcf(board, n, rule, "free", opp, 10, [1500])
-            if threat:
-                pool = {threat} | set(sorted(cands, key=value, reverse=True)[:10])
-                safe = []
-                for q in pool:
-                    if q not in legal:
-                        continue
-                    board[q] = me
-                    try:
-                        broken = not vcf(board, n, rule, "free", opp, 10, [800])
-                    finally:
-                        del board[q]
-                    if broken:
-                        safe.append(q)
-                if safe:
-                    return max(safe, key=value)
+    # 5. đối thủ sắp có đe doạ kép (ba mở...) → chặn
+    if rng.random() < pf["stop2"]:
+        theirs = [q for q in _double_threats(board, n, rule, "free", opp, candidates(board, n)) if q in legal]
         if theirs:
-            if level == "normal":
-                ok = [q for q in theirs if q in legal]
-                if ok:
-                    return max(ok, key=value)
-            else:
-                pool = set(q for q in theirs if q in legal) | set(sorted(cands, key=value, reverse=True)[:10])
-                best, best_key = None, None
-                for q in pool:
-                    board[q] = me
-                    try:
-                        left = len(_double_threats(board, n, rule, "free", opp,
-                                                   [c for c in opp_cands if c not in board]))
-                    finally:
-                        del board[q]
-                    key = (-left, threats_after(board, n, rule, q, me), value(q))
-                    if best_key is None or key > best_key:
-                        best, best_key = q, key
-                if best:
-                    return best
+            return max(theirs, key=value)
     ranked = sorted(cands, key=value, reverse=True)
-    if level == "easy":
-        return rng.choice(ranked[:4])
-    if level == "normal":
-        top = [q for q in ranked[:3] if value(q) >= value(ranked[0]) * 0.9]
-        return rng.choice(top)
-    # 5. hard: nhìn trước nước đáp tốt nhất của đối thủ
-    best, best_v = ranked[0], None
-    for q in ranked[:8]:
-        board[q] = me
-        try:
-            replies = candidates(board, n)
-            r = max((point_score(board, n, c, opp) + 0.9 * point_score(board, n, c, me) for c in replies), default=0)
-        finally:
-            del board[q]
-        v = value(q) - 0.5 * r
-        if best_v is None or v > best_v:
-            best, best_v = q, v
-    return best
+    return rng.choice(ranked[:pf["top"]])
 
 
 def choose_swap(board, n):

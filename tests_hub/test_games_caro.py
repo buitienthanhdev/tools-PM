@@ -217,23 +217,41 @@ def test_long_poll_returns_on_change(client):
 from modules.games import caro_ai  # noqa: E402
 
 
+class Sharp:
+    """rng luôn 'nhìn thấy' (random() = 0): kiểm tra máy biết làm gì khi không lơ đãng."""
+    def random(self):
+        return 0.0
+
+    def choice(self, seq):
+        return seq[0]
+
+
 @pytest.mark.parametrize("level", caro_ai.LEVELS)
 def test_ai_takes_the_win(level):
     b = board_of(row(3, 7, 4), [(3, 9), (4, 9), (5, 9)])
-    assert caro_ai.choose_move(b, 15, "freestyle", "free", "X", level) in ((2, 7), (7, 7))
+    assert caro_ai.choose_move(b, 15, "freestyle", "free", "X", level, Sharp()) in ((2, 7), (7, 7))
 
 
-@pytest.mark.parametrize("level", ("normal", "hard"))
+@pytest.mark.parametrize("level", caro_ai.LEVELS)
 def test_ai_blocks_four(level):
     b = board_of([(0, 0), (14, 14), (0, 14)], row(3, 7, 4))
-    assert caro_ai.choose_move(b, 15, "freestyle", "free", "X", level) in ((2, 7), (7, 7))
+    assert caro_ai.choose_move(b, 15, "freestyle", "free", "X", level, Sharp()) in ((2, 7), (7, 7))
 
 
 @pytest.mark.parametrize("level", ("normal", "hard"))
 def test_ai_blocks_open_three(level):
     b = board_of([(0, 0), (14, 14)], row(5, 7, 3))  # O _OOO_ mở hai đầu: phải chặn ngay
-    q = caro_ai.choose_move(b, 15, "freestyle", "free", "X", level)
+    q = caro_ai.choose_move(b, 15, "freestyle", "free", "X", level, Sharp())
     assert q in ((4, 7), (8, 7), (3, 7), (9, 7))
+
+
+def test_easy_ai_is_beatable():
+    """Máy Dễ lơ đãng: hay quên chặn tứ của người chơi."""
+    import random as _r
+    b = board_of([(0, 0), (14, 14), (0, 14)], row(3, 7, 4))
+    rng = _r.Random(1)
+    missed = sum(caro_ai.choose_move(b, 15, "freestyle", "free", "X", "easy", rng) not in ((2, 7), (7, 7)) for _ in range(40))
+    assert 10 <= missed <= 38
 
 
 def test_ai_respects_renju_and_opening():
