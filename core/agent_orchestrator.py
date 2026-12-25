@@ -48,6 +48,22 @@ def _maybe_append_exports(steps: list, p: str, default_word_title: str = "Báo c
     return steps
 
 
+_SCHED_EXPLICIT = re.compile(
+    r"đặt lịch|lên lịch|hẹn giờ|hẹn lịch|tạo lịch tự động|tác vụ định kỳ|chạy định kỳ|tự động (?:mỗi|hằng|hàng)|"
+    r"nhắc (?:tôi|mình).*(?:mỗi|hằng|hàng) (?:sáng|trưa|chiều|tối|ngày)|(?:mỗi|hằng|hàng) (?:sáng|trưa|chiều|tối|ngày).*nhắc (?:tôi|mình)")
+_SCHED_LEAD = re.compile(
+    r"^(?:hãy\s+|nhờ\s+|bạn\s+)?(?:nhắc\s+(?:tôi|mình)\s+)?"
+    r"(?:(?:mỗi|hằng|hàng)\s+(?:sáng|trưa|chiều|tối|đêm|ngày|giờ|tiếng)|(?:mỗi|cứ)\s+\d+\s*(?:phút|giờ|tiếng))"
+    r"(?:\s+(?:lúc|vào)?\s*\d{1,2}\s*(?:h|giờ|:)\s*\d{0,2}(?:\s*phút)?)?\s*(?:sáng|trưa|chiều|tối)?\s*,?\s*"
+    r"(?:hãy\s+|bạn\s+|zeroxai\s+|thì\s+)?(?:nhắc|tóm tắt|gửi|báo cáo|kiểm tra|tổng hợp|cập nhật|tìm|theo dõi|phân tích|đọc|viết|lấy|xem|tra|soạn|lập|thống kê|check)")
+
+
+def _is_schedule_request(p: str) -> bool:
+    if re.search(r"lịch (học|thi|làm việc|họp|trình|sử)|thời khóa biểu|lịch âm|lịch dương", p):
+        return False
+    return bool(_SCHED_EXPLICIT.search(p) or _SCHED_LEAD.search(p.strip()))
+
+
 def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
     """Fast deterministic planner for single, composite chained, or parallel multi-tool workflows."""
     p = (prompt or "").lower().strip()
@@ -61,6 +77,19 @@ def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
         if any(k in p for k in LEGAL_KEYWORDS):
             steps.append({"tool": "legal.ask", "args": {"question": prompt}})
         return _maybe_append_exports(steps, p, "Tóm tắt & Phân tích trang web")
+
+    # 1a. Hẹn lịch tác vụ định kỳ ("mỗi sáng 8h tóm tắt giá vàng") — đứng trước tìm web vì câu hẹn hay chứa "tin tức/giá".
+    # Chặt tay: tạo nhầm lịch tốn GPU mỗi ngày, còn "mỗi ngày tôi uống 2 lít nước…" không phải câu hẹn.
+    if not attachments and _is_schedule_request(p):
+        return [{"tool": "automation.schedule", "args": {"request": prompt}}]
+
+    # 1a'. Nhớ lại hội thoại cũ (nhầm cũng rẻ: chỉ là tìm từ khoá trong lịch sử, câu trả lời vẫn được tổng hợp)
+    if not attachments and (
+        re.search(r"cuộc trò chuyện (trước|cũ)|nhắc lại (những gì|nội dung|chuyện)", p)
+        or (re.search(r"lần trước|hôm qua|hôm trước|tuần trước|trước đây|lúc trước|hồi trước|đã|từng", p)
+            and re.search(r"(mình|tôi|bạn|chúng ta)\s+(đã\s+|từng\s+|có\s+)?(hỏi|bàn|trao đổi|nhắc|nói chuyện|trả lời|gợi ý|tư vấn)", p))
+    ):
+        return [{"tool": "memory.recall_chats", "args": {"query": prompt}}]
 
     # 1b. Deep Research nhiều nguồn có trích dẫn (không áp dụng khi đang hỏi về tệp đính kèm)
     research_kw = ("nghiên cứu", "tìm hiểu sâu", "tìm hiểu kỹ", "deep research", "tổng hợp nhiều nguồn",
@@ -260,6 +289,7 @@ def _llm_plan_tools(model: str, prompt: str, matched_skills: list, ctx: dict):
         "Hãy chọn chuỗi công cụ tối ưu (tối đa 6 bước) để giải quyết trọn vẹn yêu cầu người dùng.\n"
         "- Cần tìm hiểu kỹ/so sánh/số liệu mới từ nhiều nguồn: dùng `research.deep`. Trang web động (web.fetch_page đọc không ra): dùng `browser.read`.\n"
         "- Câu hỏi về thư viện lập trình, kho GitHub, tài liệu Microsoft: dùng các công cụ `mcp.*` tương ứng.\n"
+        "- Người dùng nhắc tới cuộc trò chuyện cũ: `memory.recall_chats`. Muốn ZEROXAI tự làm việc gì đó định kỳ: `automation.schedule`.\n"
         "QUY TẮC LIÊN KẾT CÔNG CỤ:\n"
         "- Bước sau có thể lấy văn bản bước trước bằng `\"$last_output\"` (vd: `doc.create_word`, `doc.create_excel`, `genreport.generate`, `voxcpm.speak`).\n"
         "- Bước xử lý ảnh nối tiếp có thể lấy tệp ảnh bước trước bằng `\"file_id\": \"$last_artifact\"`.\n"
@@ -416,7 +446,14 @@ def run_agent(**kw):
     import time as _time
 
     t0 = _time.time()
+    remember = kw.pop("remember", True)  # lịch tự động chạy lại cùng một lệnh: không cần rút ký ức
     res = _run_agent_inner(**kw)
+    # Giai đoạn 2: rút thông tin bền vững về người dùng vào Bộ nhớ dài hạn (chạy nền, không làm chậm câu trả lời)
+    if remember:
+        try:
+            memory_store.extract_async(kw.get("user_dir"), kw.get("prompt"), kw.get("user"))
+        except Exception:
+            pass
     try:
         exp_id = brain.record(
             "chat.answer",
@@ -667,7 +704,7 @@ def _run_agent_inner(
             "react_rounds": react_rounds,
         }
 
-    if len(executed_records) == 1 and all_tools_run[0] in ("legal.ask", "image.inspect", "cv.review", "accounting.extract", "research.deep") and ctx["last_output_text"]:
+    if len(executed_records) == 1 and all_tools_run[0] in ("legal.ask", "image.inspect", "cv.review", "accounting.extract", "research.deep", "automation.schedule") and ctx["last_output_text"]:
         return {
             "content": ctx["last_output_text"],
             "error": None,

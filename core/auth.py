@@ -197,6 +197,18 @@ def current_user():
     return _open_identity()
 
 
+def identity_for(email):
+    """Danh tính để chạy việc nền (lịch tự động) thay cho chủ của nó: admin chỉ khi email là tài khoản admin thật."""
+    email = str(email or "").strip()
+    if not email:
+        return _open_identity()
+    with _lock:
+        u = _read()["users"].get(email)
+    if u and u.get("status", "active") == "active":
+        return _public(email, u)
+    return _open_identity(email, email.split("@")[0])
+
+
 def can(user, module):
     return True
 

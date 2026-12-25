@@ -96,7 +96,7 @@ class BrainStudioModal {
           <div class="zs-card">
             <div style="min-width:0;flex:1;">
               <div style="font-size:13.5px;color:var(--text-primary);line-height:1.45;">${esc(m.text)}</div>
-              <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">${m.source === 'chat' ? 'Tự học từ Chat' : 'Thêm thủ công'}</div>
+              <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">${m.source === 'auto' ? 'AI tự ghi nhớ từ hội thoại' : m.source === 'chat' ? 'Tự học từ Chat' : m.source === 'tool' ? 'AI lưu theo yêu cầu' : 'Thêm thủ công'}</div>
             </div>
             <button type="button" class="mac-icon-btn" data-del-mem="${esc(m.id)}" title="Xóa ghi nhớ">${svgIcon('trash', 14, 1.8)}</button>
           </div>

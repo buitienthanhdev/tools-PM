@@ -3,6 +3,7 @@
 from datetime import datetime
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -65,6 +66,60 @@ def create_automation(user_dir: str, *, name: str, prompt: str, schedule_type: s
     return item
 
 
+_PART_OF_DAY = {"sáng": "08:00", "trưa": "12:00", "chiều": "17:00", "tối": "20:00", "đêm": "22:00"}
+
+
+def parse_schedule(text: str) -> dict:
+    """Hiểu lịch viết bằng tiếng Việt: 'mỗi sáng 8h', 'hằng ngày lúc 20:30', '7 giờ tối mỗi ngày', 'mỗi 30 phút', 'mỗi 2 tiếng'.
+    Trả {schedule_type, time_hhmm, interval_minutes, task} hoặc {error}. Lịch tuần/tháng chưa hỗ trợ."""
+    t = " ".join(str(text or "").split())
+    low = t.lower()
+    if re.search(r"(mỗi|hằng|hàng)\s+(tuần|tháng|năm)|thứ\s+(hai|ba|tư|năm|sáu|bảy)|chủ nhật", low):
+        return {"error": "Hiện chỉ hẹn được lịch hằng ngày (giờ cố định) hoặc lặp mỗi N phút/giờ, chưa hỗ trợ theo tuần/tháng."}
+    spans = []
+    out = None
+    m = re.search(r"(?:mỗi|cứ)\s+(\d{1,4})\s*(phút|giờ|tiếng|h)\b", low)
+    if m:
+        n = int(m.group(1)) * (1 if m.group(2) == "phút" else 60)
+        out = {"schedule_type": "interval", "time_hhmm": "08:00", "interval_minutes": max(15, min(1440, n))}
+        spans.append(m.span())
+    elif re.search(r"(mỗi|hằng|hàng)\s+(giờ|tiếng)", low):
+        m = re.search(r"(mỗi|hằng|hàng)\s+(giờ|tiếng)", low)
+        out = {"schedule_type": "interval", "time_hhmm": "08:00", "interval_minutes": 60}
+        spans.append(m.span())
+    else:
+        daily = re.search(r"(mỗi|hằng|hàng)\s+(ngày|sáng|trưa|chiều|tối|đêm)|định kỳ|mỗi khi sáng", low)
+        tm = re.search(r"(?:lúc|vào)?\s*(\d{1,2})\s*(?:h|giờ|:)\s*(\d{2})?(?:\s*phút)?\s*(sáng|trưa|chiều|tối|đêm)?", low)
+        if not daily and not tm:
+            return {"error": "Chưa rõ lịch chạy. Ví dụ: 'mỗi sáng 8h …', 'hằng ngày lúc 20:30 …', 'mỗi 30 phút …'."}
+        hhmm = None
+        if tm and 0 <= int(tm.group(1)) <= 23:
+            h, mi = int(tm.group(1)), int(tm.group(2) or 0)
+            pod = tm.group(3) or (daily.group(2) if daily and daily.lastindex and daily.lastindex >= 2 else "")
+            if pod in ("chiều", "tối", "đêm") and h < 12:
+                h += 12
+            if mi <= 59 and h <= 23:
+                hhmm = f"{h:02d}:{mi:02d}"
+                spans.append(tm.span())
+        if not hhmm:
+            pod = daily.group(2) if daily and daily.lastindex and daily.lastindex >= 2 else ""
+            hhmm = _PART_OF_DAY.get(pod, "08:00")
+        if daily:
+            spans.append(daily.span())
+        out = {"schedule_type": "daily", "time_hhmm": hhmm, "interval_minutes": 60}
+    task = t
+    for a, b in sorted(spans, reverse=True):
+        task = task[:a] + " " + task[b:]
+    task = re.sub(r"^\s*(?:hãy|vui lòng|làm ơn|giúp (?:tôi|mình)|nhờ (?:bạn)?|bạn)?\s*"
+                  r"(?:đặt lịch|lên lịch|hẹn giờ|hẹn lịch|tạo lịch|nhắc (?:tôi|mình)|tự động)?\s*(?:để|cho|là|thì|,|:)?\s*",
+                  "", task, flags=re.I)
+    task = re.sub(r"\s+", " ", task).strip(" ,.:-")
+    if len(task) < 4:
+        return {"error": "Chưa rõ cần làm gì theo lịch. Ví dụ: 'mỗi sáng 8h tóm tắt tin tức giá vàng'."}
+    out["task"] = task[:1000]
+    return out
+
+
 def update_automation(user_dir: str, auto_id: str, patch: dict):
     with _lock:
         items = list_automations(user_dir)
@@ -125,7 +180,10 @@ def run_automation_now(app_obj, user_dir: str, auto_id: str, user: dict = None):
             all_files = _r("files", [])
             projects = _r("projects", [])
             proj = next((p for p in projects if p["id"] == target.get("project_id")), None)
-            u = user or {"email": target.get("user_email") or "automation@local", "role": "admin", "status": "active", "modules": []}
+            from core import auth
+
+            # Trước đây mặc định role=admin: lịch của khách/bot sẽ chạy được cả công cụ chỉ dành cho admin.
+            u = user or auth.identity_for(target.get("user_email"))
             model = ws._pick_model(None)
             reg_art = lambda orig, stored, source="ZEROXAI Auto", extra=None: ws._register_workspace_artifact(
                 user_dir, u, orig, stored, project_id=proj["id"] if proj else None, source=source, extra=extra
@@ -141,6 +199,7 @@ def run_automation_now(app_obj, user_dir: str, auto_id: str, user: dict = None):
                 user_dir=user_dir,
                 model=model,
                 register_artifact=reg_art,
+                remember=False,
             )
 
             # Save result into user's conversations.json

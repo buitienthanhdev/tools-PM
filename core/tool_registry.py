@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -1006,6 +1007,12 @@ def _tool_memory_manage(args: dict, ctx: dict):
             "memory": item,
         }
     q = str(args.get("query") or args.get("text") or ctx.get("prompt") or "").strip()
+    if op in ("forget", "delete", "remove"):
+        hit = memory_store.search_memories(udir, query=q, limit=1) if q else []
+        if not hit or not (memory_store._tokens(q) & memory_store._tokens(hit[0].get("text", ""))):
+            return {"ok": False, "error": "Không tìm thấy ký ức nào khớp để xoá."}
+        memory_store.delete_memory(udir, hit[0]["id"])
+        return {"ok": True, "summary": "Đã quên 1 ký ức", "output_text": f"Đã xoá khỏi bộ nhớ dài hạn: `{hit[0]['text']}`"}
     items = memory_store.search_memories(udir, query=q, limit=15) if op == "search" else memory_store.list_memories(udir)[:20]
     out = "\n".join(f"- [{m.get('category', 'note')}] {m.get('text')}" for m in items) or "Chưa có mục ghi nhớ nào."
     return {
@@ -1014,6 +1021,63 @@ def _tool_memory_manage(args: dict, ctx: dict):
         "output_text": out,
         "memories": items,
     }
+
+
+# ── Tool 21b: Nhớ lại hội thoại cũ (giai đoạn 2) ─────────────────
+def _tool_memory_recall_chats(args: dict, ctx: dict):
+    from core import memory_store
+
+    udir = ctx.get("user_dir")
+    if not udir or not memory_store.is_personal(ctx.get("user")):
+        return {"ok": False, "error": "Cần đăng nhập để ZEROXAI lục lại các cuộc trò chuyện cũ của bạn."}
+    q = str(args.get("query") or ctx.get("prompt") or "").strip()
+    hits = memory_store.search_conversations(udir, q, limit=int(args.get("limit") or 4), skip_texts=[ctx.get("prompt")])
+    if not hits:
+        return {"ok": True, "summary": "Không thấy hội thoại cũ nào liên quan",
+                "output_text": "Không tìm thấy cuộc trò chuyện cũ nào khớp với nội dung này."}
+    blocks = []
+    for h in hits:
+        when = time.strftime("%d/%m/%Y %H:%M", time.localtime((h["created_at"] or 0) / 1000)) if h["created_at"] else ""
+        blocks.append(f"### {h['title']} ({when})\nNgười dùng hỏi: {h['question']}\nZEROXAI đã trả lời: {h['answer']}")
+    return {"ok": True, "summary": f"Tìm thấy {len(hits)} đoạn hội thoại cũ liên quan",
+            "output_text": "\n\n".join(blocks), "matches": hits}
+
+
+# ── Tool 21c: Hẹn lịch tác vụ tự động từ khung chat (giai đoạn 2) ──
+def _tool_automation_schedule(args: dict, ctx: dict):
+    from core import automation_runner, memory_store
+
+    udir, user = ctx.get("user_dir"), ctx.get("user") or {}
+    if not udir or not memory_store.is_personal(user):
+        return {"ok": False, "error": "Cần đăng nhập để hẹn lịch tác vụ tự động (lịch chạy bằng tài khoản của bạn)."}
+    op = str(args.get("operation") or "create").lower().strip()
+    items = automation_runner.list_automations(udir)
+    if op == "list":
+        lines = [f"- {a['name']}: " + (f"mỗi {a['interval_minutes']} phút" if a.get("schedule_type") == "interval" else f"hằng ngày {a.get('time_hhmm')}")
+                 + ("" if a.get("enabled") else " (đang tắt)") for a in items]
+        return {"ok": True, "summary": f"{len(items)} tác vụ tự động", "output_text": "\n".join(lines) or "Chưa có tác vụ tự động nào."}
+    if sum(1 for a in items if a.get("enabled")) >= 20:
+        return {"ok": False, "error": "Đã có 20 tác vụ tự động đang bật; hãy tắt/xoá bớt trong mục Tự động hoá."}
+    parsed = automation_runner.parse_schedule(str(args.get("request") or ctx.get("prompt") or ""))
+    task = str(args.get("task") or "").strip() or parsed.get("task") or ""
+    if args.get("time_hhmm") and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(args["time_hhmm"])):
+        parsed = {**parsed, "schedule_type": "daily", "time_hhmm": str(args["time_hhmm"])}
+    elif args.get("interval_minutes"):
+        parsed = {**parsed, "schedule_type": "interval", "interval_minutes": max(15, min(1440, int(args["interval_minutes"])))}
+    if parsed.get("error") and not parsed.get("schedule_type"):
+        return {"ok": False, "error": parsed["error"]}
+    if len(task) < 4:
+        return {"ok": False, "error": "Chưa rõ cần làm gì theo lịch."}
+    item = automation_runner.create_automation(
+        udir, name=str(args.get("name") or task)[:60], prompt=task,
+        schedule_type=parsed["schedule_type"], time_hhmm=parsed.get("time_hhmm", "08:00"),
+        interval_minutes=parsed.get("interval_minutes", 60), project_id=ctx.get("project_id"), user_email=user.get("email", ""),
+    )
+    when = f"mỗi {item['interval_minutes']} phút" if item["schedule_type"] == "interval" else f"hằng ngày lúc {item['time_hhmm']}"
+    return {"ok": True, "summary": f"Đã hẹn lịch: {when}", "automation": item,
+            "output_text": f"Đã tạo tác vụ tự động **{item['name']}**, chạy {when} (giờ máy chủ). "
+                           "Mỗi lần chạy, kết quả được lưu thành một cuộc trò chuyện mới tên '[Auto] …'. "
+                           "Có thể tắt/sửa/xoá trong mục Tự động hoá."}
 
 
 # ── Tool 22: Worldview Multi-Angle Briefing (5 phút chuyện thế giới) ──
@@ -1252,8 +1316,23 @@ TOOLS = {
         "module_id": "chat",
         "permission": None,
         "description": "Ghi nhớ thông tin/quy tắc vào Bộ nhớ dài hạn hoặc tìm kiếm lại ký ức theo ngữ cảnh.",
-        "params": {"operation": "remember|search|list", "text": "nội dung cần nhớ", "query": "từ khóa tìm kiếm"},
+        "params": {"operation": "remember|search|list|forget", "text": "nội dung cần nhớ", "query": "từ khóa tìm kiếm / ký ức cần quên"},
         "handler": _tool_memory_manage,
+    },
+    "memory.recall_chats": {
+        "module_id": "chat",
+        "permission": None,
+        "description": "Lục lại các cuộc trò chuyện CŨ của người dùng (khi họ nhắc 'lần trước', 'hôm qua mình hỏi…', 'nhắc lại…').",
+        "params": {"query": "chủ đề cần nhớ lại"},
+        "handler": _tool_memory_recall_chats,
+    },
+    "automation.schedule": {
+        "module_id": "chat",
+        "permission": None,
+        "description": "Hẹn lịch cho ZEROXAI tự làm một việc định kỳ (hằng ngày lúc HH:MM hoặc mỗi N phút), vd 'mỗi sáng 8h tóm tắt giá vàng'.",
+        "params": {"operation": "create|list", "request": "câu hẹn lịch nguyên văn", "task": "việc cần làm mỗi lần chạy",
+                   "time_hhmm": "HH:MM (hằng ngày)", "interval_minutes": "số phút (lặp)"},
+        "handler": _tool_automation_schedule,
     },
     "worldview.briefing": {
         "module_id": "worldview",

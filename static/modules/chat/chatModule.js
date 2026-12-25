@@ -100,6 +100,7 @@ export const chatModule = {
   _movingConvId: null,
   _liveJobStates: {},
   _liveJobTimers: {},
+  _bgPoll: null,
   _unsub: null,
 
   async render(containerEl) {
@@ -286,6 +287,7 @@ export const chatModule = {
         { signal: this._abortCtrl.signal }
       );
       const am = res?.assistant_message;
+      workspaceStore.runningIds = (workspaceStore.runningIds || []).filter((id) => id !== this._activeId);
       if (am?.artifacts?.length) {
         workspaceStore.loadAll().catch(() => {});
       }
@@ -327,6 +329,8 @@ export const chatModule = {
     const activeProject = active?.project_id ? projects.find((p) => p.id === active.project_id) : null;
     const activeProjectFiles = activeProject ? files.filter((f) => f.project_id === activeProject.id) : [];
     const models = workspaceStore.ollamaModels || [];
+    // Lượt trả lời vẫn chạy nền trên máy chủ (vd: đã tải lại trang giữa chừng)
+    const bgRunning = !this._sending && !!active && (workspaceStore.runningIds || []).includes(active.id);
 
     const renderConvRow = (c, inProject) => `
       <div class="sx-conv-item ${c.id === this._activeId ? 'active' : ''}" data-conv-id="${esc(c.id)}">
@@ -552,12 +556,27 @@ export const chatModule = {
                     <div class="sx-stream-live" id="chatStreamLive" style="display:${this._streamText ? 'block' : 'none'};margin-top:10px;">${this._streamText ? renderMarkdown(this._streamText) + '<span class="sx-stream-caret">▍</span>' : ''}</div>
                   </div>
                 </div>` : ''}
+              ${bgRunning ? `
+                <div class="sx-msg sx-msg-assistant">
+                  <div class="sx-thinking-card">
+                    <div class="sx-thinking-head">
+                      <span style="display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13px;">
+                        <span>ZEROXAI vẫn đang xử lý tin nhắn này</span>
+                        <span class="mac-working-dots" aria-label="Đang làm việc"><i></i><i></i><i></i></span>
+                      </span>
+                      <button type="button" class="btn btn-secondary btn-sm" id="chatBgStop" style="padding:3px 9px;font-size:11.5px;">■ Dừng</button>
+                    </div>
+                    <div class="sx-thinking-steps">
+                      <div class="sx-tstep active"><span class="sx-tstep-dot"></span><span>Câu trả lời sẽ tự hiện khi xong. Có thể đóng trang, kết quả không mất.</span></div>
+                    </div>
+                  </div>
+                </div>` : ''}
             </div>
           </div>
 
           <div class="sx-chat-compose-wrap">
             <form class="sx-composer" id="chatComposer">
-              <textarea id="chatInput" aria-label="Nhắn cho ZEROXAI" placeholder="${activeProject ? `Nhắn cho ZEROXAI trong dự án ${esc(activeProject.name)}…` : 'Nhắn cho ZEROXAI…'}" rows="2" ${this._sending ? 'disabled' : ''}></textarea>
+              <textarea id="chatInput" aria-label="Nhắn cho ZEROXAI" placeholder="${activeProject ? `Nhắn cho ZEROXAI trong dự án ${esc(activeProject.name)}…` : 'Nhắn cho ZEROXAI…'}" rows="2" ${this._sending || bgRunning ? 'disabled' : ''}></textarea>
               <div class="sx-composer-attachments" id="chatAttachList"></div>
               <div class="sx-composer-bar">
                 <div class="sx-composer-tools">
@@ -878,7 +897,22 @@ export const chatModule = {
 
     containerEl.querySelector('#chatStopBtn')?.addEventListener('click', () => {
       this._abortCtrl?.abort();
+      // ngắt kết nối không còn dừng máy chủ (lượt chạy tiếp tục nền) nên phải báo huỷ thật
+      if (this._activeId) workspaceStore.cancelRun(this._activeId);
     });
+    containerEl.querySelector('#chatBgStop')?.addEventListener('click', async () => {
+      await workspaceStore.cancelRun(this._activeId);
+      eventBus.emit('toast:show', { message: 'Đã yêu cầu dừng, ZEROXAI sẽ dừng sau bước đang chạy', type: 'info' });
+    });
+    if (bgRunning && !this._bgPoll) {
+      this._bgPoll = setInterval(async () => {
+        await workspaceStore.refreshConversations();
+        if (!(workspaceStore.runningIds || []).length) {
+          clearInterval(this._bgPoll);
+          this._bgPoll = null;
+        }
+      }, 4000);
+    }
     containerEl.querySelector('#chatComposer')?.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
     input?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
@@ -901,6 +935,8 @@ export const chatModule = {
     this._unsub = null;
     Object.values(this._liveJobTimers).forEach(clearInterval);
     this._liveJobTimers = {};
+    if (this._bgPoll) clearInterval(this._bgPoll);
+    this._bgPoll = null;
     if (this._swarm) {
       this._swarm.unmount();
       this._swarm = null;

@@ -158,12 +158,32 @@ def api_capabilities():
 
 
 # ── Conversations ─────────────────────────────────────────────
+# Lượt trả lời đang chạy nền: (thư mục người dùng, id hội thoại) -> cờ huỷ.
+# Đóng tab/tải lại trang không còn huỷ lượt chạy; câu trả lời vẫn được lưu và hiện ra khi mở lại.
+_RUNS = {}
+_runs_lock = threading.Lock()
+
+
+def _running_ids(udir):
+    with _runs_lock:
+        return [cid for (d, cid) in _RUNS if d == udir]
+
+
 @bp.route("/conversations", methods=["GET"])
 def list_conversations():
     with _lock:
         convs = _read_store("conversations", [])
     convs.sort(key=lambda c: (not c.get("pinned", False), -(c.get("updated_at") or 0)))
-    return jsonify({"conversations": convs})
+    return jsonify({"conversations": convs, "running": _running_ids(_user_dir())})
+
+
+@bp.route("/conversations/<conv_id>/cancel", methods=["POST"])
+def cancel_run(conv_id):
+    with _runs_lock:
+        ev = _RUNS.get((_user_dir(), conv_id))
+    if ev:
+        ev.set()
+    return jsonify({"ok": True, "was_running": bool(ev)})
 
 
 @bp.route("/conversations", methods=["POST"])
@@ -216,6 +236,8 @@ def _prepare_message_turn(conv_id, d):
     attachments = d.get("attachments") or []
     if not content and not attachments:
         return None, (jsonify({"error": "Nội dung tin nhắn trống"}), 400)
+    if conv_id in _running_ids(_user_dir()):
+        return None, (jsonify({"error": "ZEROXAI vẫn đang trả lời tin nhắn trước trong cuộc trò chuyện này."}), 409)
 
     now = int(time.time() * 1000)
     user_msg = {
@@ -330,6 +352,10 @@ def stream_message(conv_id):
     q = queue.Queue()
     cancel_event = threading.Event()
 
+    run_key = (udir, conv_id)
+    with _runs_lock:
+        _RUNS[run_key] = cancel_event
+
     def worker():
         with app_obj.app_context():
             try:
@@ -354,19 +380,20 @@ def stream_message(conv_id):
             except Exception as exc:
                 q.put(("error", {"error": str(exc)}))
             finally:
+                with _runs_lock:
+                    _RUNS.pop(run_key, None)
                 q.put((None, None))
 
     threading.Thread(target=worker, daemon=True).start()
 
     def generate():
-        try:
-            while True:
-                ev, data = q.get()
-                if ev is None:
-                    break
-                yield f"event: {ev}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
-        finally:
-            cancel_event.set()
+        # Trình duyệt ngắt kết nối thì chỉ thôi đẩy sự kiện; lượt chạy tiếp tục và tự lưu câu trả lời.
+        # Muốn dừng thật: POST /conversations/<id>/cancel (nút Dừng).
+        while True:
+            ev, data = q.get()
+            if ev is None:
+                break
+            yield f"event: {ev}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
     return Response(
         stream_with_context(generate()),

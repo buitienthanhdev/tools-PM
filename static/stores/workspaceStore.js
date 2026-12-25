@@ -35,6 +35,7 @@ async function req(url, opts = {}) {
 class WorkspaceStore {
   constructor() {
     this.conversations = [];
+    this.runningIds = []; // hội thoại có lượt trả lời đang chạy nền trên máy chủ
     this.projects = [];
     this.files = [];
     this.capabilities = [];
@@ -66,6 +67,7 @@ class WorkspaceStore {
           req('/api/workspace/files').catch(() => ({ files: [] })),
         ]);
         this.conversations = c.conversations || [];
+        this.runningIds = c.running || [];
         this.projects = p.projects || [];
         this.files = f.files || [];
       } catch {
@@ -80,6 +82,23 @@ class WorkspaceStore {
     }
     this.loaded = true;
     eventBus.emit('workspace:updated');
+  }
+
+  async refreshConversations() {
+    if (!this.isServerBacked()) return;
+    try {
+      const c = await req('/api/workspace/conversations');
+      this.conversations = c.conversations || [];
+      this.runningIds = c.running || [];
+      eventBus.emit('workspace:updated');
+    } catch { /* thử lại ở lần sau */ }
+  }
+
+  async cancelRun(convId) {
+    if (!this.isServerBacked() || !convId) return;
+    try {
+      await req(`/api/workspace/conversations/${encodeURIComponent(convId)}/cancel`, { method: 'POST' });
+    } catch { /* không chặn giao diện */ }
   }
 
   async createConversation({ title = 'Cuộc trò chuyện mới', project_id = null } = {}) {
