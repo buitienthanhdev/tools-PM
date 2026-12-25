@@ -533,3 +533,15 @@ def test_max_ai_beats_hard():
                 break
             turn = caro.other(turn)
     assert wins >= 4
+
+
+def test_autopilot_think_time_varies_like_a_human():
+    import random
+
+    rng = random.Random(7)
+    xs = [api.human_think(10, rng) for _ in range(2000)]
+    assert max(xs) <= 16 and min(xs) >= 1.0  # luôn kịp trong đồng hồ 30 giây
+    buckets = [sum(lo <= x < hi for x in xs) / len(xs) for lo, hi in ((1, 2.5), (2.5, 6), (6, 11), (11, 16.01))]
+    assert all(b > 0.03 for b in buckets) and buckets[1] > 0.4  # lúc nhanh, lúc thường, lúc lâu — không đều
+    assert len({round(x, 1) for x in xs}) > 100
+    assert all(1.2 <= api.human_think(0, rng) <= 3.5 for _ in range(50))

@@ -78,6 +78,21 @@ def _bot_color(r):
     return None
 
 
+def human_think(moves_played, rng=random):
+    """Giây "suy nghĩ" của Trợ lý khi đánh hộ người thật: lúc 2 giây, lúc 5 giây, thỉnh thoảng hơn 10 giây — không đều
+    như máy. Luôn dưới 16 giây (đồng hồ mỗi nước 30 giây)."""
+    if moves_played < 2:
+        return rng.uniform(1.2, 3.5)  # mấy nước mở đầu ai cũng đi nhanh
+    roll = rng.random()
+    if roll < 0.2:
+        return rng.uniform(1.0, 2.5)   # nước dễ thấy
+    if roll < 0.72:
+        return rng.uniform(2.5, 6.0)   # bình thường
+    if roll < 0.94:
+        return rng.uniform(6.0, 11.0)  # cân nhắc
+    return rng.uniform(11.0, 16.0)     # nghĩ lâu hẳn
+
+
 def _maybe_bot(r):
     """Gọi khi giữ _lock: tới lượt máy thì cho máy nghĩ trong luồng riêng (không giữ khoá khi tính)."""
     col = _bot_color(r)
@@ -91,8 +106,11 @@ def _bot_turn(r, version):
     done = False
     try:
         s = r["players"][_actor(r)] or {}
-        # trận đấu trường: chậm hơn cho khán giả kịp xem; đánh hộ thì nghĩ lâu ngắn khác nhau như người thật
-        time.sleep(BOT_DELAY * (random.uniform(3, 7) if s.get("auto") else 2 if r.get("arena") else 1))
+        # trận đấu trường: chậm hơn cho khán giả kịp xem; đánh hộ thì nghĩ lâu ngắn thất thường như người thật
+        if s.get("auto"):
+            time.sleep(human_think(len(r["moves"])) * BOT_DELAY / 0.45)
+        else:
+            time.sleep(BOT_DELAY * (2 if r.get("arena") else 1))
         with _lock:
             if r["version"] != version or _rooms.get(r["code"]) is not r:
                 return
