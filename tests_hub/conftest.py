@@ -12,6 +12,7 @@ os.environ.setdefault("PM_MEMORY_EXTRACT", "0")  # test không chạy model rút
 os.environ.setdefault("PM_WATCHERS", "0")  # test không chạy luồng theo dõi nền
 os.environ.setdefault("PM_BRIEFING", "0")  # test không chạy luồng bản tin nền
 os.environ.setdefault("PM_EVALS", "0")  # test không chạy đo năng lực định kỳ
+os.environ.setdefault("PM_KB_AUTO", "0")  # test không đánh chỉ mục kho tài liệu chạy nền
 
 
 @pytest.fixture(scope="session")

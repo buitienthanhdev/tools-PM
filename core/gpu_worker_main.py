@@ -56,7 +56,27 @@ def _voxcpm(p):
     return {"sr": int(sr), "seed": seed}
 
 
-SERVICES = {"easyocr": _easyocr, "voxcpm": _voxcpm}
+_wcpu = None
+
+
+def _whisper_cpu(p):
+    """Chế độ dịch vụ cho trợ lý giọng nói: Whisper chạy CPU, giữ model trong RAM giữa các câu nói.
+    Câu ngắn trên CPU chỉ vài giây và không phải tranh GPU / đẩy model chat ra khỏi VRAM."""
+    global _wcpu
+    import warnings
+
+    warnings.filterwarnings("ignore")
+    import whisper
+
+    if _wcpu is None:
+        _wcpu = whisper.load_model(p.get("model", "turbo"), device="cpu")
+    decode = dict(p.get("decode") or {})
+    decode["fp16"] = False
+    res = _wcpu.transcribe(p["path"], **decode)
+    return {"text": res.get("text", ""), "language": res.get("language", "unknown")}
+
+
+SERVICES = {"easyocr": _easyocr, "voxcpm": _voxcpm, "whisper_cpu": _whisper_cpu}
 
 
 def serve(kind):

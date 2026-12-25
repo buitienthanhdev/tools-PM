@@ -207,18 +207,18 @@ class WorkspaceStore {
     await this.loadRecipes(true);
   }
 
-  async sendMessageStream(convId, { content, attachments = [], model = null, expert = null, recipe = null }, onEvent = () => {}, { signal = null } = {}) {
+  async sendMessageStream(convId, { content, attachments = [], model = null, expert = null, recipe = null, voice = false }, onEvent = () => {}, { signal = null } = {}) {
     if (!this.isServerBacked()) {
-      return this.sendMessage(convId, { content, attachments, model, expert, recipe });
+      return this.sendMessage(convId, { content, attachments, model, expert, recipe, voice });
     }
     const res = await fetch(`/api/workspace/conversations/${encodeURIComponent(convId)}/stream`, {
       method: 'POST',
       headers: chatHeaders(),
-      body: JSON.stringify({ content, attachments, model, expert, recipe }),
+      body: JSON.stringify({ content, attachments, model, expert, recipe, voice }),
       signal: signal || undefined,
     });
     if (!res.ok || !res.body) {
-      return this.sendMessage(convId, { content, attachments, model, expert, recipe });
+      return this.sendMessage(convId, { content, attachments, model, expert, recipe, voice });
     }
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -262,12 +262,12 @@ class WorkspaceStore {
     return finalPayload;
   }
 
-  async sendMessage(convId, { content, attachments = [], model = null, expert = null, recipe = null }) {
+  async sendMessage(convId, { content, attachments = [], model = null, expert = null, recipe = null, voice = false }) {
     if (this.isServerBacked()) {
       const d = await req(`/api/workspace/conversations/${encodeURIComponent(convId)}/messages`, {
         method: 'POST',
         headers: chatHeaders(),
-        body: JSON.stringify({ content, attachments, model, expert, recipe }),
+        body: JSON.stringify({ content, attachments, model, expert, recipe, voice }),
       });
       this.conversations = this.conversations.map((c) => (c.id === convId ? d.conversation : c));
       eventBus.emit('workspace:updated');

@@ -161,14 +161,15 @@ def _worker_whisper_inner(job_id, audio_path, opts):
         )
         from core import context_bus
 
-        context_bus.publish_standalone(
-            tool="whisper.transcribe",
-            module="whisper",
-            summary=f"Whisper ({model_name}) đã bóc băng âm thanh ({len(full_txt)} ký tự)",
-            output_text=full_txt,
-            owner_email=jobs[job_id].get("owner"),
-            source_label="Whisper Speech AI",
-        )
+        if not opts.get("quiet"):  # lời nói ở chế độ giọng nói đã thành tin nhắn chat, không cần đẩy lên Context Bus
+            context_bus.publish_standalone(
+                tool="whisper.transcribe",
+                module="whisper",
+                summary=f"Whisper ({model_name}) đã bóc băng âm thanh ({len(full_txt)} ký tự)",
+                output_text=full_txt,
+                owner_email=jobs[job_id].get("owner"),
+                source_label="Whisper Speech AI",
+            )
     except Exception as e:
         jobs[job_id].update(
             {
@@ -324,7 +325,7 @@ def split_text_chunks(text, limit=240):
     return [c for c in chunks if c]
 
 
-def _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg, steps=10):
+def _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg, steps=10, quiet=False):
     processed_ref = None
     jobs[job_id].update(
         {
@@ -426,16 +427,17 @@ def _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg, step
         )
         from core import context_bus
 
-        context_bus.publish_standalone(
-            tool="voxcpm.speak",
-            module="voxcpm",
-            summary=f"VoxCPM đã tạo giọng nói ({audio_dur}s)",
-            output_text=text,
-            owner_email=jobs[job_id].get("owner"),
-            stored_filename=fname,
-            orig_filename=fname,
-            source_label="VoxCPM Voice AI",
-        )
+        if not quiet:  # giọng đọc câu trả lời chat: không đẩy lên Context Bus
+            context_bus.publish_standalone(
+                tool="voxcpm.speak",
+                module="voxcpm",
+                summary=f"VoxCPM đã tạo giọng nói ({audio_dur}s)",
+                output_text=text,
+                owner_email=jobs[job_id].get("owner"),
+                stored_filename=fname,
+                orig_filename=fname,
+                source_label="VoxCPM Voice AI",
+            )
     except Exception as e:
         jobs[job_id].update(
             {
@@ -455,10 +457,10 @@ def _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg, step
             pass
 
 
-def worker_voxcpm(job_id, text, control, ref_path, prompt_text, cfg, steps=10):
+def worker_voxcpm(job_id, text, control, ref_path, prompt_text, cfg, steps=10, quiet=False):
     try:
         with gpu.task(f"voxcpm:{job_id}", "voxcpm", on_wait=_gpu_wait_msg(job_id)):
-            _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg, steps)
+            _worker_voxcpm_inner(job_id, text, control, ref_path, prompt_text, cfg, steps, quiet)
     except (gpu.Aborted, gpu.QueueFull) as e:
         jobs[job_id].update(status="cancelled" if isinstance(e, gpu.Aborted) else "failed", message=str(e) or "Đã huỷ.")
 
@@ -538,6 +540,86 @@ def api_voxcpm_generate():
         daemon=True,
     ).start()
     return jsonify({"job_id": job_id, "status": "queued"})
+
+
+# ── API: Trợ lý giọng nói trong chat (nghe bằng Whisper, đọc bằng VoxCPM) ──
+VOICE_MAX_BYTES = 12 * 1024 * 1024
+_VOICE_EXT = {"audio/webm": ".webm", "audio/ogg": ".ogg", "audio/mp4": ".m4a", "audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/x-wav": ".wav"}
+
+
+_stt_svc = gpu_worker.Service("whisper_cpu")
+_stt_idle = {"timer": None}
+STT_IDLE_SECONDS = 600  # 10 phút không ai nói → nhả RAM của Whisper CPU
+
+
+def worker_voice_stt(job_id, audio_path, lang):
+    """Chép lời một câu nói: Whisper CPU giữ sẵn trong RAM (nhanh, không đụng GPU); lỗi thì quay về Whisper GPU."""
+    decode = {"task": "transcribe", "condition_on_previous_text": False,
+              "initial_prompt": "Đây là cuộc trò chuyện bằng Tiếng Việt với trợ lý ZEROXAI."}
+    if lang in ("vi", "en"):
+        decode["language"] = lang
+    jobs[job_id].update(status="processing", progress=40, message="Đang chép lời…")
+    try:
+        t = _stt_idle["timer"]
+        if t:
+            t.cancel()
+        res = _stt_svc.call({"path": audio_path, "model": "turbo", "decode": decode}, timeout=120)
+        jobs[job_id].update(status="completed", progress=100, message="Xong",
+                            result={"text": (res.get("text") or "").strip(), "language": res.get("language"), "engine": "whisper-cpu"})
+        try:
+            os.remove(audio_path)
+        except OSError:
+            pass
+    except Exception as e:
+        print(f"[voice] Whisper CPU lỗi, dùng GPU: {e}")
+        worker_whisper(job_id, audio_path, {"model": "turbo", "language": lang, "task": "transcribe", "quiet": True})
+    finally:
+        t = threading.Timer(STT_IDLE_SECONDS, _stt_svc.stop)
+        t.daemon = True
+        _stt_idle["timer"] = t
+        t.start()
+
+
+@bp.route("/api/voice/listen", methods=["POST"])
+def api_voice_listen():
+    """Một câu nói (≤ ~60 giây) → tác vụ Whisper; trình duyệt hỏi /api/job/<id> lấy chữ."""
+    f = request.files.get("audio")
+    if not f:
+        return jsonify({"error": "Thiếu đoạn ghi âm"}), 400
+    data = f.read(VOICE_MAX_BYTES + 1)
+    if len(data) > VOICE_MAX_BYTES:
+        return jsonify({"error": "Đoạn ghi âm quá dài — nói ngắn hơn 1 phút mỗi lần."}), 413
+    if len(data) < 800:
+        return jsonify({"error": "Không nghe thấy gì."}), 400
+    ext = Path(f.filename or "").suffix.lower()
+    if ext not in AUDIO_EXTS:
+        ext = _VOICE_EXT.get((f.mimetype or "").split(";")[0].strip().lower(), ".webm")
+    lang = request.form.get("language", "auto")
+    job_id = new_job("Đang nghe…")
+    save_path = str(UPLOAD_DIR / f"voice_{job_id}{ext}")
+    with open(save_path, "wb") as out:
+        out.write(data)
+    threading.Thread(target=worker_voice_stt, args=(job_id, save_path, lang if lang in ("vi", "en") else "auto"), daemon=True).start()
+    return jsonify({"job_id": job_id, "status": "queued"})
+
+
+@bp.route("/api/voice/speak", methods=["POST"])
+def api_voice_speak():
+    """Câu trả lời Markdown → lời đọc gọn → VoxCPM. part=0 là phần đầu ngắn (phát sớm), part=1 phần còn lại."""
+    from core import voice
+
+    d = request.get_json(silent=True) or {}
+    parts = voice.split_parts(voice.speech_text(d.get("text")))
+    try:
+        part = int(d.get("part") or 0)
+    except (TypeError, ValueError):
+        part = 0
+    if not parts or not 0 <= part < len(parts):
+        return jsonify({"error": "Không có nội dung để đọc"}), 400
+    job_id = new_job("Đang chuẩn bị giọng đọc…")
+    threading.Thread(target=worker_voxcpm, args=(job_id, parts[part], voice.VOICE_CONTROL, "", "", 2.0, 8),
+                     kwargs={"quiet": True}, daemon=True).start()
+    return jsonify({"job_id": job_id, "text": parts[part], "part": part, "parts": len(parts)})
 
 
 # ── API: VoxCPM Info ─────────────────────────────────────────

@@ -112,6 +112,10 @@ def _register_workspace_artifact(udir: str, user: dict, orig_name: str, stored_n
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(items[:200], f, ensure_ascii=False, indent=1)
         os.replace(tmp, fp_store)
+    if item["kind"] == "document":
+        from core import knowledge
+
+        knowledge.kick(udir)  # bộ não tài liệu: tệp mới tự vào kho, hỏi được ngay sau vài giây
     return item
 
 
@@ -303,6 +307,7 @@ def _prepare_message_turn(conv_id, d):
         "expert": str(d.get("expert") or "").strip()[:60] or None,
         "recipe": str(d.get("recipe") or "").strip()[:60] or None,
         "arena_key": (request.headers.get("X-Arena-Key") or "").strip()[:80] or None,
+        "voice": bool(d.get("voice")),
     }, None
 
 
@@ -368,6 +373,7 @@ def send_message(conv_id):
         expert=turn["expert"],
         recipe=turn["recipe"],
         arena_key=turn["arena_key"],
+        voice=turn["voice"],
     )
     assistant_msg, conv = _persist_assistant_message(udir, conv_id, agent_res, turn["model"])
     return jsonify({"user_message": turn["user_msg"], "assistant_message": assistant_msg, "conversation": conv})
@@ -416,6 +422,7 @@ def stream_message(conv_id):
                     expert=turn["expert"],
                     recipe=turn["recipe"],
                     arena_key=turn["arena_key"],
+                    voice=turn["voice"],
                 )
                 assistant_msg, conv = _persist_assistant_message(udir, conv_id, agent_res, turn["model"])
                 q.put(("final", {"user_message": turn["user_msg"], "assistant_message": assistant_msg, "conversation": conv}))

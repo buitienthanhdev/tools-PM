@@ -16,7 +16,7 @@ from pathlib import Path
 
 from flask import current_app
 
-from core import auth, brain, context_bus, experts, llm, memory_store, project_rag, reach, recipes, skills_loader, tool_registry
+from core import auth, brain, context_bus, experts, knowledge, llm, memory_store, project_rag, reach, recipes, skills_loader, tool_registry
 from core.jobs import UPLOAD_DIR
 
 LEGAL_KEYWORDS = (
@@ -133,6 +133,12 @@ def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
     # 1a01. Bản tin tổng hợp: xem ngay / bật–tắt bản tin mỗi sáng (đứng trước hẹn lịch vì câu hay có "mỗi sáng")
     if not attachments and re.search(r"\bbản tin\b", p) and not re.search(r"viết|soạn|mẫu|cách làm", p):
         return [{"tool": "briefing.manage", "args": {"request": prompt}}]
+
+    # 1a015. Kho tài liệu riêng: "trong tài liệu của tôi …", "file nào nói về …", "ghi chú: …", "kho tài liệu của tôi có gì"
+    if not attachments:
+        kb_op = knowledge.intent(prompt)
+        if kb_op:
+            return [{"tool": "kb.ask", "args": {"question": prompt, "operation": kb_op}}]
 
     # 1a02. Quản lý mục theo dõi bằng lời ("xoá theo dõi VinFast" — xoá là thao tác L2, sẽ chờ người dùng duyệt)
     if not attachments:
@@ -519,6 +525,12 @@ _AGENT_META = {
 }
 
 
+# Chế độ giọng nói: câu trả lời sẽ được VoxCPM đọc to → ngắn, nói được thành lời
+VOICE_RULE = ("\n\n=== NGƯỜI DÙNG ĐANG NÓI CHUYỆN BẰNG GIỌNG NÓI ===\nCâu trả lời sẽ được đọc to. Trả lời ngắn gọn như đang nói chuyện: "
+              "2–4 câu, câu chính trước; không bảng, không khối code, hạn chế gạch đầu dòng; viết số và đơn vị cho dễ đọc. "
+              "Nếu cần chi tiết dài, nói ý chính rồi mời người dùng xem thêm trên màn hình.")
+
+
 def run_agent(**kw):
     """Chạy Agent rồi ghi lượt trả lời vào Brain (để người dùng chấm 👍/👎 và AI rút kinh nghiệm)."""
     import time as _time
@@ -563,6 +575,7 @@ def _run_agent_inner(
     expert=None,
     recipe=None,
     arena_key=None,
+    voice=False,
 ):
     """Execute the multi-round ZEROXAI ReAct Agent loop and return assistant message fields."""
     emit = on_event or (lambda _ev, _data: None)
@@ -841,7 +854,7 @@ def _run_agent_inner(
             "plan_steps": plan_steps,
         }
 
-    if len(executed_records) == 1 and all_tools_run[0] in ("legal.ask", "image.inspect", "cv.review", "accounting.extract", "research.deep", "automation.schedule", "watch.manage", "games.arena_autoplay", "briefing.manage") and ctx["last_output_text"]:
+    if len(executed_records) == 1 and all_tools_run[0] in ("legal.ask", "image.inspect", "cv.review", "accounting.extract", "research.deep", "automation.schedule", "watch.manage", "games.arena_autoplay", "briefing.manage", "kb.ask") and ctx["last_output_text"]:
         return {
             "content": ctx["last_output_text"],
             "error": None,
@@ -871,6 +884,15 @@ def _run_agent_inner(
                 lines.append(f"--- [{sn['file_name']}] ---\n{sn['text']}")
         project_block = "\n".join(lines)
 
+    # Kho tài liệu riêng: câu hỏi thường mà kho có đoạn khớp mạnh → tự chèn kèm trích dẫn trang (không cần lệnh tra kho)
+    kb_block = ""
+    if not project and not attachments and not observations:
+        kb_block, kb_hits = knowledge.ground_block(user_dir, prompt, all_files)
+        if kb_hits:
+            label = f"Tra kho tài liệu riêng: {len(kb_hits)} đoạn khớp ({', '.join(dict.fromkeys(h['name'] for h in kb_hits))[:80]})"
+            execution_steps.append(label)
+            emit("step_done", {"label": label})
+
     mem_block = memory_store.format_for_prompt(user_dir, query=prompt)
     brain_block, _brain_ids = brain.format_for_prompt(user, prompt, tools=all_tools_run)
     ctx["brain_lesson_ids"] = list(dict.fromkeys((ctx.get("brain_lesson_ids") or []) + _brain_ids))
@@ -892,7 +914,9 @@ def _run_agent_inner(
         + skill_block
         + (experts.prompt_block(chosen_expert) if chosen_expert else "")
         + project_block
+        + kb_block
         + obs_block
+        + (VOICE_RULE if voice else "")
     )
 
     # Auto-attach base64 images to the latest user turn if any image is attached (Native Vision AI!)

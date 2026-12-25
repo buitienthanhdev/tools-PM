@@ -48,6 +48,11 @@ FAST_PATH_CASES = [
     ("bản tin hôm nay có gì", "briefing.manage"),
     ("bật bản tin mỗi sáng 6h30 về AI, chứng khoán", "briefing.manage"),
     ("viết bản tin nội bộ công ty tháng này", None),
+    ("trong tài liệu của tôi có nói gì về hợp đồng thuê nhà không", "kb.ask"),
+    ("file nào nói về bảo hiểm xã hội", "kb.ask"),
+    ("ghi chú: họp khách hàng ABC dời sang thứ 6", "kb.ask"),
+    ("kho tài liệu của tôi có gì", "kb.ask"),
+    ("viết tài liệu hướng dẫn sử dụng phần mềm", None),
     ("tìm trên mạng lịch nghỉ tết 2027", "web.search"),
     ("giá vàng hôm nay bao nhiêu", "web.search"),
     # Không có fast path → LLM tự lập kế hoạch

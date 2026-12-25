@@ -16,6 +16,7 @@ import { svgIcon } from '../../components/icons.js';
 import { agentStage } from '../../components/agentStage.js';
 import { brainStudioModal } from '../../components/brainStudioModal.js';
 import { SwarmWorkspace } from '../../components/swarmWorkspace.js';
+import { VoiceMode, VOICE_LABELS } from './voiceMode.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -32,6 +33,7 @@ function renderMarkdown(raw) {
 
   const inline = (line) =>
     esc(line)
+      .replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
@@ -194,8 +196,9 @@ export const chatModule = {
     this._liveJobTimers[liveJob.id] = setInterval(poll, 1500);
   },
 
-  async _dispatchMessage(containerEl, content, attachments = []) {
-    if ((!content && !attachments.length) || this._sending) return;
+  async _dispatchMessage(containerEl, content, attachments = [], { voice = false } = {}) {
+    if ((!content && !attachments.length) || this._sending) return null;
+    let am = null;
     if (!this._activeId) {
       const conv = await workspaceStore.createConversation({ project_id: null });
       this._activeId = conv.id;
@@ -221,7 +224,7 @@ export const chatModule = {
       this._recipe = ''; // quy trình chỉ áp cho lần gửi này
       const res = await workspaceStore.sendMessageStream(
         this._activeId,
-        { content, attachments, model: modelSel, expert: this._expert || null, recipe: recipeSlug },
+        { content, attachments, model: modelSel, expert: this._expert || null, recipe: recipeSlug, voice },
         (ev, data) => {
           if (ev === 'token') {
             this._streamText += (data.t || '');
@@ -290,7 +293,7 @@ export const chatModule = {
         },
         { signal: this._abortCtrl.signal }
       );
-      const am = res?.assistant_message;
+      am = res?.assistant_message || null;
       workspaceStore.runningIds = (workspaceStore.runningIds || []).filter((id) => id !== this._activeId);
       if (am?.artifacts?.length) {
         workspaceStore.loadAll().catch(() => {});
@@ -319,9 +322,41 @@ export const chatModule = {
       const stream = containerEl.querySelector('#chatStream');
       if (stream) stream.scrollTop = stream.scrollHeight;
     }
+    return am;
+  },
+
+  // ── Trợ lý giọng nói: cập nhật thanh trạng thái tại chỗ (không vẽ lại cả trang khi đang nghe) ──
+  _ensureVoice(containerEl) {
+    if (!this._voice) {
+      this._voice = new VoiceMode({
+        send: async (text) => {
+          const am = await this._dispatchMessage(this._container || containerEl, text, [], { voice: true });
+          return am?.content || null;
+        },
+        onState: (_state, extra, isError) => {
+          if (isError && extra) eventBus.emit('toast:show', { message: extra, type: 'error' });
+          this._paintVoice(this._container || containerEl);
+        },
+      });
+    }
+    return this._voice;
+  },
+
+  _paintVoice(containerEl) {
+    const v = this._voice;
+    const vs = v?.state || 'idle';
+    const hf = !!v?.handsFree;
+    const bar = containerEl?.querySelector('#chatVoiceBar');
+    if (bar) bar.style.display = vs !== 'idle' || hf ? 'flex' : 'none';
+    const st = containerEl?.querySelector('#chatVoiceStatus');
+    if (st) st.textContent = VOICE_LABELS[vs] || (hf ? '🎧 Rảnh tay đang bật' : '');
+    containerEl?.querySelector('#chatMicBtn')?.classList.toggle('is-live', vs === 'listening');
+    const hb = containerEl?.querySelector('#chatHandsFreeBtn');
+    if (hb) hb.classList.toggle('is-on', hf);
   },
 
   _draw(containerEl) {
+    this._container = containerEl;
     const q = this._search.trim().toLowerCase();
     const allConvs = workspaceStore.conversations;
     const matchConv = (c) => !q || (c.title || '').toLowerCase().includes(q);
@@ -589,10 +624,21 @@ export const chatModule = {
             <form class="sx-composer" id="chatComposer">
               <textarea id="chatInput" aria-label="Nhắn cho ZEROXAI" placeholder="${activeProject ? `Nhắn cho ZEROXAI trong dự án ${esc(activeProject.name)}…` : 'Nhắn cho ZEROXAI…'}" rows="2" ${this._sending || bgRunning ? 'disabled' : ''}></textarea>
               <div class="sx-composer-attachments" id="chatAttachList"></div>
+              <div class="sx-voice-bar" id="chatVoiceBar" style="display:${(this._voice?.state || 'idle') !== 'idle' || this._voice?.handsFree ? 'flex' : 'none'};">
+                <span class="sx-voice-dot"></span>
+                <span id="chatVoiceStatus">${esc(VOICE_LABELS[this._voice?.state || 'idle'] || (this._voice?.handsFree ? '🎧 Rảnh tay đang bật' : ''))}</span>
+                <select id="chatVoiceTts" class="sx-composer-select" title="Cách đọc câu trả lời">
+                  ${[['voxcpm', '🔊 Giọng AI (VoxCPM)'], ['browser', '⚡ Giọng máy (nhanh)'], ['off', '🔇 Không đọc']].map(([k, l]) => `<option value="${k}" ${(this._voice?.tts || localStorage.getItem('zx_voice_tts') || 'voxcpm') === k ? 'selected' : ''}>${l}</option>`).join('')}
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" id="chatVoiceStop" style="padding:3px 9px;font-size:11.5px;">■ Tắt giọng nói</button>
+              </div>
               <div class="sx-composer-bar">
                 <div class="sx-composer-tools">
                   <input type="file" id="chatFileInput" multiple hidden />
                   <button type="button" class="mac-icon-btn" id="chatAttachBtn" title="Đính kèm tệp">${svgIcon('paperclip', 16, 1.9)}</button>
+                  ${VoiceMode.supported() ? `
+                  <button type="button" class="mac-icon-btn sx-mic-btn ${this._voice?.state === 'listening' ? 'is-live' : ''}" id="chatMicBtn" title="Nói với ZEROXAI — nói xong ngừng một nhịp là tự gửi (Whisper nghe, VoxCPM đọc trả lời)">${svgIcon('whisper', 16, 1.9)}</button>
+                  <button type="button" class="btn btn-secondary btn-sm sx-handsfree-btn ${this._voice?.handsFree ? 'is-on' : ''}" id="chatHandsFreeBtn" title="Rảnh tay: trò chuyện bằng giọng nói liên tục, bấm lần nữa để tắt" style="padding:4px 9px;font-size:11.5px;">🎧 Rảnh tay</button>` : ''}
                   <button type="button" class="btn btn-secondary btn-sm" id="chatSwarmModeBtn" title="Bật để giao mục tiêu cho cả đội Multi-Agent (Canvas · Browser · Code)" style="padding:4px 9px;font-size:11.5px;${this._swarmMode ? 'border-color:var(--accent-primary);color:var(--accent-primary);background:var(--accent-tint);' : ''}">
                     ⚡ Chế độ Đội Agent
                   </button>
@@ -937,6 +983,10 @@ export const chatModule = {
         }
       }, 4000);
     }
+    containerEl.querySelector('#chatMicBtn')?.addEventListener('click', () => this._ensureVoice(containerEl).toggleMic());
+    containerEl.querySelector('#chatHandsFreeBtn')?.addEventListener('click', () => this._ensureVoice(containerEl).toggleHandsFree());
+    containerEl.querySelector('#chatVoiceStop')?.addEventListener('click', () => this._voice?.stop());
+    containerEl.querySelector('#chatVoiceTts')?.addEventListener('change', (e) => this._ensureVoice(containerEl).setTts(e.target.value));
     containerEl.querySelector('#chatExpertSel')?.addEventListener('change', (e) => { this._expert = e.target.value; });
     containerEl.querySelector('#chatRecipeSel')?.addEventListener('change', (e) => {
       this._recipe = e.target.value;
@@ -988,6 +1038,9 @@ export const chatModule = {
 
   unmount(containerEl) {
     document.body.classList.remove('route-chat');
+    this._voice?.stop();
+    this._voice = null;
+    this._container = null;
     if (this._unsub) this._unsub();
     this._unsub = null;
     Object.values(this._liveJobTimers).forEach(clearInterval);
