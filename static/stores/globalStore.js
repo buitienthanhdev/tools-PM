@@ -118,13 +118,14 @@ class GlobalStore {
     eventBus.emit('recent:changed', this.state.recentRoutes);
   }
 
-  addNotification({ title, body = '', type = 'info', route = null }) {
+  addNotification({ title, body = '', type = 'info', route = null, conv = null }) {
     const item = {
       id: 'n_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       title,
       body,
       type,
       route,
+      conv, // id cuộc trò chuyện để mở thẳng khi bấm (thông báo từ máy chủ)
       read: false,
       created_at: Date.now(),
     };

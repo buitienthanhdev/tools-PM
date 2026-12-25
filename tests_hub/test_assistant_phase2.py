@@ -123,8 +123,7 @@ def test_parse_schedule(text, kind, when, task):
     assert (r["time_hhmm"] if kind == "daily" else r["interval_minutes"]) == when
 
 
-def test_parse_schedule_rejects_weekly_and_empty_task():
-    assert "tuần" in automation_runner.parse_schedule("mỗi tuần gửi báo cáo")["error"]
+def test_parse_schedule_rejects_empty_task():
     assert "error" in automation_runner.parse_schedule("mỗi ngày")
 
 

@@ -46,7 +46,7 @@ export function initNotificationCenter(containerEl) {
             </div>`).join('')}
 
           ${notifs.length ? notifs.map((n) => `
-            <div class="mac-notif-item ${n.read ? '' : 'unread'}" data-notif-id="${esc(n.id)}" data-notif-route="${esc(n.route || '')}">
+            <div class="mac-notif-item ${n.read ? '' : 'unread'}" data-notif-id="${esc(n.id)}" data-notif-route="${esc(n.route || '')}" data-notif-conv="${esc(n.conv || '')}">
               <div style="display:flex;justify-content:space-between;gap:8px;font-weight:600;font-size:12.5px;">
                 <span>${esc(n.title)}</span>
                 <small style="color:var(--text-muted);font-weight:400;">${relTime(n.created_at)}</small>
@@ -72,6 +72,7 @@ export function initNotificationCenter(containerEl) {
     containerEl.querySelectorAll('.mac-notif-item').forEach((el) => {
       el.addEventListener('click', () => {
         if (el.dataset.notifId) globalStore.markNotificationRead(el.dataset.notifId);
+        if (el.dataset.notifConv) sessionStorage.setItem('sonxit_open_conv', el.dataset.notifConv); // chatModule mở đúng hội thoại
         if (el.dataset.notifRoute) router.navigate(el.dataset.notifRoute);
         open = false;
         render();

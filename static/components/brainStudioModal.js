@@ -8,6 +8,14 @@ import { workspaceStore } from '../stores/workspaceStore.js';
 
 const esc = (s) => String(s || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 
+const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+function scheduleLabel(a) {
+  if (a.schedule_type === 'interval') return `Mỗi ${a.interval_minutes} phút`;
+  if (a.schedule_type === 'weekly') return `${(a.weekdays || [0]).map((d) => WEEKDAYS[d]).join(', ')} hằng tuần ${a.time_hhmm}`;
+  if (a.schedule_type === 'monthly') return `${Number(a.day_of_month) >= 31 ? 'Ngày cuối' : `Ngày ${a.day_of_month || 1}`} hằng tháng ${a.time_hhmm}`;
+  return `Hằng ngày ${a.time_hhmm}`;
+}
+
 async function apiJson(url, opts = {}) {
   const r = await fetch(url, opts);
   const d = await r.json().catch(() => ({}));
@@ -200,6 +208,8 @@ class BrainStudioModal {
           <input class="zs-input" id="zsAutoName" placeholder="Tên lịch (vd: Điểm tin sáng 8h)" required />
           <select class="zs-input" id="zsAutoType" style="max-width:140px;">
             <option value="daily">Hằng ngày</option>
+            <option value="weekly">Hằng tuần</option>
+            <option value="monthly">Hằng tháng</option>
             <option value="interval">Mỗi N phút</option>
           </select>
           <input class="zs-input" id="zsAutoTime" value="08:00" placeholder="08:00" style="max-width:100px;" />
@@ -207,6 +217,12 @@ class BrainStudioModal {
             <option value="">Không gắn dự án</option>
             ${projects.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}
           </select>
+        </div>
+        <div class="zs-form-row" id="zsAutoWeek" style="display:none;gap:10px;flex-wrap:wrap;font-size:12.5px;">
+          ${WEEKDAYS.map((w, i) => `<label style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" value="${i}" ${i === 0 ? 'checked' : ''} /> ${w}</label>`).join('')}
+        </div>
+        <div class="zs-form-row" id="zsAutoMonth" style="display:none;align-items:center;gap:8px;font-size:12.5px;">
+          Ngày <input class="zs-input" id="zsAutoDom" type="number" min="1" max="31" value="1" style="max-width:80px;" /> mỗi tháng (31 = ngày cuối tháng)
         </div>
         <textarea class="zs-textarea" id="zsAutoPrompt" placeholder="Lệnh giao cho ZEROXAI (vd: Tìm kiếm trên mạng tin tức công nghệ AI mới nhất hôm nay rồi tóm tắt 5 ý chính)" required></textarea>
         <div style="display:flex;justify-content:flex-end;">
@@ -219,7 +235,7 @@ class BrainStudioModal {
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <strong style="font-size:13.5px;">${esc(a.name)}</strong>
               <span class="mac-badge ${a.enabled ? 'mac-badge-blue' : ''}" style="font-size:10.5px;">
-                ${a.schedule_type === 'daily' ? `Hằng ngày ${esc(a.time_hhmm)}` : `Mỗi ${a.interval_minutes} phút`}
+                ${esc(scheduleLabel(a))}
               </span>
               ${a.last_status ? `<span class="mac-badge ${a.last_status === 'ok' ? 'mac-badge-green' : ''}" style="font-size:10.5px;">Lần cuối: ${a.last_status === 'ok' ? 'Thành công' : 'Lỗi'}</span>` : ''}
             </div>
@@ -379,6 +395,15 @@ class BrainStudioModal {
     });
 
     // Automation handlers
+    this._el.querySelector('#zsAutoType')?.addEventListener('change', (e) => {
+      const t = e.target.value;
+      this._el.querySelector('#zsAutoWeek').style.display = t === 'weekly' ? 'flex' : 'none';
+      this._el.querySelector('#zsAutoMonth').style.display = t === 'monthly' ? 'flex' : 'none';
+      const timeEl = this._el.querySelector('#zsAutoTime');
+      timeEl.placeholder = t === 'interval' ? 'số phút' : '08:00';
+      if (t === 'interval' && timeEl.value.includes(':')) timeEl.value = '60';
+      if (t !== 'interval' && !timeEl.value.includes(':')) timeEl.value = '08:00';
+    });
     this._el.querySelector('#zsAutoForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const name = this._el.querySelector('#zsAutoName')?.value?.trim();
@@ -386,6 +411,8 @@ class BrainStudioModal {
       const timeVal = this._el.querySelector('#zsAutoTime')?.value?.trim() || '08:00';
       const project_id = this._el.querySelector('#zsAutoProj')?.value || null;
       const prompt = this._el.querySelector('#zsAutoPrompt')?.value?.trim();
+      const weekdays = [...this._el.querySelectorAll('#zsAutoWeek input:checked')].map((c) => Number(c.value));
+      const day_of_month = parseInt(this._el.querySelector('#zsAutoDom')?.value, 10) || 1;
       if (!name || !prompt) return;
       try {
         await apiJson('/api/workspace/automations', {
@@ -395,8 +422,10 @@ class BrainStudioModal {
             name,
             prompt,
             schedule_type,
-            time_hhmm: schedule_type === 'daily' ? timeVal : '08:00',
+            time_hhmm: schedule_type === 'interval' ? '08:00' : timeVal,
             interval_minutes: schedule_type === 'interval' ? (parseInt(timeVal, 10) || 60) : 60,
+            weekdays,
+            day_of_month,
             project_id,
           }),
         });

@@ -51,11 +51,16 @@ def _maybe_append_exports(steps: list, p: str, default_word_title: str = "Báo c
 _SCHED_EXPLICIT = re.compile(
     r"đặt lịch|lên lịch|hẹn giờ|hẹn lịch|tạo lịch tự động|tác vụ định kỳ|chạy định kỳ|tự động (?:mỗi|hằng|hàng)|"
     r"nhắc (?:tôi|mình).*(?:mỗi|hằng|hàng) (?:sáng|trưa|chiều|tối|ngày)|(?:mỗi|hằng|hàng) (?:sáng|trưa|chiều|tối|ngày).*nhắc (?:tôi|mình)")
+_WD = r"(?:thứ\s*(?:hai|ba|tư|năm|sáu|bảy|[2-7])|chủ\s*nhật)"
+_WDS = _WD + r"(?:\s*(?:và|,)\s*" + _WD + r")*"
+# Thứ/ngày trong tháng chỉ tính là lịch khi có "mỗi/hằng/hàng" ("thứ 2 kiểm tra file giúp tôi" là việc một lần)
 _SCHED_LEAD = re.compile(
-    r"^(?:hãy\s+|nhờ\s+|bạn\s+)?(?:nhắc\s+(?:tôi|mình)\s+)?"
-    r"(?:(?:mỗi|hằng|hàng)\s+(?:sáng|trưa|chiều|tối|đêm|ngày|giờ|tiếng)|(?:mỗi|cứ)\s+\d+\s*(?:phút|giờ|tiếng))"
+    r"^(?:hãy\s+|nhờ\s+|bạn\s+)?(?:nhắc\s+(?:tôi|mình)\s+)?(?:vào\s+)?"
+    r"(?:(?:mỗi|hằng|hàng)\s+(?:sáng|trưa|chiều|tối|đêm|ngày|giờ|tiếng|tuần|tháng)|(?:mỗi|cứ)\s+\d+\s*(?:phút|giờ|tiếng)"
+    r"|mỗi\s+" + _WDS + r"|" + _WDS + r"\s+(?:hằng|hàng|mỗi)\s+tuần|ngày\s*\d{1,2}\s+(?:hằng|hàng|mỗi)\s+tháng"
+    r"|(?:đầu|cuối)\s+(?:mỗi|hằng|hàng)\s+tháng|mỗi\s+cuối\s+tuần)"
     r"(?:\s+(?:lúc|vào)?\s*\d{1,2}\s*(?:h|giờ|:)\s*\d{0,2}(?:\s*phút)?)?\s*(?:sáng|trưa|chiều|tối)?\s*,?\s*"
-    r"(?:hãy\s+|bạn\s+|zeroxai\s+|thì\s+)?(?:nhắc|tóm tắt|gửi|báo cáo|kiểm tra|tổng hợp|cập nhật|tìm|theo dõi|phân tích|đọc|viết|lấy|xem|tra|soạn|lập|thống kê|check)")
+    r"(?:hãy\s+|bạn\s+|zeroxai\s+|thì\s+)?(?:nhắc|tóm tắt|gửi|báo cáo|kiểm tra|tổng hợp|cập nhật|tìm|theo dõi|phân tích|đọc|viết|lấy|xem|tra|soạn|lập|thống kê|check|gợi ý|tổng kết)")
 
 
 def _is_schedule_request(p: str) -> bool:

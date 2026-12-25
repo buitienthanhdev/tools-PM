@@ -219,6 +219,35 @@ async function applyManifest() {
   }
 }
 
+// Thông báo phía máy chủ: lịch tự động chạy xong, câu trả lời chạy nền xong lúc người dùng đã đóng trang.
+const SRV_NOTIF_KEY = 'sonxit_srv_notif_since';
+
+async function pollServerNotifications() {
+  try {
+    const since = localStorage.getItem(SRV_NOTIF_KEY);
+    const d = await (await fetch(`/api/workspace/notifications?since=${since || '9000000000000000'}`)).json();
+    if (!since) { // lần đầu: chỉ lấy mốc giờ máy chủ, không dội thông báo cũ
+      localStorage.setItem(SRV_NOTIF_KEY, String(d.now || Date.now()));
+      return;
+    }
+    const items = (d.notifications || []).slice().reverse(); // cũ trước, để cái mới nhất nằm trên cùng chuông
+    if (!items.length) return;
+    items.forEach((n) => globalStore.addNotification({
+      title: n.title, body: n.body, type: n.kind === 'error' ? 'error' : 'success',
+      route: n.conv_id ? '/chat' : null, conv: n.conv_id || null,
+    }));
+    localStorage.setItem(SRV_NOTIF_KEY, String(Math.max(...items.map((n) => n.created_at || 0))));
+    eventBus.emit('toast:show', { message: items.length > 1 ? `${items.length} thông báo mới từ ZEROXAI` : items[0].title, type: 'info' });
+    workspaceStore.refreshConversations();
+  } catch { /* thử lại ở lần sau */ }
+}
+
+function startServerNotificationPoll() {
+  pollServerNotifications();
+  setInterval(() => { if (!document.hidden) pollServerNotifications(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollServerNotifications(); });
+}
+
 async function boot() {
   console.log('[SONXIT] Booting macOS-inspired AI Workspace...');
 
@@ -277,6 +306,7 @@ async function boot() {
   if (dockMount) renderDock(dockMount);
   if (cmdMount) initCommandPalette(cmdMount);
   if (notifMount) initNotificationCenter(notifMount);
+  startServerNotificationPoll();
   if (shortcutsMount) initShortcutsModal(shortcutsMount);
 
   bindGlobalKeyboardShortcuts();

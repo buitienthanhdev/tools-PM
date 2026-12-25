@@ -137,6 +137,8 @@ def _seed_admin():
 OPEN_USER_EMAIL = "open@sonxit.io.vn"
 OPEN_USER_NAME = "Open AI & Guest"
 AGENT_SLUG_RE = re.compile(r"[^a-z0-9._-]+")
+OPEN_DOMAIN = "@open.sonxit.io.vn"  # khách theo trình duyệt (guest-…) và bot (agent-…): không phải tài khoản thật
+GUEST_ID_RE = re.compile(r"^[a-f0-9]{16}$")
 
 
 def _open_identity(email=OPEN_USER_EMAIL, name=OPEN_USER_NAME):
@@ -194,7 +196,21 @@ def current_user():
         if u:
             return _public(email, u)
         return _open_identity(email, email.split("@")[0])
+    # Khách trên trình duyệt: mỗi trình duyệt một không gian riêng (cookie phiên, cấp ở /api/auth/me khi trang khởi động).
+    # Bot/API không giữ cookie vẫn dùng danh tính mở chung như trước.
+    try:
+        gid = session.get("guest_id")
+    except RuntimeError:
+        gid = None
+    if gid and GUEST_ID_RE.match(str(gid)):
+        return _open_identity(f"guest-{gid}{OPEN_DOMAIN}", "Khách")
     return _open_identity()
+
+
+def is_account(user):
+    """Tài khoản đăng ký thật (không phải khách, bot hay danh tính mở dùng chung)."""
+    email = str((user or {}).get("email") or "")
+    return bool(email) and email != OPEN_USER_EMAIL and not email.endswith(OPEN_DOMAIN)
 
 
 def identity_for(email):
@@ -288,6 +304,11 @@ def _throttle_key(email):
 
 @bp.route("/auth/me")
 def me():
+    if not session.get("email") and not session.get("guest_id") and not (
+        request.headers.get("X-Agent-Id") or request.headers.get("X-Workspace-Id") or request.args.get("agent_id")
+    ):
+        session["guest_id"] = secrets.token_hex(8)
+        session.permanent = True
     return jsonify(
         {
             "user": current_user(),

@@ -1,5 +1,6 @@
 """ZEROXAI Scheduled Agent Automations (per-user recurring agent tasks)."""
 
+import calendar
 from datetime import datetime
 import json
 import os
@@ -38,7 +39,12 @@ def _save_automations(user_dir: str, items: list):
     os.replace(tmp, fp)
 
 
-def create_automation(user_dir: str, *, name: str, prompt: str, schedule_type: str = "daily", time_hhmm: str = "08:00", interval_minutes: int = 60, project_id=None, user_email: str = "") -> dict:
+def _clean_weekdays(v):
+    days = sorted({int(d) for d in (v or []) if str(d).lstrip("-").isdigit() and 0 <= int(d) <= 6})
+    return days or [0]
+
+
+def create_automation(user_dir: str, *, name: str, prompt: str, schedule_type: str = "daily", time_hhmm: str = "08:00", interval_minutes: int = 60, project_id=None, user_email: str = "", weekdays=None, day_of_month=None) -> dict:
     clean_name = str(name or "").strip()[:100]
     clean_prompt = str(prompt or "").strip()[:1000]
     if not clean_name or not clean_prompt:
@@ -48,9 +54,11 @@ def create_automation(user_dir: str, *, name: str, prompt: str, schedule_type: s
         "id": uuid.uuid4().hex[:10],
         "name": clean_name,
         "prompt": clean_prompt,
-        "schedule_type": "interval" if schedule_type == "interval" else "daily",
+        "schedule_type": schedule_type if schedule_type in ("interval", "weekly", "monthly") else "daily",
         "time_hhmm": str(time_hhmm or "08:00")[:5],
         "interval_minutes": max(5, min(1440, int(interval_minutes or 60))),
+        "weekdays": _clean_weekdays(weekdays),  # 0 = Thứ 2 … 6 = Chủ nhật (lịch hằng tuần)
+        "day_of_month": max(1, min(31, int(day_of_month or 1))),  # 31 = ngày cuối tháng (lịch hằng tháng)
         "project_id": project_id or None,
         "user_email": user_email,
         "enabled": True,
@@ -67,51 +75,101 @@ def create_automation(user_dir: str, *, name: str, prompt: str, schedule_type: s
 
 
 _PART_OF_DAY = {"sáng": "08:00", "trưa": "12:00", "chiều": "17:00", "tối": "20:00", "đêm": "22:00"}
+_WEEKDAY_PATTERNS = [(r"thứ\s*(?:hai|2)", 0), (r"thứ\s*(?:ba|3)", 1), (r"thứ\s*(?:tư|4)", 2), (r"thứ\s*(?:năm|5)", 3),
+                     (r"thứ\s*(?:sáu|6)", 4), (r"thứ\s*(?:bảy|7)", 5), (r"chủ\s*nhật", 6)]
+WEEKDAY_NAMES = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"]
+_EVERY = r"(?:mỗi|hằng|hàng)"
+_H = r"(?:h(?![a-zà-ỹ])|giờ|:)"  # '8h', '8 giờ', '8:30' — nhưng không ăn chữ 'h' của 'hàng'
+
+
+def _parse_time(low: str, pod_hint: str = ""):
+    """(HH:MM, span) từ '8h', '8h30', '20:30', '7 giờ tối'; không có giờ thì theo buổi (sáng 8h, tối 20h…)."""
+    tm = re.search(r"(?:lúc|vào)?\s*(\d{1,2})\s*" + _H + r"\s*(\d{2})?(?:\s*phút)?\s*(sáng|trưa|chiều|tối|đêm)?", low)
+    if tm and int(tm.group(1)) <= 23 and int(tm.group(2) or 0) <= 59:
+        h, mi = int(tm.group(1)), int(tm.group(2) or 0)
+        if (tm.group(3) or pod_hint) in ("chiều", "tối", "đêm") and h < 12:
+            h += 12
+        if h <= 23:
+            return f"{h:02d}:{mi:02d}", tm.span()
+    return _PART_OF_DAY.get(pod_hint, "08:00"), None
+
+
+def schedule_label(it: dict) -> str:
+    t = it.get("schedule_type")
+    if t == "interval":
+        return f"mỗi {it.get('interval_minutes')} phút"
+    if t == "weekly":
+        days = ", ".join(WEEKDAY_NAMES[d] for d in sorted(it.get("weekdays") or [0]))
+        return f"{days} hằng tuần lúc {it.get('time_hhmm')}"
+    if t == "monthly":
+        dom = int(it.get("day_of_month") or 1)
+        return f"{'ngày cuối' if dom >= 31 else f'ngày {dom}'} hằng tháng lúc {it.get('time_hhmm')}"
+    return f"hằng ngày lúc {it.get('time_hhmm')}"
 
 
 def parse_schedule(text: str) -> dict:
-    """Hiểu lịch viết bằng tiếng Việt: 'mỗi sáng 8h', 'hằng ngày lúc 20:30', '7 giờ tối mỗi ngày', 'mỗi 30 phút', 'mỗi 2 tiếng'.
-    Trả {schedule_type, time_hhmm, interval_minutes, task} hoặc {error}. Lịch tuần/tháng chưa hỗ trợ."""
+    """Hiểu lịch viết bằng tiếng Việt và tách phần việc cần làm:
+    hằng ngày ('mỗi sáng 8h', '7 giờ tối mỗi ngày'), lặp ('mỗi 30 phút', 'mỗi 2 tiếng'),
+    hằng tuần ('thứ 2 và thứ 6 hằng tuần lúc 9h', 'cuối tuần', 'ngày thường') và hằng tháng ('ngày 15 hàng tháng', 'cuối tháng').
+    Trả {schedule_type, time_hhmm, interval_minutes, weekdays, day_of_month, task} hoặc {error}."""
     t = " ".join(str(text or "").split())
     low = t.lower()
-    if re.search(r"(mỗi|hằng|hàng)\s+(tuần|tháng|năm)|thứ\s+(hai|ba|tư|năm|sáu|bảy)|chủ nhật", low):
-        return {"error": "Hiện chỉ hẹn được lịch hằng ngày (giờ cố định) hoặc lặp mỗi N phút/giờ, chưa hỗ trợ theo tuần/tháng."}
-    spans = []
-    out = None
-    m = re.search(r"(?:mỗi|cứ)\s+(\d{1,4})\s*(phút|giờ|tiếng|h)\b", low)
+    if re.search(_EVERY + r"\s+năm", low):
+        return {"error": "Chưa hỗ trợ lịch theo năm; hãy dùng lịch hằng ngày, hằng tuần, hằng tháng hoặc mỗi N phút/giờ."}
+    spans, out = [], None
+    pod_m = re.search(r"(?:" + _EVERY + r"\s+)?(sáng|trưa|chiều|tối|đêm)\b", low)
+    pod = pod_m.group(1) if pod_m else ""
+
+    m = re.search(r"(?:mỗi|cứ)\s+(\d{1,4})\s*(phút|giờ|tiếng|h(?![a-zà-ỹ]))", low) or re.search(_EVERY + r"\s+(giờ|tiếng)", low)
     if m:
-        n = int(m.group(1)) * (1 if m.group(2) == "phút" else 60)
-        out = {"schedule_type": "interval", "time_hhmm": "08:00", "interval_minutes": max(15, min(1440, n))}
-        spans.append(m.span())
-    elif re.search(r"(mỗi|hằng|hàng)\s+(giờ|tiếng)", low):
-        m = re.search(r"(mỗi|hằng|hàng)\s+(giờ|tiếng)", low)
-        out = {"schedule_type": "interval", "time_hhmm": "08:00", "interval_minutes": 60}
+        n = (int(m.group(1)) * (1 if m.group(2) == "phút" else 60)) if m.lastindex == 2 else 60
+        out = {"schedule_type": "interval", "interval_minutes": max(15, min(1440, n))}
         spans.append(m.span())
     else:
-        daily = re.search(r"(mỗi|hằng|hàng)\s+(ngày|sáng|trưa|chiều|tối|đêm)|định kỳ|mỗi khi sáng", low)
-        tm = re.search(r"(?:lúc|vào)?\s*(\d{1,2})\s*(?:h|giờ|:)\s*(\d{2})?(?:\s*phút)?\s*(sáng|trưa|chiều|tối|đêm)?", low)
-        if not daily and not tm:
-            return {"error": "Chưa rõ lịch chạy. Ví dụ: 'mỗi sáng 8h …', 'hằng ngày lúc 20:30 …', 'mỗi 30 phút …'."}
-        hhmm = None
-        if tm and 0 <= int(tm.group(1)) <= 23:
-            h, mi = int(tm.group(1)), int(tm.group(2) or 0)
-            pod = tm.group(3) or (daily.group(2) if daily and daily.lastindex and daily.lastindex >= 2 else "")
-            if pod in ("chiều", "tối", "đêm") and h < 12:
-                h += 12
-            if mi <= 59 and h <= 23:
-                hhmm = f"{h:02d}:{mi:02d}"
-                spans.append(tm.span())
-        if not hhmm:
-            pod = daily.group(2) if daily and daily.lastindex and daily.lastindex >= 2 else ""
-            hhmm = _PART_OF_DAY.get(pod, "08:00")
-        if daily:
-            spans.append(daily.span())
-        out = {"schedule_type": "daily", "time_hhmm": hhmm, "interval_minutes": 60}
-    task = t
-    for a, b in sorted(spans, reverse=True):
+        month_m = re.search(r"(?:vào\s+)?(?:ngày\s*(\d{1,2})\s+)?" + _EVERY + r"\s+tháng(?:\s+(?:vào\s+)?ngày\s*(\d{1,2}))?|(?:vào\s+)?(đầu|cuối)\s+(?:mỗi\s+|hằng\s+|hàng\s+)?tháng", low)
+        week_days = sorted({d for pat, d in _WEEKDAY_PATTERNS if re.search(pat, low)})
+        week_m = re.search(_EVERY + r"\s+tuần|(?:mỗi\s+)?cuối\s+tuần|ngày\s+thường|các\s+ngày\s+trong\s+tuần", low)
+        if month_m:
+            dom = month_m.group(1) or month_m.group(2)
+            dom = 31 if month_m.group(3) == "cuối" else int(dom) if dom else 1
+            if not 1 <= dom <= 31:
+                return {"error": "Ngày trong tháng phải từ 1 đến 31."}
+            out = {"schedule_type": "monthly", "day_of_month": dom}
+            spans.append(month_m.span())
+        elif week_days or week_m:
+            if not week_days:
+                week_days = [5, 6] if "cuối tuần" in low else [0, 1, 2, 3, 4] if re.search(r"ngày\s+thường|các\s+ngày", low) else [0]
+            out = {"schedule_type": "weekly", "weekdays": week_days}
+            for pat, _ in _WEEKDAY_PATTERNS:
+                spans += [x.span() for x in re.finditer(r"(?:vào\s+)?(?:các\s+)?(?:mỗi\s+|hằng\s+|hàng\s+)?" + pat + r"(?:\s*(?:và|,)\s*)?", low)]
+            if week_m:
+                spans.append(week_m.span())
+        else:
+            daily = re.search(_EVERY + r"\s+(ngày|sáng|trưa|chiều|tối|đêm)|định kỳ", low)
+            if not daily and not re.search(r"\d{1,2}\s*" + _H, low):
+                return {"error": "Chưa rõ lịch chạy. Ví dụ: 'mỗi sáng 8h …', 'thứ 2 hằng tuần lúc 9h …', 'ngày 1 hàng tháng …', 'mỗi 30 phút …'."}
+            out = {"schedule_type": "daily"}
+            if daily:
+                spans.append(daily.span())
+        hhmm, tspan = _parse_time(low, pod)
+        out["time_hhmm"] = hhmm
+        if tspan:
+            spans.append(tspan)
+        if pod_m:
+            spans.append(pod_m.span())
+    out.setdefault("time_hhmm", "08:00")
+    out.setdefault("interval_minutes", 60)
+    # cắt các cụm lịch khỏi câu (gộp các đoạn chồng nhau) để còn lại đúng phần việc cần làm
+    task, merged = t, []
+    for a, b in sorted(spans):
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    for a, b in reversed(merged):
         task = task[:a] + " " + task[b:]
     task = re.sub(r"^\s*(?:hãy|vui lòng|làm ơn|giúp (?:tôi|mình)|nhờ (?:bạn)?|bạn)?\s*"
-                  r"(?:đặt lịch|lên lịch|hẹn giờ|hẹn lịch|tạo lịch|nhắc (?:tôi|mình)|tự động)?\s*(?:để|cho|là|thì|,|:)?\s*",
+                  r"(?:đặt lịch|lên lịch|hẹn giờ|hẹn lịch|tạo lịch|nhắc (?:tôi|mình)|tự động)?\s*(?:vào|lúc|để|cho|là|thì|,|:)?\s*",
                   "", task, flags=re.I)
     task = re.sub(r"\s+", " ", task).strip(" ,.:-")
     if len(task) < 4:
@@ -128,6 +186,10 @@ def update_automation(user_dir: str, auto_id: str, patch: dict):
                 for k in ("name", "prompt", "schedule_type", "time_hhmm", "interval_minutes", "project_id", "enabled"):
                     if k in patch:
                         it[k] = patch[k]
+                if "weekdays" in patch:
+                    it["weekdays"] = _clean_weekdays(patch["weekdays"])
+                if "day_of_month" in patch:
+                    it["day_of_month"] = max(1, min(31, int(patch["day_of_month"] or 1)))
                 _save_automations(user_dir, items)
                 return it
     return None
@@ -236,6 +298,10 @@ def run_automation_now(app_obj, user_dir: str, auto_id: str, user: dict = None):
                 os.replace(tmp, convs_fp)
 
             summary = (res.get("content") or res.get("error") or "Hoàn tất")[:200]
+            from core import notify
+
+            notify.add(user_dir, f"Lịch tự động xong: {target['name']}" if not res.get("error") else f"Lịch tự động lỗi: {target['name']}",
+                       re.sub(r"[#*_`>|]", "", summary)[:160], conv_id=conv["id"], kind="error" if res.get("error") else "auto")
             updated = _mark_result(user_dir, auto_id, "ok" if not res.get("error") else "error", summary)
             return updated, None
         except Exception as exc:
@@ -250,10 +316,16 @@ def _is_due(it: dict, now_dt: datetime, now_ms: int) -> bool:
     if it.get("schedule_type") == "interval":
         interval_ms = max(5, int(it.get("interval_minutes") or 60)) * 60 * 1000
         return (now_ms - last_ms) >= interval_ms
-    # daily HH:MM
+    # daily / weekly / monthly: đúng HH:MM (và đúng thứ / đúng ngày)
     hhmm = str(it.get("time_hhmm") or "08:00")
     if now_dt.strftime("%H:%M") != hhmm:
         return False
+    if it.get("schedule_type") == "weekly" and now_dt.weekday() not in (it.get("weekdays") or [0]):
+        return False
+    if it.get("schedule_type") == "monthly":
+        last_day = calendar.monthrange(now_dt.year, now_dt.month)[1]
+        if now_dt.day != min(int(it.get("day_of_month") or 1), last_day):  # 'ngày 31' hay 'cuối tháng' chạy vào ngày cuối
+            return False
     # Prevent double run within same 90 seconds
     return (now_ms - last_ms) >= 90_000
 

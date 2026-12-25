@@ -190,6 +190,8 @@ class WorkspaceStore {
           const payload = JSON.parse(dataStr);
           if (ev === 'final') {
             finalPayload = payload;
+            // báo máy chủ là đã nhận: khỏi đẩy thông báo "đã trả lời xong" vào chuông
+            fetch(`/api/workspace/conversations/${encodeURIComponent(convId)}/ack`, { method: 'POST' }).catch(() => {});
             if (payload.conversation) {
               this.conversations = this.conversations.map((c) => (c.id === convId ? payload.conversation : c));
               eventBus.emit('workspace:updated');

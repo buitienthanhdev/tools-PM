@@ -1048,20 +1048,21 @@ def _tool_automation_schedule(args: dict, ctx: dict):
     from core import automation_runner, memory_store
 
     udir, user = ctx.get("user_dir"), ctx.get("user") or {}
-    if not udir or not memory_store.is_personal(user):
+    if not udir or not auth.is_account(user):  # khách/bot ẩn danh không được giữ GPU chạy định kỳ
         return {"ok": False, "error": "Cần đăng nhập để hẹn lịch tác vụ tự động (lịch chạy bằng tài khoản của bạn)."}
     op = str(args.get("operation") or "create").lower().strip()
     items = automation_runner.list_automations(udir)
     if op == "list":
-        lines = [f"- {a['name']}: " + (f"mỗi {a['interval_minutes']} phút" if a.get("schedule_type") == "interval" else f"hằng ngày {a.get('time_hhmm')}")
-                 + ("" if a.get("enabled") else " (đang tắt)") for a in items]
+        lines = [f"- {a['name']}: {automation_runner.schedule_label(a)}" + ("" if a.get("enabled") else " (đang tắt)") for a in items]
         return {"ok": True, "summary": f"{len(items)} tác vụ tự động", "output_text": "\n".join(lines) or "Chưa có tác vụ tự động nào."}
     if sum(1 for a in items if a.get("enabled")) >= 20:
         return {"ok": False, "error": "Đã có 20 tác vụ tự động đang bật; hãy tắt/xoá bớt trong mục Tự động hoá."}
     parsed = automation_runner.parse_schedule(str(args.get("request") or ctx.get("prompt") or ""))
     task = str(args.get("task") or "").strip() or parsed.get("task") or ""
     if args.get("time_hhmm") and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(args["time_hhmm"])):
-        parsed = {**parsed, "schedule_type": "daily", "time_hhmm": str(args["time_hhmm"])}
+        parsed = {**parsed, "time_hhmm": str(args["time_hhmm"])}
+        if parsed.get("schedule_type") in (None, "interval"):
+            parsed["schedule_type"] = "daily"
     elif args.get("interval_minutes"):
         parsed = {**parsed, "schedule_type": "interval", "interval_minutes": max(15, min(1440, int(args["interval_minutes"])))}
     if parsed.get("error") and not parsed.get("schedule_type"):
@@ -1072,11 +1073,12 @@ def _tool_automation_schedule(args: dict, ctx: dict):
         udir, name=str(args.get("name") or task)[:60], prompt=task,
         schedule_type=parsed["schedule_type"], time_hhmm=parsed.get("time_hhmm", "08:00"),
         interval_minutes=parsed.get("interval_minutes", 60), project_id=ctx.get("project_id"), user_email=user.get("email", ""),
+        weekdays=parsed.get("weekdays"), day_of_month=parsed.get("day_of_month"),
     )
-    when = f"mỗi {item['interval_minutes']} phút" if item["schedule_type"] == "interval" else f"hằng ngày lúc {item['time_hhmm']}"
+    when = automation_runner.schedule_label(item)
     return {"ok": True, "summary": f"Đã hẹn lịch: {when}", "automation": item,
             "output_text": f"Đã tạo tác vụ tự động **{item['name']}**, chạy {when} (giờ máy chủ). "
-                           "Mỗi lần chạy, kết quả được lưu thành một cuộc trò chuyện mới tên '[Auto] …'. "
+                           "Mỗi lần chạy, kết quả được lưu thành một cuộc trò chuyện mới tên '[Auto] …' và báo ở chuông thông báo. "
                            "Có thể tắt/sửa/xoá trong mục Tự động hoá."}
 
 
@@ -1329,7 +1331,7 @@ TOOLS = {
     "automation.schedule": {
         "module_id": "chat",
         "permission": None,
-        "description": "Hẹn lịch cho ZEROXAI tự làm một việc định kỳ (hằng ngày lúc HH:MM hoặc mỗi N phút), vd 'mỗi sáng 8h tóm tắt giá vàng'.",
+        "description": "Hẹn lịch cho ZEROXAI tự làm một việc định kỳ (hằng ngày, hằng tuần theo thứ, hằng tháng theo ngày, hoặc mỗi N phút), vd 'mỗi sáng 8h tóm tắt giá vàng', 'thứ 2 hằng tuần 9h lập kế hoạch'.",
         "params": {"operation": "create|list", "request": "câu hẹn lịch nguyên văn", "task": "việc cần làm mỗi lần chạy",
                    "time_hhmm": "HH:MM (hằng ngày)", "interval_minutes": "số phút (lặp)"},
         "handler": _tool_automation_schedule,

@@ -5,6 +5,7 @@ import json
 import mimetypes
 import os
 import queue
+import re
 import threading
 import time
 import uuid
@@ -13,7 +14,7 @@ from pathlib import Path
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 from werkzeug.utils import secure_filename
 
-from core import agent_orchestrator, artifacts, auth, automation_runner, config, llm, memory_store, skills_loader, tool_registry
+from core import agent_orchestrator, artifacts, auth, automation_runner, config, llm, memory_store, notify, skills_loader, tool_registry
 from core.jobs import UPLOAD_DIR
 
 bp = Blueprint("workspace", __name__, url_prefix="/api/workspace")
@@ -161,7 +162,9 @@ def api_capabilities():
 # Lượt trả lời đang chạy nền: (thư mục người dùng, id hội thoại) -> cờ huỷ.
 # Đóng tab/tải lại trang không còn huỷ lượt chạy; câu trả lời vẫn được lưu và hiện ra khi mở lại.
 _RUNS = {}
+_ACKS = {}  # (thư mục người dùng, id hội thoại) -> cờ "trình duyệt đã nhận câu trả lời"
 _runs_lock = threading.Lock()
+DELIVERY_GRACE_S = 8  # chờ ack bấy lâu rồi mới báo ở chuông
 
 
 def _running_ids(udir):
@@ -175,6 +178,15 @@ def list_conversations():
         convs = _read_store("conversations", [])
     convs.sort(key=lambda c: (not c.get("pinned", False), -(c.get("updated_at") or 0)))
     return jsonify({"conversations": convs, "running": _running_ids(_user_dir())})
+
+
+@bp.route("/conversations/<conv_id>/ack", methods=["POST"])
+def ack_answer(conv_id):
+    with _runs_lock:
+        ev = _ACKS.get((_user_dir(), conv_id))
+    if ev:
+        ev.set()
+    return jsonify({"ok": True})
 
 
 @bp.route("/conversations/<conv_id>/cancel", methods=["POST"])
@@ -355,6 +367,11 @@ def stream_message(conv_id):
     run_key = (udir, conv_id)
     with _runs_lock:
         _RUNS[run_key] = cancel_event
+    # Trình duyệt nhận được câu trả lời thì gọi /ack. Không dựa vào lỗi ghi socket được: waitress (và Cloudflare phía trước)
+    # vẫn "gửi được" vài gói sau khi người dùng đóng tab. Không có ack = người dùng đã rời trang → báo ở chuông.
+    delivered = threading.Event()
+    with _runs_lock:
+        _ACKS[run_key] = delivered
 
     def worker():
         with app_obj.app_context():
@@ -377,6 +394,16 @@ def stream_message(conv_id):
                 )
                 assistant_msg, conv = _persist_assistant_message(udir, conv_id, agent_res, turn["model"])
                 q.put(("final", {"user_message": turn["user_msg"], "assistant_message": assistant_msg, "conversation": conv}))
+                with _runs_lock:
+                    _RUNS.pop(run_key, None)
+                q.put((None, None))  # đóng luồng ngay, không bắt trình duyệt chờ phần xác nhận bên dưới
+                acked = delivered.wait(DELIVERY_GRACE_S)
+                with _runs_lock:
+                    _ACKS.pop(run_key, None)
+                if not acked and not cancel_event.is_set():
+                    title = (conv or {}).get("title") or "Cuộc trò chuyện"
+                    msg = re.sub(r"[#*_`>|]", "", assistant_msg.get("content") or assistant_msg.get("error") or "")
+                    notify.add(udir, "ZEROXAI đã trả lời xong", f"{title[:60]}: {msg[:140]}", conv_id=conv_id, kind="chat")
             except Exception as exc:
                 q.put(("error", {"error": str(exc)}))
             finally:
@@ -612,6 +639,16 @@ def file_detail(file_id):
 
 
 # ── Long-Term Memory (ZEROXAI Memory) ─────────────────────────
+@bp.route("/notifications", methods=["GET"])
+def list_notifications():
+    """Thông báo máy chủ mới hơn `since` (ms). Trình duyệt hỏi mỗi phút rồi đưa vào chuông thông báo."""
+    try:
+        ts = int(request.args.get("since") or 0)
+    except ValueError:
+        ts = 0
+    return jsonify({"notifications": notify.since(_user_dir(), ts), "now": int(time.time() * 1000)})
+
+
 @bp.route("/memory", methods=["GET"])
 def list_memory():
     return jsonify({"memories": memory_store.list_memories(_user_dir())})
@@ -681,6 +718,8 @@ def list_automations_api():
 def create_automation_api():
     d = request.get_json(silent=True) or {}
     user = auth.current_user() or {}
+    if not auth.is_account(user):
+        return jsonify({"error": "Cần đăng nhập tài khoản để tạo lịch tự động."}), 403
     try:
         it = automation_runner.create_automation(
             _user_dir(),
@@ -691,6 +730,8 @@ def create_automation_api():
             interval_minutes=d.get("interval_minutes") or 60,
             project_id=d.get("project_id") or None,
             user_email=user.get("email") or "",
+            weekdays=d.get("weekdays"),
+            day_of_month=d.get("day_of_month"),
         )
         return jsonify({"automation": it}), 201
     except ValueError as exc:
