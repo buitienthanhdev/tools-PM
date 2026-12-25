@@ -23,6 +23,7 @@ const CHEERS = ['Cố lên!! 💪', 'Đánh hay quá 👏', 'Nước này thần
   'Chặn đầu kia kìa!! 📢', 'Hồi hộp quá 😬'];
 const ITEMS = { egg: ['🥚', 'Trứng', '#ffe066'], tomato: ['🍅', 'Cà chua', '#ff6b6b'], veg: ['🥬', 'Rau', '#8ce99a'],
   rock: ['🪨', 'Đá', '#adb5bd'], slipper: ['🩴', 'Dép', '#74c0fc'], flower: ['💐', 'Hoa', '#faa2c1'] };
+const STICKERS = { ...ITEMS, pray: ['🙏', 'Cầu an', '#ffd43b'] };  // kéo thả: đồ ném (troll) + tụng kinh cầu an
 
 export function arenaKey() {
   let k = ls.get('caro.wc.key');
@@ -59,7 +60,7 @@ export const ARENA_CSS = `
 @font-face{font-family:'Patrick Hand';font-style:normal;font-weight:400;font-display:swap;src:url(${ASSET}/patrick-hand-vietnamese.woff2) format('woff2');unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
 @font-face{font-family:'Patrick Hand';font-style:normal;font-weight:400;font-display:swap;src:url(${ASSET}/patrick-hand-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
 @font-face{font-family:'Patrick Hand';font-style:normal;font-weight:400;font-display:swap;src:url(${ASSET}/patrick-hand-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-.bo,.bo-ov,.bo-layer,.rx{--ink:#1f1f1f;--yellow:#ffd43b;--red:#ff6b6b;--blue:#4dabf7;--green:#51cf66;--pink:#f783ac;--paper:#fff;
+.bo,.bo-ov,.bo-layer,.rx-aud,.bo-chat,.bo-dock,.bo-ghost{--ink:#1f1f1f;--yellow:#ffd43b;--red:#ff6b6b;--blue:#4dabf7;--green:#51cf66;--pink:#f783ac;--paper:#fff;
   --wob:18px 24px 16px 22px/22px 16px 24px 18px;font-family:'Patrick Hand','Comic Sans MS','Segoe Print',cursive;color:var(--ink)}
 .bo{position:relative;background:#fff;border:3px solid var(--ink);border-radius:26px 32px 24px 30px/30px 24px 32px 26px;padding:20px clamp(12px,3vw,32px) 30px;margin-bottom:30px;box-shadow:6px 7px 0 var(--ink);overflow:hidden;font-size:17px}
 .bo-doodle{position:absolute;opacity:.9;pointer-events:none}
@@ -105,10 +106,9 @@ export const ARENA_CSS = `
 .bo-bench::after{content:"";position:absolute;left:0;right:0;bottom:6px;height:22px;border:3px solid var(--ink);border-radius:8px 10px 6px 12px;
   background:repeating-linear-gradient(90deg,#f4c27a 0 40px,#e8ae5f 40px 43px);box-shadow:3px 4px 0 var(--ink)}
 .bo-seats{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:22px 10px;position:relative;z-index:1}
-.bo-seat{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;cursor:pointer;animation:boPop .45s cubic-bezier(.2,1.6,.4,1) both;min-width:0}
+.bo-seat{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;cursor:default;animation:boPop .45s cubic-bezier(.2,1.6,.4,1) both;min-width:0}
 .bo-seat .bo-av{transition:transform .15s}
 .bo-seat:hover .bo-av{transform:rotate(-8deg) scale(1.06)}
-.bo-seat.sel .bo-av{box-shadow:0 0 0 5px var(--red),2px 3px 0 var(--ink)}
 .bo-seat b{font-weight:400;font-size:16px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#fff;border:2px solid var(--ink);border-radius:8px;padding:0 6px}
 .bo-seat{position:relative}
 .bo-kick{position:absolute;top:-8px;left:calc(50% + 18px);z-index:2;width:26px;height:26px;border-radius:50%;border:2.5px solid var(--ink);background:var(--red);color:#fff;
@@ -119,18 +119,11 @@ export const ARENA_CSS = `
 .bo-seat.empty.add:hover{opacity:1}.bo-seat.empty.add:hover .bo-av{border-style:solid;background:#e7f5ff;box-shadow:2px 3px 0 var(--ink)}
 .bo-seat .off{font-size:12px;color:#adb5bd}
 @keyframes boPop{from{opacity:0;transform:translateY(16px) scale(.6)}}
-.bo-react{margin-top:14px;border-top:3px dashed #ced4da;padding-top:12px;display:flex;flex-direction:column;gap:10px}
-.bo-chips{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:thin}
 .bo-chip{flex:none;font:inherit;font-size:15px;border:2.5px solid var(--ink);border-radius:999px;padding:3px 12px;background:#fff;cursor:pointer;box-shadow:2px 2px 0 var(--ink);color:var(--ink)}
 .bo-chip:hover{background:#fff9db}.bo-chip:active{transform:translate(2px,2px);box-shadow:none}
-.bo-items{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.bo-item{font-size:28px;width:50px;height:50px;border:3px solid var(--ink);border-radius:var(--wob);background:#fff;cursor:pointer;box-shadow:2px 3px 0 var(--ink);transition:transform .1s;font-family:"Segoe UI Emoji","Apple Color Emoji",sans-serif;padding:0}
-.bo-item:hover{transform:rotate(-12deg) scale(1.1)}.bo-item:active{transform:scale(.9)}
 .bo-input{font:inherit;font-size:17px;border:3px solid var(--ink);border-radius:12px;padding:6px 12px;background:#fff;color:var(--ink);min-width:0;flex:1}
 .bo-input:focus{outline:none;background:#fff9db}
 .bo-err{color:#e03131;min-height:1em;font-size:16px}
-.bo-feed{display:flex;flex-direction:column;gap:4px;max-height:150px;overflow:auto;font-size:15px;color:#495057}
-.bo-feed div{animation:boPop .3s both}.bo-feed b{font-weight:400;color:var(--ink)}
 /* bong bóng truyện tranh + đồ bay */
 .bo-layer{position:fixed;inset:0;pointer-events:none;z-index:8500;overflow:hidden}
 .bo-bub{position:fixed;max-width:220px;background:#fff;border:3px solid var(--ink);border-radius:18px 20px 16px 22px;padding:6px 12px;font-size:17px;line-height:1.2;color:#1f1f1f;
@@ -147,7 +140,7 @@ export const ARENA_CSS = `
 .bo-tree svg.lines{position:absolute;left:0;top:0;overflow:visible}
 .bo-lvl{position:absolute;left:0;transform:translateY(-50%);border:3px solid var(--red);color:var(--ink);background:#fff;border-radius:6px 9px 7px 8px;padding:1px 8px;font-size:17px;white-space:nowrap;z-index:2;line-height:1.1;text-align:center}
 .bo-lvl small{display:block;font-size:12px;color:#868e96}
-.bo-tp{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;transition:left .9s cubic-bezier(.3,1.4,.5,1),top .9s cubic-bezier(.3,1.4,.5,1);z-index:3;cursor:pointer}
+.bo-tp{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;transition:left .9s cubic-bezier(.3,1.4,.5,1),top .9s cubic-bezier(.3,1.4,.5,1);z-index:3}
 .bo-tp b{font-weight:400;font-size:14px;background:#fff;border:2px solid var(--ink);border-radius:7px;padding:0 5px;margin-top:2px;max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:absolute;top:100%}
 .bo-tp.out .bo-av{filter:grayscale(1);opacity:.75}
 .bo-tp.out::before,.bo-tp.out::after{content:"";position:absolute;left:50%;top:50%;width:120%;height:5px;background:#e03131;border-radius:3px;transform:translate(-50%,-50%) rotate(45deg);box-shadow:0 0 0 1.5px #fff;z-index:2}
@@ -155,14 +148,10 @@ export const ARENA_CSS = `
 .bo-tp.champ .bo-av{background:var(--yellow)}
 .bo-tp.champ .crown{position:absolute;bottom:100%;font-size:26px;animation:boBob 2s ease-in-out infinite}
 .bo-tp.mine .bo-av{background:#fff3bf}
-.bo-tp.sel .bo-av{box-shadow:0 0 0 5px var(--red),2px 3px 0 var(--ink)}
 .bo-node{position:absolute;transform:translate(-50%,-50%);z-index:2;font-size:14px;border:2.5px solid var(--ink);border-radius:999px;background:#fff;padding:0 8px;white-space:nowrap;line-height:1.3}
 .bo-node.live{background:var(--red);color:#fff;cursor:pointer;animation:boPulse 1.2s ease-in-out infinite}
 .bo-node.wait{background:#fff9db}
 @keyframes boPulse{50%{transform:translate(-50%,-50%) scale(1.12)}}
-.bo-live{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:10px}
-.bo-lm{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:8px 10px}
-.bo-lm span{display:flex;align-items:center;gap:6px;min-width:0}.bo-lm span b{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px}
 .bo-vs{font-size:30px;color:var(--red);transform:rotate(-8deg);display:inline-block;text-shadow:2px 2px 0 var(--ink)}
 .bo-mymatch{display:flex;align-items:center;justify-content:center;gap:clamp(10px,3vw,26px);flex-wrap:wrap;text-align:center}
 .bo-fighter{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:19px;min-width:90px}
@@ -204,12 +193,60 @@ export const ARENA_CSS = `
 .bo-empty{text-align:center;padding:24px 10px}
 @media(max-width:640px){.bo{font-size:16px}.bo-head>.bo-trophy{width:80px;height:auto}.bo-seats{grid-template-columns:repeat(auto-fill,minmax(78px,1fr))}.bo-seat .bo-av{--s:52px!important}}
 /* phòng đấu: khu cổ vũ */
-.rx{margin-top:12px;border:3px solid var(--ink);border-radius:var(--wob);padding:10px 12px;background:#fff;box-shadow:4px 5px 0 var(--ink);display:flex;flex-direction:column;gap:8px;font-size:17px}
-.rx-feed{position:absolute;left:8px;top:8px;z-index:5;display:flex;flex-direction:column;gap:6px;pointer-events:none;max-width:min(300px,70%)}
-.rx-msg{display:flex;align-items:flex-start;gap:6px;animation:boPop .35s both;font-family:'Patrick Hand','Comic Sans MS',cursive}
-.rx-msg .bo-av{--s:30px}
-.rx-msg div{background:#fff;border:2.5px solid #1f1f1f;border-radius:14px 16px 14px 4px;padding:3px 10px;font-size:16px;box-shadow:2px 3px 0 #1f1f1f;color:#1f1f1f}
-.rx-msg div small{display:block;font-size:12px;color:#868e96;line-height:1}
+/* bố cục đấu trường: nội dung bên trái, chat chung bên phải */
+.bo-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start;margin-top:4px}
+@media(max-width:900px){.bo-layout{grid-template-columns:minmax(0,1fr)}}
+.bo-lobbyhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}
+.bo-lobbyhead .bo-h{margin:0}
+.bo-hostbox{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:17px}
+.bo-hostbox small{color:#6c757d;font-size:15px;max-width:220px;line-height:1.2}
+.bo-status{text-align:center;font-size:20px;padding:10px 14px;margin-bottom:14px}
+.bo-tag.btn{cursor:pointer;font:inherit;font-size:15px;color:var(--ink)}.bo-tag.btn:hover{background:#fff9db}
+/* khung chat chung */
+.bo-chat{background:#fff;border:3px solid var(--ink);border-radius:var(--wob);box-shadow:4px 5px 0 var(--ink);display:flex;flex-direction:column;height:min(520px,70vh);min-height:300px;font-size:16px;box-sizing:border-box}
+.bo-chat-h{padding:8px 14px;border-bottom:3px dashed #dee2e6;font-size:21px;display:flex;align-items:center;gap:6px}
+.bo-chat-h small{font-size:14px;color:#868e96;margin-left:auto}
+.bo-chat-list{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin}
+.bo-cm{display:flex;gap:7px;align-items:flex-start;animation:boPop .3s both}
+.bo-cm .bo-av{--s:30px;border-width:2px;box-shadow:1px 2px 0 var(--ink)}
+.bo-cm div{background:#f1f3f5;border:2px solid var(--ink);border-radius:4px 14px 14px 14px;padding:2px 10px 3px;min-width:0;word-break:break-word;line-height:1.25}
+.bo-cm small{display:block;font-size:12px;color:#868e96;line-height:1.2}
+.bo-cm.mine{flex-direction:row-reverse}.bo-cm.mine div{background:#fff3bf;border-radius:14px 4px 14px 14px}
+.bo-cs{font-size:14px;color:#868e96;text-align:center;line-height:1.3;animation:boPop .3s both}.bo-cs b{font-weight:400;color:#495057}
+.bo-chat-in{display:flex;gap:6px;padding:8px;border-top:3px dashed #dee2e6}
+.bo-chat-in .bo-input{font-size:16px;padding:5px 10px}
+/* dock: chỉ 2 nút — sticker và câu nói nhanh */
+.bo-dock{position:fixed;bottom:22px;left:24px;z-index:8000;display:flex;gap:10px;align-items:flex-end}
+.bo-dk{width:58px;height:58px;border-radius:50%;border:3px solid var(--ink);background:var(--yellow);font-size:27px;box-shadow:3px 4px 0 var(--ink);cursor:pointer;padding:0;transition:transform .1s;font-family:"Segoe UI Emoji","Apple Color Emoji",sans-serif}
+.bo-dk:hover{transform:translateY(-2px) rotate(-6deg)}.bo-dk.on{background:var(--red)}
+.bo-pop{position:absolute;bottom:74px;left:0;background:#fff;border:3px solid var(--ink);border-radius:var(--wob);box-shadow:4px 5px 0 var(--ink);padding:10px 12px;width:max-content;max-width:min(540px,calc(100vw - 48px));animation:boPop .25s both}
+.bo-pop[hidden]{display:none}
+.bo-tray{display:flex;gap:8px;flex-wrap:wrap}
+.bo-stk{display:grid;place-items:center;width:56px;height:56px;font-size:31px;border:3px solid var(--ink);border-radius:var(--wob);background:#fff;cursor:grab;box-shadow:2px 3px 0 var(--ink);
+  touch-action:none;user-select:none;-webkit-user-select:none;transition:transform .1s;font-family:"Segoe UI Emoji","Apple Color Emoji",sans-serif}
+.bo-stk:hover{transform:rotate(-12deg) scale(1.08)}.bo-stk.pray{background:#fff9db}
+.bo-pop .hint{font-size:14px;color:#868e96;margin-top:8px;max-width:360px}
+.bo-quick{display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-height:min(340px,50vh);overflow:auto}
+.bo-quick .bo-chip{text-align:left}
+.bo-ghost{position:fixed;z-index:9500;font-size:46px;pointer-events:none;transform:translate(-50%,-60%) rotate(-12deg);filter:drop-shadow(3px 4px 0 rgba(0,0,0,.25));font-family:"Segoe UI Emoji","Apple Color Emoji",sans-serif}
+.bo-drop{outline:4px dashed #ff6b6b!important;outline-offset:3px}
+.bo-toast{transform:translate(-50%,0)!important;animation:boFade .25s both!important}
+.bo-toast::after{display:none}
+@media(max-width:640px){.bo-dock{bottom:84px;left:14px!important}.bo-dk{width:52px;height:52px}}
+/* phòng đấu: hàng ghế khán giả, chat */
+.rx-aud{margin-top:14px;border:3px solid var(--ink);border-radius:var(--wob);background:#fff;box-shadow:4px 5px 0 var(--ink);padding:10px 14px 0;font-size:16px}
+.rx-aud .bo-h{font-size:20px;margin:0}
+.rx-audhead{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.bo-dock.inline{position:relative;bottom:auto;left:auto!important;z-index:20}
+.bo-dock.inline .bo-dk{width:50px;height:50px;font-size:24px}
+.rx-aud .bo-bench{padding:14px 4px 32px}
+.rx-aud .bo-seats{grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:14px 8px}
+.rx-aud .bo-seat:not(.empty) .bo-av{animation:rxLook 3.2s ease-in-out infinite}
+.rx-aud .bo-seat:nth-child(2n) .bo-av{animation-delay:-1.4s}
+@keyframes rxLook{50%{transform:translateY(-4px) rotate(-5deg)}}
+.cr-sidecol{display:flex;flex-direction:column;gap:12px;min-width:0}
+.rx-chat{height:340px;min-height:0}
+.cr-player.hit{animation:boHit .45s}
 .rx-stick{position:absolute;z-index:4;transform:translate(-50%,-50%);pointer-events:none;animation:rxStick 3s ease forwards;font-family:"Segoe UI Emoji","Apple Color Emoji",sans-serif}
 @keyframes rxStick{0%{transform:translate(-50%,-50%) scale(.3)}10%{transform:translate(-50%,-50%) scale(1.2)}18%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0}}
 .cr-player.pray{box-shadow:0 0 0 4px #ffd43b,0 0 26px 6px rgba(255,212,59,.8)!important;transition:box-shadow .3s}
@@ -276,11 +313,37 @@ function splatSvg(color, size) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 100 100"><path d="M50 8c8 0 9 14 16 12s14-10 18-2-6 14 0 20 18 4 15 14-16 4-16 12 12 14 4 20-14-4-20 4-2 16-12 16-8-12-16-14-16 8-22 0 6-16-2-20-18-2-16-12 14-6 12-14S6 28 14 22s14 6 20 0S42 8 50 8z" fill="${color}" stroke="#1f1f1f" stroke-width="4" stroke-linejoin="round"/></svg>`;
 }
 
-function flyItem(item, from, to, onHit) {
-  const [emo, , color] = ITEMS[item] || ITEMS.tomato;
+function splatAt(item, pt) {
+  const color = (STICKERS[item] || ITEMS.tomato)[2];
+  const s = document.createElement('div');
+  s.className = 'bo-splat';
+  s.style.left = `${pt.x}px`; s.style.top = `${pt.y}px`;
+  s.innerHTML = item === 'flower' ? '<span style="font-size:46px">💖</span>' : splatSvg(color, item === 'rock' || item === 'slipper' ? 56 : 74);
+  layer().appendChild(s);
+  setTimeout(() => s.remove(), 1350);
+}
+
+function lotusAt(pt) {
+  for (let i = 0; i < 6; i += 1) {
+    const l = document.createElement('div');
+    l.className = 'rx-lotus'; l.textContent = i % 2 ? '🪷' : '🙏';
+    l.style.left = `${pt.x + (i - 3) * 22}px`; l.style.top = `${pt.y}px`; l.style.setProperty('--dx', `${(i - 3) * 14}px`);
+    l.style.animationDelay = `${i * 0.12}s`;
+    document.body.appendChild(l);
+    setTimeout(() => l.remove(), 3200);
+  }
+}
+
+function shake(el) {
+  if (!el) return;
+  el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit');
+}
+
+// đồ bay vòng cung từ `from` tới `to`; chạm đích thì gọi onLand
+function flyItem(item, from, to, onLand) {
   const f = document.createElement('div');
   f.className = 'bo-fly';
-  f.textContent = emo;
+  f.textContent = (STICKERS[item] || ITEMS.tomato)[0];
   f.style.left = `${from.x}px`; f.style.top = `${from.y}px`;
   layer().appendChild(f);
   const dx = to.x - from.x, dy = to.y - from.y, arc = -Math.min(220, 80 + Math.hypot(dx, dy) * 0.3);
@@ -289,16 +352,45 @@ function flyItem(item, from, to, onHit) {
     { transform: `translate(calc(-50% + ${dx / 2}px), calc(-50% + ${dy / 2 + arc}px)) rotate(300deg) scale(1.3)` },
     { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(620deg) scale(1)` },
   ], { duration: 650, easing: 'cubic-bezier(.3,.1,.6,1)', fill: 'forwards' });
-  setTimeout(() => {  // hẹn giờ thay vì onfinish: tab nền có thể làm chậm dòng thời gian hoạt ảnh
-    f.remove();
-    const s = document.createElement('div');
-    s.className = 'bo-splat';
-    s.style.left = `${to.x}px`; s.style.top = `${to.y}px`;
-    s.innerHTML = item === 'flower' ? '<span style="font-size:46px">💖</span>' : splatSvg(color, item === 'rock' || item === 'slipper' ? 56 : 74);
-    layer().appendChild(s);
-    setTimeout(() => s.remove(), 1350);
-    onHit?.();
-  }, 650);
+  setTimeout(() => { f.remove(); onLand?.(); }, 650);  // hẹn giờ thay vì onfinish: tab nền có thể làm chậm hoạt ảnh
+}
+
+// toạ độ màn hình ↔ % trong một khung (chỗ thả sticker gửi lên máy chủ theo %, máy khác vẽ lại theo khung của họ)
+const pctIn = (el, x, y) => {
+  const r = el.getBoundingClientRect();
+  const c = (v) => Math.max(0, Math.min(100, Math.round(v * 1000) / 10));
+  return { x: c((x - r.left) / r.width), y: c((y - r.top) / r.height) };
+};
+const ptIn = (el, p) => { const r = el.getBoundingClientRect(); return { x: r.left + (r.width * p.x) / 100, y: r.top + (r.height * p.y) / 100 }; };
+
+function toast(text) {
+  const b = document.createElement('div');
+  b.className = 'bo-bub bo-toast';
+  b.style.left = '50%'; b.style.top = `${innerHeight - 170}px`;
+  b.textContent = text;
+  layer().appendChild(b);
+  setTimeout(() => b.remove(), 2600);
+}
+
+const chatShell = (placeholder) => `<div class="bo-chat-h">💬 Chat chung <small data-chat-n></small></div>
+  <div class="bo-chat-list" data-chat-list><div class="bo-cs" data-chat-empty>Chưa ai nói gì… mở màn đi! 😄</div></div>
+  <div class="bo-chat-in"><input class="bo-input" data-chat-in maxlength="80" placeholder="${esc(placeholder)}"><button class="bo-btn sm b" data-chat-send>Gửi</button></div>`;
+
+function chatLine(e, mine) {
+  if (e.kind === 'chat') return `<div class="bo-cm ${mine ? 'mine' : ''}">${av({ ...e.from, id: undefined }, 30)}<div><small>${esc(e.from.name)}</small>${esc(e.text)}</div></div>`;
+  if (e.kind === 'pray') return `<div class="bo-cs">🙏 <b>${esc(e.from.name)}</b> tụng kinh cầu an${e.to_name ? ` cho <b>${esc(e.to_name)}</b>` : ''}</div>`;
+  const it = ITEMS[e.item] || ITEMS.tomato;
+  return `<div class="bo-cs">${it[0]} <b>${esc(e.from.name)}</b> ném ${it[1].toLowerCase()} ${e.to_name ? `vào <b>${esc(e.to_name)}</b>` : 'lên sàn'}</div>`;
+}
+
+function chatAdd(box, html) {
+  const list = box?.querySelector('[data-chat-list]');
+  if (!list) return;
+  list.querySelector('[data-chat-empty]')?.remove();
+  const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+  list.insertAdjacentHTML('beforeend', html);
+  while (list.children.length > 80) list.firstChild.remove();
+  if (stick) list.scrollTop = list.scrollHeight;
 }
 
 export const arenaMethods = {
@@ -320,6 +412,7 @@ export const arenaMethods = {
     clearInterval(a.tick);
     this._s.arena = null;
     document.querySelectorAll('.bo-ov,.bo-confetti').forEach((n) => n.remove());
+    this._dropDocks();
   },
 
   async _wcPost(path, body = {}) {
@@ -337,10 +430,20 @@ export const arenaMethods = {
       <div class="bo-head">${trophy(118)}<div style="flex:1;min-width:220px">
         <h1 class="bo-title"><span>Caro World Cup</span></h1><div class="bo-sub">Đấu trường cờ caro — ai sẽ ôm cúp về nhà? 🏆</div>
         <div class="bo-tags" id="boTags"></div></div></div>
-      <div id="boBody"><div class="bo-empty bo-muted">Đang mở cửa đấu trường… 🏃</div></div>
-      <div class="bo-react" id="boReact" style="display:none"></div></div></div>`;
+      <div class="bo-layout"><div id="boBody"><div class="bo-empty bo-muted">Đang mở cửa đấu trường… 🏃</div></div>
+        <aside class="bo-chat" id="boChat">${chatShell('Nói gì đó với cả đấu trường…')}</aside></div></div></div>`;
     this._wcBind(s.el);
-    const a = s.arena = { ctrl: new AbortController(), alive: true, v: -1, st: null, recv: 0, ev: null, sel: null, pos: {} };
+    const a = s.arena = { ctrl: new AbortController(), alive: true, v: -1, st: null, recv: 0, ev: null, pos: {} };
+    this._chatBind(s.el.querySelector('#boChat'), (text) => this._wcSay(text));
+    this._dock(TAUNTS, (text) => this._wcSay(text), {
+      target: (el) => {
+        const avEl = el?.closest('#boBody [data-pid]');
+        if (avEl) return { hl: avEl, to: avEl.dataset.pid };
+        return el?.closest('#boBody') ? { spot: true } : null;
+      },
+      fire: (item, t, x, y) => this._wcDrop(item, t, x, y),
+    });
+
     a.tick = setInterval(() => this._wcClock(), 250);
     this._wcPoll(a);
   },
@@ -406,43 +509,75 @@ export const arenaMethods = {
     } else if (matchShow) matchShow();
     if (prev && t.status === 'registration' && t.players.length > prev.tournament.players.length) this._beep(520);
     if (redraw) this._wcRender();
-    // sự kiện mới: bong bóng / ném đồ (lần đầu tải trang thì bỏ qua sự kiện cũ)
+    // sự kiện: lần đầu tải trang thì đổ lịch sử vào khung chat (không diễn), về sau mới diễn bong bóng / sticker
     const evs = st.events || [];
-    if (a.ev == null) a.ev = evs.reduce((m, e) => Math.max(m, e.id), 0);
-    evs.filter((e) => e.id > a.ev).forEach((e, i) => setTimeout(() => this._wcEvent(e), i * 350));
+    if (a.ev == null) {
+      const chat = this._s.el.querySelector('#boChat');
+      evs.forEach((e) => chatAdd(chat, chatLine(e, e.from?.id === me.id)));
+      a.ev = evs.reduce((m, e) => Math.max(m, e.id), 0);
+    }
+    evs.filter((e) => e.id > a.ev).forEach((e, i) => setTimeout(() => this._wcEvent(e), i * 250));
     a.ev = Math.max(a.ev, ...evs.map((e) => e.id));
+
     this._wcOnboard(st);
   },
 
   _wcEvent(e) {
     const a = this._s?.arena;
     if (!a?.st) return;
-    const name = (id) => this._wcAllPlayers().find((p) => p.id === id)?.name || 'ai đó';
-    const feed = this._s.el.querySelector('#boFeed');
-    const log = (html) => {
-      if (!feed) return;
-      if (feed.querySelector('.bo-muted')) feed.innerHTML = '';
-      feed.insertAdjacentHTML('afterbegin', `<div>${html}</div>`);
-      while (feed.children.length > 12) feed.lastChild.remove();
-    };
+    const myId = a.st.me?.id;
+    chatAdd(this._s.el.querySelector('#boChat'), chatLine(e, e.from?.id === myId));
     if (e.kind === 'chat') {
       const el = findAv(e.from.id);
-      bubbleAt(el || this._s.el.querySelector('.bo-head .bo-trophy') || document.body, e.text, e.from.name);
-      log(`💬 <b>${esc(e.from.name)}</b>: ${esc(e.text)}`);
+      if (el) bubbleAt(el, e.text, e.from.name);
       this._beep(990, 0.04);
-    } else if (e.kind === 'throw') {
-      const tgt = findAv(e.to), src = findAv(e.from.id);
-      const it = ITEMS[e.item] || ITEMS.tomato;
-      log(`${it[0]} <b>${esc(e.from.name)}</b> ném ${it[1].toLowerCase()} vào <b>${esc(name(e.to))}</b>`);
-      if (!tgt) return;
-      const to = center(tgt);
-      const from = src ? center(src) : { x: innerWidth / 2, y: innerHeight + 30 };
-      flyItem(e.item, from, to, () => {
-        const t2 = findAv(e.to);
-        if (t2) { t2.classList.remove('hit'); void t2.offsetWidth; t2.classList.add('hit'); }
-        this._beep(e.item === 'flower' ? 1200 : 140, 0.12);
-      });
+    } else if (e.from?.id !== myId) {
+      this._wcFx(e, false);  // sticker của mình đã diễn ngay lúc thả
     }
+  },
+
+  // Diễn một sticker ở đấu trường: vào avatar (e.to) hoặc một chỗ trong khu đấu trường (e.x, e.y theo %)
+  _wcFx(e, local) {
+    const body = this._s?.el.querySelector('#boBody');
+    const tgt = e.to ? findAv(e.to) : null;
+    if (!body || (e.to && !tgt)) return;
+    const pt = tgt ? center(tgt) : ptIn(body, e);
+    if (e.kind === 'pray') {
+      lotusAt(pt);
+      if (tgt) bubbleAt(tgt, `Nam mô A Di Đà Phật… phù hộ ${e.to_name || ''} 🙏`, `${e.from.name} tụng kinh cầu an`);
+      [0, 380, 760].forEach((d) => setTimeout(() => this._beep(820, 0.05), d));  // mõ cốc cốc
+      return;
+    }
+    const land = () => {
+      splatAt(e.item, pt);
+      if (e.to) shake(findAv(e.to));
+      this._beep(e.item === 'flower' ? 1200 : 140, 0.12);
+    };
+    if (local) { land(); return; }
+    const src = e.from?.id && findAv(e.from.id);
+    flyItem(e.item, src ? center(src) : { x: pt.x, y: innerHeight + 30 }, pt, land);
+  },
+
+  async _wcSay(text) {
+    if (!text) return;
+    try { await this._wcPost('/react', { kind: 'chat', text }); } catch (e) { this._wcErr(e); }
+  },
+
+  _wcErr(e) {
+    if (/thẻ kỳ thủ/.test(e.message) && this._s?.arena?.st) this._wcOnboard(this._s.arena.st, true);
+    else toast(e.message);
+  },
+
+  async _wcDrop(item, t, x, y) {
+    const a = this._s?.arena;
+    if (!a?.st) return;
+    if (!t) { toast('Kéo sticker thả vào avatar hoặc khu đấu trường nhé 🎯'); return; }
+    const kind = item === 'pray' ? 'pray' : 'throw';
+    const where = t.to ? { to: t.to } : pctIn(this._s.el.querySelector('#boBody'), x, y);
+    const me = a.st.me || {};
+    const toName = t.to ? this._wcAllPlayers().find((p) => p.id === t.to)?.name : '';
+    this._wcFx({ kind, item, ...where, to_name: toName, from: { id: me.id, name: me.name || 'Bạn' } }, true);
+    try { await this._wcPost('/react', { kind, ...(kind === 'throw' ? { item } : {}), ...where }); } catch (e) { this._wcErr(e); }
   },
 
   _wcAllPlayers() {
@@ -459,100 +594,82 @@ export const arenaMethods = {
     const t = st.tournament;
     s.el.querySelector('#boTags').innerHTML = `<span class="bo-tag">World Cup #${t.edition}</span>
       ${t.status === 'running' ? '<span class="bo-tag live">● Đang thi đấu</span>' : '<span class="bo-tag open">Đang mở ghế chờ</span>'}
-      <span class="bo-tag">${RULE_TEXT[st.settings.rule] || st.settings.rule} · ${st.settings.size}×${st.settings.size} · ${st.settings.timer}s/nước</span>
-      ${st.champion ? `<span class="bo-tag" style="background:#fff9db">👑 Đương kim: ${esc(st.champion.champion.name)}</span>` : ''}`;
+      <button class="bo-tag btn" id="boRules">📜 Luật chơi</button>
+      ${st.champion ? `<button class="bo-tag btn" id="boChamp" style="background:#fff9db">👑 Đương kim: ${esc(st.champion.champion.name)}</button>` : ''}`;
+    s.el.querySelector('#boRules').onclick = () => this._wcRules(st);
+    const ch = s.el.querySelector('#boChamp');
+    if (ch) ch.onclick = () => (st.last ? this._wcCeremony(st.last) : this._go('?g=hall'));
     const body = s.el.querySelector('#boBody');
-    const feedOld = body.querySelector('#boFeed')?.innerHTML;
     body.innerHTML = t.status === 'registration' ? this._wcLobbyHtml(st) : this._wcRunningHtml(st);
-    if (feedOld && body.querySelector('#boFeed')) body.querySelector('#boFeed').innerHTML = feedOld;
-    if (st.last) {
-      body.insertAdjacentHTML('beforeend', `<div class="bo-card y" style="margin-top:16px"><div class="bo-row">${av({ ...st.last.champion, id: undefined }, 54)}
-        <div style="flex:1;min-width:160px"><div style="font-size:22px">🏆 Kỳ #${st.last.edition}: ${esc(st.last.champion.name)}${botTag(st.last.champion)} vô địch</div>
-          <div class="bo-muted">${st.last.size} kỳ thủ · ${date(st.last.finished_at)}${st.last.runner_up ? ` · Á quân: ${esc(st.last.runner_up.name)}` : ''}</div></div>
-        <button class="bo-btn sm y" id="boCer">🎉 Lễ trao cúp</button><button class="bo-btn sm" id="boLastB">Sơ đồ kỳ trước</button></div>
-        <div id="boLastTree" style="display:none;margin-top:12px"></div></div>`);
-      body.querySelector('#boCer').onclick = () => this._wcCeremony(st.last);
-      body.querySelector('#boLastB').onclick = () => {
-        const b = body.querySelector('#boLastTree');
-        b.style.display = b.style.display === 'none' ? '' : 'none';
-        if (!b.innerHTML) b.innerHTML = this._wcTreeHtml(st.last.rounds, null, 'last');
-      };
-    }
+    const named = !!(st.me?.name && st.me.name !== 'Kỳ thủ');
+    s.el.querySelector('#boChat [data-chat-in]').placeholder = named ? 'Nói gì đó với cả đấu trường…' : 'Lưu thẻ kỳ thủ để chat…';
+    s.el.querySelector('#boChat [data-chat-n]').textContent = t.status === 'registration' ? `${t.players.length} người trong ghế` : `${t.size} kỳ thủ`;
     this._wcBindBody(body);
-    this._wcReactBar(st);
     this._wcFlip();
     this._wcClock();
+  },
+
+  _wcRules(st) {
+    this._wcOverlay(`<div class="box" style="text-align:left"><h2 style="text-align:center"><span>Luật chơi</span> 📜</h2>
+      <div style="font-size:19px;line-height:1.5">
+      • Lưu thẻ là vào <b>ghế chờ</b>, không giới hạn thời gian. Bấm ghế trống để mời <b>Bot AI</b>.<br>
+      • <b>Chủ phòng</b> 👑 (người vào ghế sớm nhất) bấm <b>Battle</b>: thiếu thì bot vào cho đủ ${st.settings.min} rồi ghép trận ngẫu nhiên.<br>
+      • ${RULE_TEXT[st.settings.rule]}, bàn ${st.settings.size}×${st.settings.size}, ${st.settings.timer} giây mỗi nước. Thua là về, số lẻ thì có người <b>miễn đấu</b>.<br>
+      • Đánh xong 10 giây tự về đây, chờ cả vòng xong mới sang vòng mới. Không vào trận đúng hẹn là xử thua, hoà thì đánh lại.<br>
+      • Bấm 🎭 rồi <b>kéo thả sticker</b> vào avatar hay chỗ bất kì để troll 🍅 hoặc tụng kinh cầu an 🙏. Bấm 💬 để chọn câu nói nhanh.</div>
+      <div style="text-align:center;margin-top:14px"><button class="bo-btn y" data-close>Hiểu rồi!</button></div></div>`);
   },
 
   _wcLobbyHtml(st) {
     const t = st.tournament, me = st.me || {};
     const seats = Math.min(t.capacity, Math.max(8, t.players.length + 2));
-    const sel = this._s.arena.sel;
     const host = t.players.find((p) => p.id === t.host);
     const isHost = !!me.id && me.id === t.host;
     const short = Math.max(0, st.settings.min - t.players.filter((p) => p.ready).length);
-    return `<div class="bo-grid"><div class="bo-card">
-        <h3 class="bo-h">🪑 Ghế chờ <small>${t.players.length}/${t.capacity} kỳ thủ · bấm avatar để chọn người ném</small></h3>
+    const hostBox = isHost
+      ? `<button class="bo-btn r" id="boBattle">⚔️ BATTLE!</button><small>${short ? `thiếu ${short} người, bấm là Bot AI vào cho đủ ${st.settings.min} 🤖` : 'đủ người rồi, bấm là vô!'}</small>`
+      : host ? `<span>👑 Chủ phòng <b style="font-weight:400;background:#fff3bf;padding:0 4px;border-radius:6px">${esc(host.name)}</b> · chờ bấm Battle ☕</span>`
+        : '<span class="bo-muted">Ai vào ghế đầu tiên sẽ làm chủ phòng 👑</span>';
+    return `<div class="bo-card">
+        <div class="bo-lobbyhead"><h3 class="bo-h">🪑 Ghế chờ <small>${t.players.length}/${t.capacity}</small></h3><div class="bo-hostbox">${hostBox}</div></div>
+        <div class="bo-err" id="boBattleErr"></div>
         <div class="bo-bench"><div class="bo-seats">${t.players.map((p) => `
-          <div class="bo-seat ${sel === p.id ? 'sel' : ''}" data-sel="${esc(p.id)}">${isHost && p.bot ? `<button class="bo-kick" data-kick="${esc(p.id)}" title="Mời bot ra khỏi ghế">✕</button>` : ''}${av(p, 62, p.id === me.id ? 'me' : '')}
+          <div class="bo-seat">${isHost && p.bot ? `<button class="bo-kick" data-kick="${esc(p.id)}" title="Mời bot ra khỏi ghế">✕</button>` : ''}${av(p, 62, p.id === me.id ? 'me' : '')}
             <b>${p.id === t.host ? '👑 ' : ''}${esc(p.name)}${p.id === me.id ? ' (bạn)' : ''}${p.titles ? ` 🏆${p.titles}` : ''}</b>${p.bot ? '<i class="bo-bot">BOT AI</i>' : p.online ? '' : '<span class="off">mất kết nối</span>'}</div>`).join('')}
           ${Array.from({ length: Math.max(0, seats - t.players.length) }, () => (me.registered
             ? '<div class="bo-seat empty add" data-addbot title="Bấm để mời Bot AI vào ghế này"><span class="bo-av" style="--s:62px">＋</span><b>mời Bot AI</b></div>'
             : '<div class="bo-seat empty"><span class="bo-av" style="--s:62px">?</span><b>trống</b></div>')).join('')}
         </div></div>
-        ${me.registered ? `<div class="bo-row" style="justify-content:space-between"><span class="bo-muted">Bạn đang ngồi ghế chờ. Cứ chọc ghẹo nhau thoải mái 😈</span>
-          <button class="bo-btn sm" id="boLeave">Rời ghế</button></div>`
+        ${me.registered ? '<div class="bo-row" style="justify-content:flex-end"><button class="bo-btn sm" id="boLeave">Rời ghế</button></div>'
           : '<div class="bo-row" style="justify-content:center;margin-top:6px"><button class="bo-btn big y" id="boSit">🪑 Vào ghế chờ</button></div>'}
-      </div>
-      <div style="display:flex;flex-direction:column;gap:16px">
-        <div class="bo-card ${host ? 'y' : ''}" style="text-align:center">
-          ${isHost ? `<div class="bo-muted">👑 Bạn là chủ phòng</div>
-            <button class="bo-btn big r" id="boBattle" style="margin:10px 0 8px">⚔️ BATTLE!</button>
-            <div class="bo-muted">${short ? `Còn thiếu ${short} người, bấm là <b>Bot AI</b> vào cho đủ ${st.settings.min} rồi vô trận luôn 🤖` : 'Đủ quân số rồi, bấm là ghép trận ngay!'}</div>
-            <div class="bo-err" id="boBattleErr"></div>`
-          : host ? `<div class="bo-muted">Chủ phòng</div><div style="display:flex;justify-content:center;margin:8px 0">${av({ ...host, id: undefined }, 64)}</div>
-            <div style="font-size:22px">${esc(host.name)}</div><div class="bo-muted" style="margin-top:6px">Chờ chủ phòng bấm <b>Battle</b>… ghế chờ không giới hạn thời gian ☕</div>`
-          : '<div class="bo-muted">Ghế chờ đang trống</div><div class="bo-count">—</div><div class="bo-muted">Ai vào ghế đầu tiên sẽ làm chủ phòng 👑</div>'}
-        </div>
-        <div class="bo-card b"><h3 class="bo-h" style="font-size:21px">📜 Luật chơi</h3><div class="bo-muted" style="color:#343a40">
-          • Ghép cặp ngẫu nhiên, thua là về. Số người lẻ thì có người được <b>miễn đấu</b>.<br>
-          • ${RULE_TEXT[st.settings.rule]}, bàn ${st.settings.size}×${st.settings.size}, ${st.settings.timer} giây mỗi nước.<br>
-          • Đánh xong 10 giây tự về đây, chờ cả vòng xong mới sang vòng mới.<br>
-          • Không vào trận đúng hẹn là xử thua. Hoà thì đánh lại!</div></div>
-        <div class="bo-card"><h3 class="bo-h" style="font-size:21px">📣 Loa phường</h3><div class="bo-feed" id="boFeed"><div class="bo-muted">Chưa ai nói gì…</div></div></div>
-      </div></div>`;
+      </div>`;
   },
 
   _wcRunningHtml(st) {
     const t = st.tournament, me = st.me || {};
     const cur = t.rounds.findIndex((r) => r.matches.some((m) => m.status !== 'done'));
-    const live = t.rounds.flatMap((r) => r.matches).filter((m) => m.status === 'playing' || m.status === 'checkin');
     let top;
     if (me.match) {
       const m = me.match;
-      top = `<div class="bo-card y bo-mymatch"><div class="bo-fighter">${av(me, 66, 'me')}Bạn (${m.color})</div>
+      top = `<div class="bo-card y bo-mymatch" style="margin-bottom:14px"><div class="bo-fighter">${av(me, 66, 'me')}Bạn (${m.color})</div>
         <div><div style="font-size:20px">${esc(m.round)}</div><div class="bo-vs">VS</div>
           <div style="margin-top:6px"><button class="bo-btn y" data-room="${m.room}">⚔️ Vào trận</button></div>
           ${m.checkin_left != null ? `<div class="bo-muted" style="margin-top:6px">Vào trước <b data-cd="${m.checkin_left}">${mmss(m.checkin_left)}</b> kẻo bị xử thua</div>` : '<div class="bo-muted">Trận đang diễn ra</div>'}</div>
         <div class="bo-fighter">${av(m.opponent, 66)}<span>${esc(m.opponent.name)}${botTag(m.opponent)}</span></div></div>`;
     } else if (t.next_in != null) {
-      top = `<div class="bo-card g" style="text-align:center;font-size:22px">🎉 Cả vòng đã xong! Vòng tiếp theo mở sau <b data-cd="${t.next_in}">${mmss(t.next_in)}</b></div>`;
+      top = `<div class="bo-card g bo-status">🎉 Cả vòng đã xong! Vòng tiếp theo mở sau <b data-cd="${t.next_in}">${mmss(t.next_in)}</b></div>`;
     } else if (me.waiting_next) {
       const rd = t.rounds[cur];
       const done = rd ? rd.matches.filter((m) => m.status === 'done').length : 0;
-      top = `<div class="bo-card g" style="text-align:center;font-size:21px">✅ Bạn đã thắng! Chờ các trận khác cùng vòng kết thúc (${done}/${rd?.matches.length || 0} trận xong)… ☕</div>`;
+      top = `<div class="bo-card g bo-status">✅ Bạn đã thắng! Chờ các trận khác cùng vòng kết thúc (${done}/${rd?.matches.length || 0} trận xong)… ☕</div>`;
     } else if (me.eliminated) {
-      top = '<div class="bo-card p" style="text-align:center;font-size:21px">😵 Bạn bị loại rồi! Nhưng vẫn ở lại xem, cổ vũ, ném cà chua được nhé 🍅</div>';
+      top = '<div class="bo-card p bo-status">😵 Bạn bị loại rồi! Nhưng vẫn ở lại xem, cổ vũ, ném cà chua được nhé 🍅</div>';
     } else {
-      top = '<div class="bo-card" style="text-align:center;font-size:20px">👀 Giải đang đấu. Vào xem trực tiếp các trận bên dưới — ghế chờ kỳ sau mở ngay khi có nhà vô địch.</div>';
+      top = '<div class="bo-card bo-status">👀 Giải đang đấu. Bấm 👀 Xem trên sơ đồ để vào xem trận — ghế chờ kỳ sau mở ngay khi có nhà vô địch.</div>';
     }
     return `${top}
-      <div class="bo-card" style="margin-top:16px"><h3 class="bo-h">🗺️ Sơ đồ thi đấu <small>${t.size} kỳ thủ${t.dropped?.length ? ` · ${t.dropped.length} người rời ghế trước giờ G` : ''} · bấm avatar để chọn người ném</small></h3>
-        ${this._wcTreeHtml(t.rounds, me.id, 'cur')}</div>
-      ${live.length ? `<div class="bo-card b" style="margin-top:16px"><h3 class="bo-h">🔴 Đang đấu <small>vào xem, bình luận, ném đá, tụng kinh cầu an</small></h3>
-        <div class="bo-live">${live.map((m) => `<div class="bo-card bo-lm"><span>${av({ ...m.a, id: undefined }, 32)}<b>${esc(m.a?.name)}</b></span><span class="bo-vs" style="font-size:20px">VS</span>
-          <span><b>${esc(m.b?.name)}</b>${av({ ...m.b, id: undefined }, 32)}</span><button class="bo-btn sm ${m.mine ? 'y' : ''}" data-room="${m.room}">${m.mine ? 'Vào' : '👀 Xem'}</button></div>`).join('')}</div></div>` : ''}
-      <div class="bo-card" style="margin-top:16px"><h3 class="bo-h" style="font-size:21px">📣 Loa phường</h3><div class="bo-feed" id="boFeed"><div class="bo-muted">Chưa ai nói gì…</div></div></div>`;
+      <div class="bo-card"><h3 class="bo-h">🗺️ Sơ đồ thi đấu <small>${t.size} kỳ thủ · bấm 👀 Xem để vào xem trận</small></h3>
+        ${this._wcTreeHtml(t.rounds, me.id, 'cur')}</div>`;
   },
 
   // Sơ đồ nhánh đấu vẽ tay (như sơ đồ thi đấu thể thao): kỳ thủ ở dưới, mỗi vòng một bậc, người thắng leo lên,
@@ -596,13 +713,12 @@ export const arenaMethods = {
     }));
     const champ = root.winner;
     const sz = Math.round(Math.min(48, S * 0.58));
-    const sel = this._s?.arena?.sel;
-    const people = Object.entries(pos).map(([id, p]) => `<div class="bo-tp ${out.has(id) ? 'out' : ''} ${id === champ ? 'champ' : ''} ${id === myId ? 'mine' : ''} ${sel === id ? 'sel' : ''}"
-        data-k="${key}" data-tp="${esc(id)}" ${key === 'cur' ? `data-sel="${esc(id)}"` : ''} style="left:${p.x}px;top:${p.y}px">${id === champ ? '<span class="crown">👑</span>' : ''}${av(key === 'cur' ? info[id] : { ...info[id], id: undefined }, sz, id === myId ? 'me' : '')}<b>${esc(info[id].name)}</b></div>`).join('');
+    const people = Object.entries(pos).map(([id, p]) => `<div class="bo-tp ${out.has(id) ? 'out' : ''} ${id === champ ? 'champ' : ''} ${id === myId ? 'mine' : ''}"
+        data-k="${key}" data-tp="${esc(id)}" style="left:${p.x}px;top:${p.y}px">${id === champ ? '<span class="crown">👑</span>' : ''}${av(key === 'cur' ? info[id] : { ...info[id], id: undefined }, sz, id === myId ? 'me' : '')}<b>${esc(info[id].name)}</b></div>`).join('');
     const marks = nodes.flatMap((rn) => rn.filter((n) => n.kids.length === 2 && n.m.status !== 'done').map((n) => {
       const st = n.m.status;
       const live = st === 'playing' || st === 'checkin';
-      return `<div class="bo-node ${live ? 'live' : 'wait'}" ${live && n.m.room && key === 'cur' ? `data-room="${n.m.room}"` : ''} style="left:${n.x}px;top:${y(n.lvl)}px">${live ? (st === 'playing' ? '⚔️ đang đấu' : '⏳ chờ vào') : '?'}</div>`;
+      return `<div class="bo-node ${live ? 'live' : 'wait'}" ${live && n.m.room && key === 'cur' ? `data-room="${n.m.room}"` : ''} style="left:${n.x}px;top:${y(n.lvl)}px">${live ? (st === 'playing' ? '👀 Xem' : '⏳ chờ vào') : '?'}</div>`;
     })).join('');
     const labels = rounds.map((rd, r) => `<div class="bo-lvl" style="top:${y(r + 1)}px">Vòng ${r + 1}<small>${esc(rd.name)}</small></div>`).join('')
       + `<div class="bo-lvl" style="top:${y(0)}px">Kỳ thủ</div>`;
@@ -636,55 +752,82 @@ export const arenaMethods = {
     a.pos = next;
   },
 
-  _wcReactBar(st) {
-    const box = this._s.el.querySelector('#boReact');
-    const me = st.me || {};
-    if (!me.name || me.name === 'Kỳ thủ') { box.style.display = 'none'; return; }
-    box.style.display = '';
-    if (box.dataset.ready) return;  // thanh cổ vũ vẽ một lần, không mất chữ đang gõ khi trang cập nhật
-    box.dataset.ready = '1';
-    box.innerHTML = `<div class="bo-chips">${TAUNTS.map((t) => `<button class="bo-chip" data-say="${esc(t)}">${esc(t)}</button>`).join('')}</div>
-      <div class="bo-row"><input class="bo-input" id="boSay" maxlength="80" placeholder="Nói gì đó với cả đấu trường…"><button class="bo-btn sm b" id="boSend">Gửi 💬</button></div>
-      <div class="bo-items"><span>Ném vào <b id="boTarget" style="font-weight:400;background:#fff3bf;border-radius:6px;padding:0 4px">ai đó</b>:</span>${Object.entries(ITEMS).map(([k, [e, n]]) => `<button class="bo-item" data-throw="${k}" title="${n}">${e}</button>`).join('')}</div>
-      <div class="bo-err" id="boRxErr"></div>`;
-    const err = (m) => { const e = box.querySelector('#boRxErr'); e.textContent = m || ''; if (m) setTimeout(() => { e.textContent = ''; }, 2500); };
-    const say = async (text) => {
-      if (!text) return;
-      try { await this._wcPost('/react', { kind: 'chat', text }); } catch (e) { err(e.message); }
+  // Dock dưới màn hình: 🎭 khay sticker (cầm kéo thả) và 💬 câu nói nhanh. drop = { target(el) → {hl?, ...} | null, fire(item, t, x, y) }
+  _dock(phrases, say, drop, host) {
+    this._dropDocks();
+    const d = document.createElement('div');
+    d.className = host ? 'bo-dock inline' : 'bo-dock';
+    d.innerHTML = `<div class="bo-pop" data-pop="st" hidden><div class="bo-tray">${Object.entries(STICKERS).map(([k, [e, n]]) => `<span class="bo-stk ${k === 'pray' ? 'pray' : ''}" data-stk="${k}" title="${n}">${e}</span>`).join('')}</div>
+        <div class="hint">Cầm sticker kéo thả vào avatar hay chỗ bất kì để troll 🍅 — 🙏 là tụng kinh cầu an</div></div>
+      <div class="bo-pop" data-pop="chat" hidden><div class="bo-quick">${phrases.map((t) => `<button class="bo-chip" data-say="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>
+      <button class="bo-dk" data-dk="st" title="Sticker">🎭</button><button class="bo-dk" data-dk="chat" title="Câu nói nhanh">💬</button>`;
+    if (host) host.appendChild(d);  // nằm sẵn trong trang (phòng đấu: ngay trên hàng ghế khán giả)
+    else {
+      document.body.appendChild(d);
+      const place = () => { d.style.left = `${Math.max(14, (this._s?.el.getBoundingClientRect().left || 0) + 22)}px`; };
+      place();
+      d._ro = new ResizeObserver(place);  // khung trang đổi cỡ (thu/mở thanh bên) → dock bám theo mép trái nội dung
+      d._ro.observe(document.body);
+    }
+    const close = () => {
+      d.querySelectorAll('[data-pop]').forEach((p) => { p.hidden = true; });
+      d.querySelectorAll('[data-dk]').forEach((x) => x.classList.remove('on'));
     };
-    box.querySelectorAll('[data-say]').forEach((b) => { b.onclick = () => say(b.dataset.say); });
-    const inp = box.querySelector('#boSay');
-    const send = () => { const v = inp.value.trim(); inp.value = ''; say(v); };
-    box.querySelector('#boSend').onclick = send;
-    inp.onkeydown = (e) => { if (e.key === 'Enter') send(); };
-    box.querySelectorAll('[data-throw]').forEach((b) => {
-      b.onclick = async () => {
-        const a = this._s?.arena;
-        const myId = a?.st?.me?.id;
-        let to = a?.sel;
-        if (!to || !findAv(to)) {
-          const pool = [...new Set([...this._s.el.querySelectorAll('#boBody [data-pid]')].map((x) => x.dataset.pid))].filter((id) => id !== myId);
-          if (!pool.length) return err('Chưa có ai để ném 😅');
-          to = pool[Math.floor(Math.random() * pool.length)];
-        }
-        try { await this._wcPost('/react', { kind: 'throw', item: b.dataset.throw, to }); } catch (e) { err(e.message); }
+    d.querySelectorAll('[data-dk]').forEach((b) => {
+      b.onclick = () => {
+        const pop = d.querySelector(`[data-pop="${b.dataset.dk}"]`);
+        const open = pop.hidden;
+        close();
+        pop.hidden = !open;
+        b.classList.toggle('on', open);
       };
     });
+    d.querySelectorAll('[data-say]').forEach((b) => { b.onclick = () => { say(b.dataset.say); close(); }; });
+    d.querySelectorAll('[data-stk]').forEach((el) => { el.onpointerdown = (e) => this._drag(e, el.dataset.stk, drop); });
+    return d;
+  },
+
+  _dropDocks() {
+    document.querySelectorAll('.bo-dock,.bo-ghost').forEach((n) => { n._ro?.disconnect(); n.remove(); });
+  },
+
+  // Cầm sticker kéo đi (chuột hoặc cảm ứng): bóng sticker theo tay, chỗ thả được thì viền đỏ nét đứt
+  _drag(e, item, drop) {
+    e.preventDefault();
+    const g = document.createElement('div');
+    g.className = 'bo-ghost';
+    g.textContent = STICKERS[item][0];
+    document.body.appendChild(g);
+    let hl = null;
+    const x0 = e.clientX, y0 = e.clientY;
+    const look = (ev) => drop.target(document.elementFromPoint(ev.clientX, ev.clientY));
+    const move = (ev) => {
+      g.style.left = `${ev.clientX}px`; g.style.top = `${ev.clientY}px`;
+      const t = look(ev);
+      if ((t?.hl || null) !== hl) { hl?.classList.remove('bo-drop'); hl = t?.hl || null; hl?.classList.add('bo-drop'); }
+    };
+    const up = (ev) => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      hl?.classList.remove('bo-drop');
+      g.remove();
+      if (ev.type !== 'pointerup') return;
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) { toast('Giữ và kéo sticker tới chỗ muốn thả nhé 👆'); return; }
+      drop.fire(item, look(ev), ev.clientX, ev.clientY);
+    };
+    move(e);
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  },
+
+  _chatBind(box, say) {
+    const inp = box.querySelector('[data-chat-in]');
+    const send = () => { const v = inp.value.trim(); inp.value = ''; if (v) say(v); };
+    box.querySelector('[data-chat-send]').onclick = send;
+    inp.onkeydown = (e) => { if (e.key === 'Enter') send(); };
   },
 
   _wcBindBody(body) {
     this._wcBind(body);
     body.querySelectorAll('[data-room]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); this._go(`?room=${b.dataset.room}`); }; });
-    body.querySelectorAll('[data-sel]').forEach((b) => {
-      b.onclick = () => {
-        const a = this._s.arena;
-        a.sel = a.sel === b.dataset.sel ? null : b.dataset.sel;
-        body.querySelectorAll('[data-sel]').forEach((x) => x.classList.toggle('sel', x.dataset.sel === a.sel));
-        const p = this._wcAllPlayers().find((x) => x.id === a.sel);
-        const tg = this._s.el.querySelector('#boTarget');
-        if (tg) tg.textContent = p ? p.name : 'ai đó';
-      };
-    });
     const sit = body.querySelector('#boSit');
     if (sit) sit.onclick = () => this._wcOnboard(this._s.arena.st, true);
     body.querySelectorAll('[data-kick]').forEach((b) => {
@@ -910,110 +1053,135 @@ export const arenaMethods = {
     this._wcBind(box);
   },
 
-  // ── Phòng đấu: bình luận, ném đồ lên sàn, tụng kinh cầu an ──
+  // ── Phòng đấu: hàng ghế khán giả, chat chung, kéo thả sticker lên sàn / thẻ kỳ thủ / khán giả ──
   _rxMount(room) {
-    const box = this._s.el.querySelector('#crReact');
-    if (!box) return;
-    box.className = 'rx';
-    box.innerHTML = `<div class="bo-chips">${CHEERS.map((t) => `<button class="bo-chip" data-say="${esc(t)}">${esc(t)}</button>`).join('')}</div>
-      <div class="bo-row"><input class="bo-input" id="rxSay" maxlength="80" placeholder="Bình luận trận đấu…"><button class="bo-btn sm b" id="rxSend">Gửi 💬</button></div>
-      <div class="bo-items"><span>Ném lên sàn:</span>${Object.entries(ITEMS).map(([k, [e, n]]) => `<button class="bo-item" data-throw="${k}" title="${n}">${e}</button>`).join('')}</div>
-      <div class="bo-row"><span>Tụng kinh cầu an cho:</span><button class="bo-btn sm y" data-pray="X">🙏 X</button><button class="bo-btn sm y" data-pray="O">🙏 O</button></div>
-      <div class="bo-err" id="rxErr"></div>`;
-    const err = (m) => { const e = box.querySelector('#rxErr'); e.textContent = m || ''; if (m) setTimeout(() => { e.textContent = ''; }, 2500); };
-    const post = async (body) => {
-      try {
-        const r = await fetch(`${ROOM_API}/${room.code}/react`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key: arenaKey(), viewer: ls.get('caro.viewer'), ...body }) });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok || j.ok === false) throw new Error(j.error || `Lỗi ${r.status}`);
-      } catch (e) { err(e.message); }
-    };
-    box.querySelectorAll('[data-say]').forEach((b) => { b.onclick = () => post({ kind: 'chat', text: b.dataset.say }); });
-    const inp = box.querySelector('#rxSay');
-    const send = () => { const v = inp.value.trim(); inp.value = ''; if (v) post({ kind: 'chat', text: v }); };
-    box.querySelector('#rxSend').onclick = send;
-    inp.onkeydown = (e) => { if (e.key === 'Enter') send(); };
-    box.querySelectorAll('[data-throw]').forEach((b) => { b.onclick = () => post({ kind: 'throw', item: b.dataset.throw }); });
-    box.querySelectorAll('[data-pray]').forEach((b) => { b.onclick = () => post({ kind: 'pray', target: b.dataset.pray }); });
+    const chat = this._s.el.querySelector('#crChat');
+    if (!chat) return;
+    chat.className = 'bo-chat rx-chat';
+    chat.innerHTML = chatShell('Bình luận trận đấu…');
+    this._chatBind(chat, (text) => this._rxPost(room, { kind: 'chat', text }));
+    room.dock = this._dock(CHEERS, (text) => this._rxPost(room, { kind: 'chat', text }), {
+      target: (el) => {
+        const card = el?.closest('.cr-player[data-col]');
+        if (card) return { hl: card, target: card.dataset.col };
+        const seat = el?.closest('#crAud [data-aud]');
+        if (seat) return { hl: seat, to: seat.dataset.aud };
+        return el?.closest('#crWrap') ? { board: true } : null;
+      },
+      fire: (item, t, x, y) => this._rxDrop(room, item, t, x, y),
+    }, this._rxBench()?.querySelector('.rx-dockhost'));
+  },
+
+  // Khung hàng ghế khán giả (dựng một lần; dock 🎭 💬 nằm ở đầu hàng ghế, danh sách ghế vẽ lại riêng)
+  _rxBench() {
+    const box = this._s?.el.querySelector('#crAud');
+    if (box && !box.querySelector('.bo-seats')) {
+      box.className = 'rx-aud';
+      box.innerHTML = `<div class="rx-audhead"><div class="rx-dockhost"></div><h3 class="bo-h">🪑 Hàng ghế khán giả <small></small></h3></div>
+        <div class="bo-bench"><div class="bo-seats"></div></div>`;
+    }
+    return box;
+  },
+
+  async _rxPost(room, body) {
+    try {
+      const r = await fetch(`${ROOM_API}/${room.code}/react`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: arenaKey(), viewer: ls.get('caro.viewer'), token: room.token, ...body }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.ok === false) throw new Error(j.error || `Lỗi ${r.status}`);
+    } catch (e) { toast(e.message); }
+  },
+
+  _rxDrop(room, item, t, x, y) {
+    const st = room.state;
+    if (!st) return;
+    const kind = item === 'pray' ? 'pray' : 'throw';
+    if (!t || (kind === 'pray' && !t.target)) {
+      toast(kind === 'pray' ? 'Thả 🙏 lên thẻ kỳ thủ để tụng kinh cầu an nhé' : 'Thả sticker lên sàn đấu, thẻ kỳ thủ hoặc khán giả nhé 🎯');
+      return;
+    }
+    if (t.target && !st.players[t.target]) return;
+    const where = t.target ? { target: t.target } : t.to ? { to: t.to } : pctIn(this._s.el.querySelector('#crWrap'), x, y);
+    const toName = t.target ? st.players[t.target]?.name : t.to ? (st.audience || []).find((p) => p.id === t.to)?.name : '';
+    this._rxFx(room, { kind, item, ...where, to_name: toName, from: { name: 'Bạn' } }, true);
+    this._rxPost(room, { kind, ...(kind === 'throw' ? { item } : {}), ...where });
   },
 
   _rxEvents(room, st) {
+    this._rxAudience(room, st);
     const evs = st.events || [];
-    this._s.el.querySelectorAll('[data-pray]').forEach((b) => { const p = st.players[b.dataset.pray]; if (p) b.textContent = `🙏 ${p.name}`; });
-    if (room.ev == null) { room.ev = evs.reduce((m, e) => Math.max(m, e.id), 0); return; }
+    const chat = this._s.el.querySelector('#crChat');
+    const mine = (e) => !!((e.from?.col && e.from.col === st.you) || (e.from?.aud && e.from.aud === st.aud));
+    if (room.ev == null) {  // lần đầu: lịch sử vào khung chat, không diễn lại
+      evs.forEach((e) => chatAdd(chat, chatLine(e, mine(e))));
+      room.ev = evs.reduce((m, e) => Math.max(m, e.id), 0);
+      return;
+    }
     const fresh = evs.filter((e) => e.id > room.ev);
     room.ev = Math.max(room.ev, ...evs.map((e) => e.id));
-    fresh.forEach((e, i) => setTimeout(() => this._rxShow(room, e), i * 300));
+    fresh.forEach((e, i) => setTimeout(() => {
+      if (!room.alive) return;
+      chatAdd(chat, chatLine(e, mine(e)));
+      if (e.kind === 'chat') {
+        const el = e.from?.col ? this._s.el.querySelector(`.cr-player[data-col="${e.from.col}"]`)
+          : e.from?.aud ? this._s.el.querySelector(`#crAud [data-aud="${e.from.aud}"]`) : null;
+        if (el && visible(el)) bubbleAt(el, e.text, e.from.name);
+        this._beep(990, 0.04);
+      } else if (!mine(e)) this._rxFx(room, e, false);  // sticker của mình đã diễn ngay lúc thả
+    }, i * 250));
   },
 
-  _rxShow(room, e) {
+  // Hàng ghế khán giả dưới sàn đấu: ai vào xem là ngồi vào một ghế, ngước lên coi trận
+  _rxAudience(room, st) {
+    if (st.ai) return;
+    const box = this._rxBench();
+    if (!box) return;
+    const list = st.audience || [];
+    const sig = JSON.stringify([list, st.aud]);
+    if (sig === room.audSig) return;
+    room.audSig = sig;
+    const seats = Math.max(6, list.length + 1);
+    box.querySelector('.bo-h small').textContent = list.length ? `${list.length} người đang xem` : 'chưa ai ngồi';
+    box.querySelector('.bo-seats').innerHTML = `${list.map((p) => `<div class="bo-seat"><span class="bo-av ${p.id === st.aud ? 'me' : ''}" style="--s:50px" data-aud="${esc(p.id)}">${esc(p.avatar)}</span>
+        <b>${esc(p.name)}${p.id === st.aud ? ' (bạn)' : ''}</b></div>`).join('')}
+        ${Array.from({ length: seats - list.length }, () => '<div class="bo-seat empty"><span class="bo-av" style="--s:50px">?</span><b>trống</b></div>').join('')}`;
+  },
+
+  // Diễn một sticker trong phòng: lên sàn (x, y %, tự ẩn sau 3 giây), vào thẻ kỳ thủ, vào khán giả, hoặc cầu an
+  _rxFx(room, e, local) {
     if (!room.alive) return;
-    const st = room.state;
-    const wrap = this._s.el.querySelector('#crWrap');
+    const el = this._s.el;
+    const wrap = el.querySelector('#crWrap');
     if (!wrap) return;
-    if (e.kind === 'chat') {
-      const host = wrap.parentElement;
-      let feed = host.querySelector('.rx-feed');
-      if (!feed) {
-        feed = document.createElement('div'); feed.className = 'rx-feed';
-        host.style.position = 'relative';
-        host.appendChild(feed);
-      }
-      const m = document.createElement('div');
-      m.className = 'rx-msg';
-      m.innerHTML = `${av({ ...e.from, id: undefined }, 30)}<div><small>${esc(e.from.name)}</small>${esc(e.text)}</div>`;
-      feed.appendChild(m);
-      while (feed.children.length > 5) feed.firstChild.remove();
-      setTimeout(() => m.remove(), 6000);
-      this._beep(990, 0.04);
-    } else if (e.kind === 'throw') {
-      const r = wrap.getBoundingClientRect();
-      const to = { x: r.left + (r.width * e.x) / 100, y: r.top + (r.height * e.y) / 100 };
-      const it = ITEMS[e.item] || ITEMS.tomato;
-      flyItem(e.item, { x: r.left + r.width / 2, y: innerHeight + 30 }, to, () => {
-        const s = document.createElement('div');
-        s.className = 'rx-stick';
-        s.style.left = `${wrap.scrollLeft + (wrap.clientWidth * e.x) / 100}px`;
-        s.style.top = `${wrap.scrollTop + (wrap.clientHeight * e.y) / 100}px`;
-        s.innerHTML = e.item === 'flower' ? '<span style="font-size:40px">💐</span>'
-          : `${splatSvg(it[2], 70)}<span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:28px">${it[0]}</span>`;
-        wrap.appendChild(s);
-        setTimeout(() => s.remove(), 3000);  // vật ném tự ẩn sau 3 giây
-        this._beep(e.item === 'flower' ? 1200 : 140, 0.12);
-      });
-      this._rxToast(`${it[0]} ${e.from.name} ném ${it[1].toLowerCase()} lên sàn!`);
-    } else if (e.kind === 'pray') {
-      const card = this._s.el.querySelector(`.cr-player[data-col="${e.target}"]`);
-      const who = st?.players[e.target]?.name || e.target;
+    if (e.kind === 'pray') {
+      const card = el.querySelector(`.cr-player[data-col="${e.target}"]`);
       room.pray = { col: e.target, until: performance.now() + 3000 };  // _renderSide giữ lại hào quang khi vẽ lại thẻ
       if (card) {
         card.classList.add('pray');
         setTimeout(() => this._s?.el.querySelector(`.cr-player[data-col="${e.target}"]`)?.classList.remove('pray'), 3000);
-        bubbleAt(card, `Nam mô A Di Đà Phật… phù hộ ${who} 🙏`, `${e.from.name} tụng kinh cầu an`);
-        const c = center(card);
-        for (let i = 0; i < 6; i += 1) {
-          const l = document.createElement('div');
-          l.className = 'rx-lotus'; l.textContent = i % 2 ? '🪷' : '🙏';
-          l.style.left = `${c.x + (i - 3) * 22}px`; l.style.top = `${c.y}px`; l.style.setProperty('--dx', `${(i - 3) * 14}px`);
-          l.style.animationDelay = `${i * 0.12}s`;
-          document.body.appendChild(l);
-          setTimeout(() => l.remove(), 3200);
-        }
+        bubbleAt(card, `Nam mô A Di Đà Phật… phù hộ ${e.to_name || e.target} 🙏`, `${e.from.name} tụng kinh cầu an`);
+        lotusAt(center(card));
       }
       [0, 380, 760].forEach((d) => setTimeout(() => this._beep(820, 0.05), d));  // tiếng mõ cốc cốc
+      return;
     }
-  },
-
-  _rxToast(text) {
-    const wrap = this._s.el.querySelector('#crWrap');
-    if (!wrap) return;
-    const r = wrap.getBoundingClientRect();
-    const b = document.createElement('div');
-    b.className = 'bo-bub';
-    b.style.left = `${r.left + r.width / 2}px`; b.style.top = `${Math.max(80, r.top + 70)}px`;
-    b.textContent = text;
-    layer().appendChild(b);
-    setTimeout(() => b.remove(), 4300);
+    const tgt = e.target ? el.querySelector(`.cr-player[data-col="${e.target}"]`) : e.to ? el.querySelector(`#crAud [data-aud="${e.to}"]`) : null;
+    if ((e.target || e.to) && !tgt) return;
+    const it = STICKERS[e.item] || ITEMS.tomato;
+    const pt = tgt ? center(tgt) : ptIn(wrap, e);
+    const land = () => {
+      this._beep(e.item === 'flower' ? 1200 : 140, 0.12);
+      if (tgt) { splatAt(e.item, pt); shake(tgt); return; }
+      const s = document.createElement('div');
+      s.className = 'rx-stick';
+      s.style.left = `${wrap.scrollLeft + (wrap.clientWidth * e.x) / 100}px`;
+      s.style.top = `${wrap.scrollTop + (wrap.clientHeight * e.y) / 100}px`;
+      s.innerHTML = e.item === 'flower' ? '<span style="font-size:40px">💐</span>'
+        : `${splatSvg(it[2], 70)}<span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:28px">${it[0]}</span>`;
+      wrap.appendChild(s);
+      setTimeout(() => s.remove(), 3000);  // vật ném tự ẩn sau 3 giây
+    };
+    if (local) land();
+    else flyItem(e.item, { x: pt.x, y: innerHeight + 30 }, pt, land);
   },
 };

@@ -7,7 +7,7 @@
  * Máy chủ: /api/games/caro/* (modules/games/api.py), cập nhật bằng long-poll.
  */
 import { pageHero, panelHead } from '../../components/pageHero.js';
-import { arenaMethods, ARENA_CSS } from './arenaUI.js';
+import { arenaMethods, ARENA_CSS, arenaKey } from './arenaUI.js';
 
 const API = '/api/games/caro';
 const ASSET = '/modules/games/assets';
@@ -327,6 +327,7 @@ export const gamesModule = {
     room.ctrl.abort();
     clearInterval(room.tick);
     room.ro?.disconnect();
+    this._dropDocks();
     this._s.room = null;
   },
 
@@ -334,13 +335,16 @@ export const gamesModule = {
     while (room.alive) {
       try {
         const r = await fetch(`${API}/rooms/${room.code}?v=${room.v}`, {
-          signal: room.ctrl.signal, headers: { 'X-Caro-Token': room.token, 'X-Caro-Viewer': viewerId() } });
+          signal: room.ctrl.signal, headers: { 'X-Caro-Token': room.token, 'X-Caro-Viewer': viewerId(), 'X-Arena-Key': arenaKey() } });
         const j = await r.json();
         if (!room.alive) return;
         if (r.status === 404) { this._closed(j.error); return; }
         const changed = j.version !== room.v;
         if (changed) this._apply(room, j);
-        else room.state.remaining = j.remaining;
+        else {
+          room.state.remaining = j.remaining;
+          if (!j.ai) this._rxAudience(room, j);  // khán giả rời ghế không đổi phiên bản phòng
+        }
         room.recvAt = performance.now();
         if (!j.waited && !changed) await sleep(1500);
       } catch (e) {
@@ -399,8 +403,8 @@ export const gamesModule = {
       <div class="cr-main">
         <div><div class="cr-boardwrap" id="crWrap"><canvas id="crCv"></canvas></div>
           <div class="cr-zoom"><button id="crZin" title="Phóng to">+</button><button id="crZout" title="Thu nhỏ">−</button><button id="crZfit" title="Vừa khung">⤢</button></div>
-          <div id="crReact"></div></div>
-        <div class="cr-side" id="crSide"></div>
+          <div id="crAud"></div></div>
+        <div class="cr-sidecol"><div class="cr-side" id="crSide"></div><div id="crChat"></div></div>
       </div></div>`;
     s.el.querySelector('#crBack').onclick = () => this._go(room.state?.arena ? '?g=arena' : '?g=caro');
     s.el.querySelector('#crCopy').onclick = (e) => {

@@ -195,7 +195,8 @@ def _view(r, token):
         "players": players, "you": you, "turn": _turn(r), "actor": _actor(r), "moves": r["moves"],
         "winner": r["winner"], "reason": r["reason"], "line": r["line"], "pending": r["pending"],
         "forbidden": r["forbidden"], "game_no": r["game_no"], "ai": r.get("ai"), "arena": ar,
-        "events": [e for e in r.get("events", ()) if now - e["t"] < 20],
+        "events": r.get("events", []),
+        "audience": arena.audience(r, now),
         "remaining": max(0.0, deadline - now) if deadline else None,
         "spectators": sum(1 for t in r["watchers"].values() if now - t < ONLINE_GRACE),
     }
@@ -285,8 +286,11 @@ def room_state(code):
             seat = _who(r, token)
             if seat and r.get("arena"):
                 arena.on_room_seen(r, seat)
+            viewer = request.headers.get("X-Caro-Viewer", "")[:40] or request.remote_addr
             if not seat:
-                r["watchers"][request.headers.get("X-Caro-Viewer", "")[:40] or request.remote_addr] = time.time()
+                r["watchers"][viewer] = time.time()
+                if not r.get("ai"):  # khán giả ngồi hàng ghế dưới sàn đấu
+                    arena.seat_audience(r, viewer, request.headers.get("X-Arena-Key"), time.time())
             r["touched"] = time.time()
             end = time.time() + (WAIT_MAX if got else 0)
             while True:
@@ -300,6 +304,8 @@ def room_state(code):
                 _cond.wait(wait)
             body = _view(r, token)
             body["waited"] = got
+            if not seat:
+                body["aud"] = arena.aud_id(viewer)
             return jsonify(body)
     finally:
         if got:

@@ -368,3 +368,44 @@ def test_spectator_reactions_in_room(client):
     ev = room(client, code)["events"]
     assert [e["kind"] for e in ev] == ["chat", "throw", "pray"]
     assert ev[0]["from"]["name"] == "Khán giả" and ev[2]["from"]["name"] == "Kỳ thủ 3" and 0 <= ev[1]["x"] <= 100
+
+
+def test_stickers_drop_on_avatar_or_spot(client):
+    ks = register(client, 2)
+    to = arena._ident(ks[0])[0]
+    react = lambda k, **b: client.post("/api/games/arena/react", json={"key": k, **b})
+    assert react(ks[1], kind="pray", to=to).get_json()["ok"]
+    arena._rl.clear()
+    assert react(ks[1], kind="throw", item="egg", x=30, y=55.5).get_json()["ok"]
+    arena._rl.clear()
+    assert react(ks[1], kind="throw", item="egg", x=130, y=5).status_code == 400  # ngoài khung
+    arena._rl.clear()
+    assert react(ks[1], kind="pray").status_code == 400  # không nói thả vào đâu
+    ev = st(client)["events"]
+    assert ev[-2]["kind"] == "pray" and ev[-2]["to"] == to and ev[-2]["to_name"] == "Kỳ thủ 0"
+    assert ev[-1]["kind"] == "throw" and (ev[-1]["x"], ev[-1]["y"]) == (30, 55.5) and "to" not in ev[-1]
+    for i in range(3):  # khung chat chung giữ lịch sử, không chỉ 20 giây gần nhất
+        arena._rl.clear()
+        react(ks[0], kind="chat", text=f"tin {i}")
+    assert [e["text"] for e in st(client)["events"] if e["kind"] == "chat"][-3:] == ["tin 0", "tin 1", "tin 2"]
+
+
+def test_spectators_sit_on_audience_bench(client):
+    ks = start(client, 4)
+    code = st(client, ks[0])["me"]["match"]["room"]
+    watch = lambda viewer, k=None: client.get(f"/api/games/caro/rooms/{code}?v=-1", headers={
+        "X-Caro-Viewer": viewer, **({"X-Arena-Key": k} if k else {})}).get_json()
+    s1 = watch("viewer-one", ks[2])
+    s2 = watch("viewer-two")
+    assert [a["name"] for a in s2["audience"]] == ["Kỳ thủ 2", "Khán giả"]
+    assert s1["aud"] == s1["audience"][0]["id"] and s2["aud"] == s2["audience"][1]["id"]
+    url = f"/api/games/caro/rooms/{code}/react"
+    assert client.post(url, json={"viewer": "viewer-two", "kind": "throw", "item": "tomato", "to": s1["aud"]}).get_json()["ok"]
+    assert client.post(url, json={"viewer": "viewer-one", "key": ks[2], "kind": "throw", "item": "egg", "target": "X"}).get_json()["ok"]
+    assert client.post(url, json={"viewer": "viewer-three", "kind": "throw", "item": "veg", "x": 12, "y": 80}).get_json()["ok"]
+    ev = room(client, code)["events"]
+    assert ev[0]["to"] == s1["aud"] and ev[0]["to_name"] == "Kỳ thủ 2" and ev[0]["from"]["aud"] == s2["aud"]
+    assert ev[1]["target"] == "X" and ev[2]["x"] == 12 and ev[2]["y"] == 80
+    me = st(client, ks[0])["me"]["match"]
+    assert client.post(url, json={"token": me["token"], "kind": "chat", "text": "gg"}).get_json()["ok"]
+    assert room(client, code)["events"][-1]["from"]["col"] == me["color"]

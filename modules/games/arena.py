@@ -72,7 +72,7 @@ BADGES = (  # (mã, biểu tượng, tên, mô tả, điều kiện)
 
 _data = None
 _version = 0
-_events = deque(maxlen=60)  # sự kiện ghế chờ/nhánh đấu: trò chuyện, ném đồ (tạm thời)
+_events = deque(maxlen=80)  # sự kiện ghế chờ/nhánh đấu: trò chuyện, sticker (tạm thời; cũng là lịch sử khung chat chung)
 _ev_seq = 0
 _rl = {}  # chống spam: người gửi → lúc gửi gần nhất
 _ticker = None
@@ -384,7 +384,7 @@ def on_room_finish(r):
         for col in ("X", "O"):
             pid = m["colors"][col]
             if _data["profiles"][pid].get("bot"):
-                room_event(r, "chat", _pub(pid), text=secrets.choice(BOT_WIN if col == r["winner"] else BOT_LOSE), bump=False)
+                room_event(r, "chat", {**_pub(pid), "col": col}, text=secrets.choice(BOT_WIN if col == r["winner"] else BOT_LOSE), bump=False)
         _changed()
 
 
@@ -439,7 +439,8 @@ def tick(now):
                 if secrets.randbelow(3):
                     _event("chat", secrets.choice(bots), text=secrets.choice(TAUNTS))
                 else:
-                    _event("throw", secrets.choice(bots), to=secrets.choice(humans), item=secrets.choice(ITEMS[:5]))
+                    to = secrets.choice(humans)
+                    _event("throw", secrets.choice(bots), to=to, to_name=_pub(to)["name"], item=secrets.choice(ITEMS[:5]))
     elif t["status"] == "running":
         if t.get("next_at") and now >= t["next_at"]:  # cả vòng trước đã xong: mở vòng kế cùng lúc
             t["next_at"] = None
@@ -538,7 +539,7 @@ def _state(pid, sk):
             "rounds": _bracket(t, pid), "size": t.get("size"), "started": t.get("started"), "bracket": t.get("bracket"), "dropped": t.get("dropped", []),
             "next_in": max(0, t["next_at"] - now) if t.get("next_at") else None,
         },
-        "events": [e for e in _events if now - e["t"] < 20],
+        "events": list(_events),
         "me": me,
         "champion": champ and {**champ, "titles": titles.get(champ["champion"]["id"], 0)},
         "last": last and {"tid": last["tid"], "edition": last["edition"], "size": last.get("size"),
@@ -752,9 +753,44 @@ def room_event(r, kind, who, bump=True, **kw):
         api._bump(r)
 
 
+def aud_id(viewer):
+    """Mã công khai của một khán giả trong phòng (băm từ mã trình duyệt, không suy ngược được)."""
+    return hashlib.sha256(("aud:" + viewer).encode()).hexdigest()[:10]
+
+
+def seat_audience(r, viewer, key, now):
+    """api.room_state gọi (giữ khoá) cho người xem: ngồi vào hàng ghế khán giả, tên/avatar lấy từ thẻ kỳ thủ nếu có."""
+    pid, _ = _ident(key)
+    p = _data["profiles"].get(pid) if pid else None
+    name, avatar = (p["name"], p["avatar"]) if p else ("Khán giả", "👀")
+    aud = r.setdefault("audience", {})
+    old = aud.get(viewer)
+    back = not old or now - old["t"] > api.ONLINE_GRACE
+    aud[viewer] = {"id": aud_id(viewer), "pid": pid if p else None, "name": name, "avatar": avatar, "t": now,
+                   "since": now if back else old["since"]}
+    for k in [k for k, v in aud.items() if now - v["t"] > 300]:
+        del aud[k]
+    if back or old["name"] != name or old["avatar"] != avatar:
+        api._bump(r)
+
+
+def audience(r, now):
+    rows = sorted((v for v in r.get("audience", {}).values() if now - v["t"] < api.ONLINE_GRACE), key=lambda v: v["since"])
+    return [{"id": v["id"], "name": v["name"], "avatar": v["avatar"]} for v in rows[:30]]
+
+
+def _spot(d):
+    """Chỗ thả sticker: x, y theo % khung (0–100), None nếu không có/không hợp lệ."""
+    try:
+        x, y = float(d.get("x")), float(d.get("y"))
+    except (TypeError, ValueError):
+        return None
+    return {"x": round(x, 1), "y": round(y, 1)} if 0 <= x <= 100 and 0 <= y <= 100 else None
+
+
 @api.bp.route("/arena/react", methods=["POST"])
 def arena_react():
-    """Ghế chờ / nhánh đấu: nói (bong bóng trên avatar) hoặc ném đồ vào avatar một kỳ thủ."""
+    """Đấu trường: chat chung (bong bóng trên avatar) hoặc kéo thả sticker — ném đồ / cầu an — vào avatar hay một chỗ bất kì."""
     d, pid, _ = _body_ident()
     kind = d.get("kind")
     with api._lock:
@@ -768,19 +804,20 @@ def arena_react():
             if not text:
                 return api._err("Chưa nhập gì cả.")
             _event("chat", pid, text=text)
-        elif kind == "throw":
-            to = str(d.get("to") or "")
-            if d.get("item") not in ITEMS or to not in _data["profiles"]:
-                return api._err("Ném gì, ném ai?")
-            _event("throw", pid, to=to, item=d["item"])
-        else:
+            return jsonify({"ok": True})
+        if kind not in ("throw", "pray") or (kind == "throw" and d.get("item") not in ITEMS):
             return api._err("Hành động không hợp lệ.")
+        to = str(d.get("to") or "")
+        where = {"to": to, "to_name": _pub(to)["name"]} if to in _data["profiles"] else _spot(d)
+        if not where:
+            return api._err("Thả sticker vào đâu vậy?")
+        _event(kind, pid, **where, **({"item": d["item"]} if kind == "throw" else {}))
         return jsonify({"ok": True})
 
 
 @api.bp.route("/caro/rooms/<code>/react", methods=["POST"])
 def room_react(code):
-    """Khán giả/kỳ thủ trong phòng: bình luận, ném đồ lên sàn đấu (tự ẩn sau 3 giây), tụng kinh cầu an cho một bên."""
+    """Phòng đấu: chat, kéo thả sticker lên sàn (tự ẩn sau 3 giây), vào thẻ kỳ thủ hay khán giả, tụng kinh cầu an cho một bên."""
     d = request.get_json(silent=True) or {}
     pid, _ = _ident(d.get("key"))
     kind = d.get("kind")
@@ -789,9 +826,16 @@ def room_react(code):
         r = api._rooms.get(code.upper())
         if not r:
             return api._err("Phòng đã đóng hoặc không tồn tại.", 404)
-        who = _pub(pid) if pid and pid in _data["profiles"] else {"id": None, "name": "Khán giả", "avatar": "👀"}
-        if _spam(pid or str(d.get("viewer") or request.remote_addr)[:40], time.time()):
+        viewer = str(d.get("viewer") or request.remote_addr)[:40]
+        if _spam(pid or viewer, time.time()):
             return api._err("Từ từ thôi! 😅", 429)
+        who = _pub(pid) if pid and pid in _data["profiles"] else {"id": None, "name": "Khán giả", "avatar": "👀"}
+        seat = api._who(r, str(d.get("token") or ""))
+        if seat:
+            who.update(name=r["players"][seat]["name"], col=seat)
+        else:
+            who["aud"] = aud_id(viewer)
+        target = d.get("target") if d.get("target") in ("X", "O") and r["players"].get(d.get("target")) else None
         if kind == "chat":
             text = _text(d.get("text"))
             if not text:
@@ -800,11 +844,18 @@ def room_react(code):
         elif kind == "throw":
             if d.get("item") not in ITEMS:
                 return api._err("Ném gì vậy?")
-            room_event(r, "throw", who, item=d["item"], x=secrets.randbelow(80) + 10, y=secrets.randbelow(80) + 10)
+            aud = next((v for v in r.get("audience", {}).values() if v["id"] == d.get("to")), None)
+            if target:
+                where = {"target": target, "to_name": r["players"][target]["name"]}
+            elif aud:
+                where = {"to": aud["id"], "to_name": aud["name"]}
+            else:
+                where = _spot(d) or {"x": secrets.randbelow(80) + 10, "y": secrets.randbelow(80) + 10}
+            room_event(r, "throw", who, item=d["item"], **where)
         elif kind == "pray":
-            if d.get("target") not in ("X", "O") or not r["players"][d["target"]]:
-                return api._err("Cầu an cho ai?")
-            room_event(r, "pray", who, target=d["target"])
+            if not target:
+                return api._err("Cầu an cho ai? Thả 🙏 lên thẻ kỳ thủ nhé.")
+            room_event(r, "pray", who, target=target, to_name=r["players"][target]["name"])
         else:
             return api._err("Hành động không hợp lệ.")
         return jsonify({"ok": True})
