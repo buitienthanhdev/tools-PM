@@ -16,7 +16,7 @@ from pathlib import Path
 
 from flask import current_app
 
-from core import auth, brain, context_bus, llm, memory_store, project_rag, skills_loader, tool_registry
+from core import auth, brain, context_bus, experts, llm, memory_store, project_rag, reach, skills_loader, tool_registry
 from core.jobs import UPLOAD_DIR
 
 LEGAL_KEYWORDS = (
@@ -77,6 +77,13 @@ def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
 
     # 1. Explicit URL fetch (+ optional Legal / Excel / Word / Voice chaining!)
     url_m = re.search(r"https?://[^\s<>\"']+", prompt or "")
+    # 1'. Link YouTube/GitHub/Hacker News/mạng xã hội: đọc theo đúng loại nguồn (lời thoại video, README, bình luận)
+    if url_m and reach.is_special_url(url_m.group(0)):
+        rest = p.replace(url_m.group(0).lower(), "").strip()
+        if len(rest) < 4 or any(k in p for k in ("đọc", "tóm tắt", "phân tích", "trích xuất", "xem", "nói gì", "nói về", "nội dung",
+                                                     "video", "repo", "issue", "giải thích", "review", "đánh giá", "ý chính", "dịch")):
+            steps = [{"tool": "reach.read", "args": {"url": url_m.group(0)}}]
+            return _maybe_append_exports(steps, p, "Tóm tắt nội dung")
     if url_m and any(k in p for k in ("đọc", "tóm tắt", "phân tích", "trích xuất", "xem trang", "link", "url", "web", "đối chiếu")):
         steps = [{"tool": "web.fetch_page", "args": {"url": url_m.group(0)}}]
         if any(k in p for k in LEGAL_KEYWORDS):
@@ -102,13 +109,21 @@ def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
     if not attachments and any(k in p for k in research_kw):
         return _maybe_append_exports([{"tool": "research.deep", "args": {"question": prompt}}], p, f"Báo cáo nghiên cứu: {prompt[:60]}")
 
+    # 1c. Tìm theo nền tảng: YouTube / GitHub / Hacker News / báo Việt Nam (RSS + Google Tin tức)
+    if not attachments:
+        plat = reach.detect_platform_search(prompt)
+        if plat:
+            platform, query = plat
+            steps = [{"tool": "reach.search", "args": {"platform": platform, "query": query, "max_results": 8 if platform == "news" else 6}}]
+            return _maybe_append_exports(steps, p, f"Tổng hợp: {prompt[:60]}")
+
     # 2. Real Web Search (+ optional Excel / Word / Voice chaining)
     web_search_kw = (
         "tìm trên mạng", "tìm kiếm web", "tìm kiếm trên mạng", "tra google", "search web",
         "tìm google", "tin tức mới nhất", "hôm nay giá", "giá hôm nay", "tỷ giá hôm nay",
         "thời tiết hôm nay", "cập nhật mới nhất về",
     )
-    if any(k in p for k in web_search_kw):
+    if any(k in p for k in web_search_kw) or re.search(r"\b(?:giá|tỷ giá)\s+(?:\S+\s+){1,3}(?:hôm nay|bây giờ|hiện nay|mới nhất)", p):
         steps = [{"tool": "web.search", "args": {"query": prompt, "max_results": 5}}]
         return _maybe_append_exports(steps, p, f"Tổng hợp: {prompt[:60]}")
 
@@ -293,6 +308,9 @@ def _llm_plan_tools(model: str, prompt: str, matched_skills: list, ctx: dict):
         "Bạn là Bộ lập kế hoạch đa công cụ (Multi-Tool ReAct Planner) của ZEROXAI.\n"
         "Hãy chọn chuỗi công cụ tối ưu (tối đa 6 bước) để giải quyết trọn vẹn yêu cầu người dùng.\n"
         "- Cần tìm hiểu kỹ/so sánh/số liệu mới từ nhiều nguồn: dùng `research.deep`. Trang web động (web.fetch_page đọc không ra): dùng `browser.read`.\n"
+        "- Link YouTube/GitHub/Hacker News: dùng `reach.read` (có lời thoại video, README). Tìm video/repo/tin báo Việt Nam: "
+        "`reach.search` với platform youtube|github|hackernews|news. Facebook/TikTok/X/Reddit cần đăng nhập: không đọc được, "
+        "hãy nhờ người dùng dán nội dung.\n"
         "- Câu hỏi về thư viện lập trình, kho GitHub, tài liệu Microsoft: dùng các công cụ `mcp.*` tương ứng.\n"
         "- Người dùng nhắc tới cuộc trò chuyện cũ: `memory.recall_chats`. Muốn ZEROXAI tự làm việc gì đó định kỳ: `automation.schedule`.\n"
         "QUY TẮC LIÊN KẾT CÔNG CỤ:\n"
@@ -487,9 +505,14 @@ def _run_agent_inner(
     register_artifact,
     on_event=None,
     cancel_event=None,
+    expert=None,
 ):
     """Execute the multi-round ZEROXAI ReAct Agent loop and return assistant message fields."""
     emit = on_event or (lambda _ev, _data: None)
+    # Định tuyến tới chuyên gia (persona) trước tiên: "@slug" / chọn ở giao diện / từ khoá / gần nghĩa
+    chosen_expert, expert_why = experts.route(prompt, explicit=expert)
+    if chosen_expert:
+        prompt = experts.strip_mention(prompt) or prompt
     execution_steps = []
     artifacts = []
     suggested_tools = []
@@ -524,6 +547,10 @@ def _run_agent_inner(
     if skill_names:
         execution_steps.append(f"Kích hoạt Skill liên kết: {', '.join(skill_names)}")
         emit("step_done", {"label": f"Kích hoạt Skill: {', '.join(skill_names)}"})
+    if chosen_expert:
+        label = f"Chuyên gia: {chosen_expert.get('emoji', '')} {chosen_expert['name_vi']} ({expert_why})".replace("  ", " ")
+        execution_steps.append(label)
+        emit("step_done", {"label": label})
 
     rag_snippets = []
     if project:
@@ -758,6 +785,7 @@ def _run_agent_inner(
         + mem_block
         + bus_block
         + skill_block
+        + (experts.prompt_block(chosen_expert) if chosen_expert else "")
         + project_block
         + obs_block
     )
@@ -848,5 +876,6 @@ def _run_agent_inner(
         "tools_executed": all_tools_run,
         "react_rounds": react_rounds,
         "verified": verified,
+        "expert": chosen_expert["slug"] if chosen_expert else None,
         "_brain_lesson_ids": ctx.get("brain_lesson_ids") or [],
     }

@@ -807,6 +807,16 @@ def mcp_servers_refresh():
     return jsonify({"ok": True, "refresh": mcp_client.refresh(), "servers": mcp_client.overview(True)})
 
 
+@bp.route("/api/ai/reach/doctor", methods=["GET"])
+def reach_doctor():
+    """Kiểm tra sức khoẻ các kênh đọc Internet (YouTube, GitHub, Hacker News, báo VN). Chỉ admin: mỗi lần gọi ra mạng."""
+    from core import reach
+
+    if not auth.real_admin():
+        return jsonify({"ok": False, "error": "Chỉ quản trị viên mới kiểm tra kênh."}), 403
+    return jsonify({"ok": True, "channels": reach.doctor()})
+
+
 @bp.route("/api/ai/mcp/audit", methods=["GET"])
 def mcp_audit():
     from core import mcp_client

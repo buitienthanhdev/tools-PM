@@ -29,6 +29,7 @@ flask>=3.1
 flask-cors>=6.0
 waitress>=3.0
 requests>=2.32
+yt-dlp>=2025.1  # core/reach.py: tìm & đọc video YouTube (phụ đề), không cần khoá API
 
 # Accounting AI (modules/accounting)
 openpyxl>=3.1

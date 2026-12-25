@@ -30,6 +30,7 @@ export const aiHubModule = {
   _testResult: null,
   _testing: false,
   _mcp: { servers: [], admin: false },
+  _reach: null,
 
   async _loadMcp(containerEl) {
     try {
@@ -64,7 +65,7 @@ export const aiHubModule = {
       <section class="sx-card" style="margin-top:18px;display:flex;flex-direction:column;gap:12px;" aria-label="MCP bên ngoài ZEROXAI đang dùng">
         <div class="sx-section-head" style="margin-bottom:0;">
           <h2>5. MCP bên ngoài mà ZEROXAI dùng (${servers.reduce((n, s) => n + s.tools.length, 0)} công cụ)</h2>
-          ${admin ? `<button type="button" class="btn btn-secondary btn-sm" id="btnMcpRefresh">↻ Làm mới danh sách tool</button>` : ''}
+          ${admin ? `<button type="button" class="btn btn-secondary btn-sm" id="btnReachDoctor">🩺 Kiểm tra kênh đọc Internet</button> <button type="button" class="btn btn-secondary btn-sm" id="btnMcpRefresh">↻ Làm mới danh sách tool</button>` : ''}
         </div>
         <p style="font-size:13px;color:var(--text-secondary);margin:0;">Trợ lý ZEROXAI tự gọi các công cụ này khi cần. Server <b>Mọi người dùng</b> chỉ gồm công cụ chỉ-đọc, vô hại. Công cụ chạy lệnh, ghi dữ liệu hay dùng tài khoản riêng phải để <b>Chỉ admin</b>. Mọi lần gọi đều được ghi nhật ký.</p>
         ${servers.map((s) => `
@@ -305,8 +306,27 @@ print(resp.choices[0].message.content)`;
         </div>
       </section>
       ${this._mcpSection()}
+      ${this._reach ? `<section class="sx-card" style="padding:16px;margin-top:12px;">
+        <h3 style="margin:0 0 8px;font-size:15px;">🩺 Kênh đọc Internet (chỉ-đọc, không đăng nhập)</h3>
+        <table style="width:100%;font-size:13px;border-collapse:collapse;">${this._reach.map((c) => `<tr style="border-top:1px solid var(--border-subtle);">
+          <td style="padding:6px 4px;">${c.ok ? '✅' : (c.code === 'NEED_LOGIN' ? '🔒' : '⚠️')} <b>${esc(c.channel)}</b></td>
+          <td style="padding:6px 4px;">${esc(c.code || 'OK')}</td><td style="padding:6px 4px;color:var(--text-secondary);">${esc(c.detail || '')}</td>
+          <td style="padding:6px 4px;text-align:right;">${c.ms ? `${c.ms} ms` : ''}</td></tr>`).join('')}</table>
+      </section>` : ''}
     `;
 
+    containerEl.querySelector('#btnReachDoctor')?.addEventListener('click', async (ev) => {
+      ev.currentTarget.disabled = true;
+      try {
+        const r = await fetch('/api/ai/reach/doctor');
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || d.ok === false) throw new Error(d.error || `Lỗi ${r.status}`);
+        this._reach = d.channels || [];
+      } catch (e) {
+        eventBus.emit('toast:show', { message: e.message, type: 'error' });
+      }
+      this._draw(containerEl);
+    });
     containerEl.querySelector('#btnMcpRefresh')?.addEventListener('click', () => this._mcpCall(containerEl, '/api/ai/mcp/refresh', { method: 'POST' }));
     containerEl.querySelectorAll('[data-mcp-del]').forEach((b) => b.addEventListener('click', () => {
       if (confirm(`Gỡ MCP server "${b.dataset.mcpDel}"?`)) this._mcpCall(containerEl, `/api/ai/mcp/servers/${encodeURIComponent(b.dataset.mcpDel)}`, { method: 'DELETE' });

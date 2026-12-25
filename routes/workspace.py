@@ -288,6 +288,7 @@ def _prepare_message_turn(conv_id, d):
         "user": user,
         "user_dir": udir,
         "model": _pick_model(d.get("model")),
+        "expert": str(d.get("expert") or "").strip()[:60] or None,
     }, None
 
 
@@ -304,6 +305,7 @@ def _persist_assistant_message(udir, conv_id, agent_res, model_name):
         "live_job": agent_res.get("live_job"),
         "action": agent_res.get("action"),
         "skills_used": agent_res.get("skills_used", []),
+        "expert": agent_res.get("expert"),
         "suggested_tools": agent_res.get("suggested_tools", []),
         "created_at": int(time.time() * 1000),
     }
@@ -346,6 +348,7 @@ def send_message(conv_id):
         user_dir=udir,
         model=turn["model"],
         register_artifact=reg_art,
+        expert=turn["expert"],
     )
     assistant_msg, conv = _persist_assistant_message(udir, conv_id, agent_res, turn["model"])
     return jsonify({"user_message": turn["user_msg"], "assistant_message": assistant_msg, "conversation": conv})
@@ -391,6 +394,7 @@ def stream_message(conv_id):
                     register_artifact=reg_art,
                     on_event=lambda ev, data: q.put((ev, data)),
                     cancel_event=cancel_event,
+                    expert=turn["expert"],
                 )
                 assistant_msg, conv = _persist_assistant_message(udir, conv_id, agent_res, turn["model"])
                 q.put(("final", {"user_message": turn["user_msg"], "assistant_message": assistant_msg, "conversation": conv}))
@@ -636,6 +640,14 @@ def file_detail(file_id):
     except OSError:
         pass
     return jsonify({"ok": True})
+
+
+@bp.route("/experts", methods=["GET"])
+def list_experts_api():
+    """Đội chuyên gia ZEROXAI (persona theo vai trò) để chọn ở khung chat."""
+    from core import experts
+
+    return jsonify({"experts": experts.public_list()})
 
 
 # ── Long-Term Memory (ZEROXAI Memory) ─────────────────────────

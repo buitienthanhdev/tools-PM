@@ -101,6 +101,7 @@ export const chatModule = {
   _liveJobStates: {},
   _liveJobTimers: {},
   _bgPoll: null,
+  _expert: '', // '' = để ZEROXAI tự chọn chuyên gia
   _unsub: null,
 
   async render(containerEl) {
@@ -217,7 +218,7 @@ export const chatModule = {
       const modelSel = containerEl.querySelector('#chatModelSel')?.value || null;
       const res = await workspaceStore.sendMessageStream(
         this._activeId,
-        { content, attachments, model: modelSel },
+        { content, attachments, model: modelSel, expert: this._expert || null },
         (ev, data) => {
           if (ev === 'token') {
             this._streamText += (data.t || '');
@@ -585,6 +586,10 @@ export const chatModule = {
                   <button type="button" class="btn btn-secondary btn-sm" id="chatSwarmModeBtn" title="Bật để giao mục tiêu cho cả đội Multi-Agent (Canvas · Browser · Code)" style="padding:4px 9px;font-size:11.5px;${this._swarmMode ? 'border-color:var(--accent-primary);color:var(--accent-primary);background:var(--accent-tint);' : ''}">
                     ⚡ Chế độ Đội Agent
                   </button>
+                  <select id="chatExpertSel" class="sx-composer-select" title="Chuyên gia đảm nhận câu trả lời (Tự động = ZEROXAI tự chọn theo câu hỏi)">
+                    <option value="">🧭 Chuyên gia: Tự động</option>
+                    ${(workspaceStore.experts || []).map((x) => `<option value="${esc(x.slug)}" ${x.slug === this._expert ? 'selected' : ''}>${esc(x.emoji)} ${esc(x.name_vi)}</option>`).join('')}
+                  </select>
                 </div>
                 ${this._sending
                   ? `<button type="button" class="sx-stop-btn" id="chatStopBtn" title="Dừng tạo phản hồi">■ Dừng</button>`
@@ -913,6 +918,8 @@ export const chatModule = {
         }
       }, 4000);
     }
+    containerEl.querySelector('#chatExpertSel')?.addEventListener('change', (e) => { this._expert = e.target.value; });
+    if (!workspaceStore.experts) workspaceStore.loadExperts().then(() => { if (router.currentModule?.id === 'chat') this._draw(containerEl); });
     containerEl.querySelector('#chatComposer')?.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
     input?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }

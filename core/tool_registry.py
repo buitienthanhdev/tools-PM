@@ -1383,12 +1383,14 @@ from core import excel_tools as _excel_tools  # noqa: E402
 
 from core import browser_tools as _browser_tools  # noqa: E402
 from core import mcp_client as _mcp_client  # noqa: E402
+from core import reach as _reach  # noqa: E402
 from core import research as _research  # noqa: E402
 
 TOOLS.update(_doc_tools.TOOLS)
 TOOLS.update(_excel_tools.TOOLS)
 TOOLS.update(_browser_tools.TOOLS)
 TOOLS.update(_research.TOOLS)
+TOOLS.update(_reach.TOOLS)
 _mcp_client.register(TOOLS)  # tool của MCP server bên ngoài: mcp.<server>.<tool>
 
 

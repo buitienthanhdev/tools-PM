@@ -154,18 +154,26 @@ class WorkspaceStore {
     eventBus.emit('workspace:updated');
   }
 
-  async sendMessageStream(convId, { content, attachments = [], model = null }, onEvent = () => {}, { signal = null } = {}) {
+  async loadExperts() {
+    if (this.experts) return this.experts;
+    try {
+      this.experts = (await req('/api/workspace/experts')).experts || [];
+    } catch { this.experts = []; }
+    return this.experts;
+  }
+
+  async sendMessageStream(convId, { content, attachments = [], model = null, expert = null }, onEvent = () => {}, { signal = null } = {}) {
     if (!this.isServerBacked()) {
-      return this.sendMessage(convId, { content, attachments, model });
+      return this.sendMessage(convId, { content, attachments, model, expert });
     }
     const res = await fetch(`/api/workspace/conversations/${encodeURIComponent(convId)}/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content, attachments, model }),
+      body: JSON.stringify({ content, attachments, model, expert }),
       signal: signal || undefined,
     });
     if (!res.ok || !res.body) {
-      return this.sendMessage(convId, { content, attachments, model });
+      return this.sendMessage(convId, { content, attachments, model, expert });
     }
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -209,12 +217,12 @@ class WorkspaceStore {
     return finalPayload;
   }
 
-  async sendMessage(convId, { content, attachments = [], model = null }) {
+  async sendMessage(convId, { content, attachments = [], model = null, expert = null }) {
     if (this.isServerBacked()) {
       const d = await req(`/api/workspace/conversations/${encodeURIComponent(convId)}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content, attachments, model }),
+        body: JSON.stringify({ content, attachments, model, expert }),
       });
       this.conversations = this.conversations.map((c) => (c.id === convId ? d.conversation : c));
       eventBus.emit('workspace:updated');
