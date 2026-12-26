@@ -56,6 +56,13 @@ Không có trình quản lý tải model: không tải gì cả, model do Ollama
 - Giới hạn: ảnh ≤ 12 MB, 8–4096 px mỗi cạnh, PNG/JPEG/WebP/BMP; tối đa 3 job đang chạy, 50 job trong bộ nhớ, tự dọn sau 15 phút.
 - Còn lại: mọi tiến trình chạy trên máy (cùng người dùng) đều gọi được API — coi máy cục bộ là tin cậy.
 
+### Dịch qua API ngoài (2026-12-26, `providers.py`)
+Thay cho quy tắc "không có đường dịch nào ra ngoài" ở trên. Thứ tự: Gemini → Groq → Cloudflare → OpenRouter → Azure → DeepL →
+Google (chỉ dịch vụ đã nhập key) → Ollama → MyMemory (không cần key, chỉ khi Ollama lỗi). Hết hạn mức/lỗi thì dịch vụ kế tiếp
+dịch nốt các đoạn còn thiếu. Ảnh không gửi đi, chỉ gửi chữ. Key nhập ở trang Cài đặt (admin), lưu trong `data/config.json`;
+số đã dùng ở `data/screen_translator/usage.json`. 429/hết hạn mức → nghỉ tới kỳ sau hoặc theo `Retry-After`; key sai → nghỉ 1 giờ.
+Google Cloud tính tiền phần vượt nên có mức chặn cứng ≤ 500 nghìn ký tự/tháng (chỉ đếm lượt gọi từ công cụ này).
+
 ## 5. Hiệu năng (đo trên máy chủ, RTX 5090, ảnh 760×180, 2 dòng)
 | Trường hợp | OCR | Dịch | Tổng phía máy chủ | Tổng kể cả chụp + gửi |
 |---|---|---|---|---|

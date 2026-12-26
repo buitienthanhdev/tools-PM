@@ -1,7 +1,8 @@
-"""/api/screen-translator/* — mở cho mọi người (cả qua sonxit.io.vn). OCR và dịch chạy trên máy chủ ZEROXAI.
+"""/api/screen-translator/* — mở cho mọi người (cả qua sonxit.io.vn). OCR chạy trên máy chủ ZEROXAI;
+dịch qua API ngoài có hạn mức miễn phí (providers.py) rồi tới Ollama trên máy chủ.
 
 Bảo vệ:
-1. Đổi cài đặt chung (/settings, /selftest) chỉ từ chính máy chủ (loopback, không qua tunnel) hoặc admin.
+1. Đổi cài đặt chung (/settings, /selftest, /providers) chỉ từ chính máy chủ (loopback, không qua tunnel) hoặc admin.
 2. Nguồn gọi: không có Origin (ứng dụng desktop), cùng origin (trang hub mở ở 127.0.0.1), hoặc tiện ích
    trình duyệt có ID trong danh sách cho phép.
 3. Token ngẫu nhiên (header X-ST-Token) cho mọi thao tác, lấy qua /pair (cũng chỉ cho 3 nguồn trên).
@@ -18,7 +19,7 @@ from flask import Blueprint, jsonify, request
 
 from core import auth, config
 
-from . import engine, paddle_ocr
+from . import engine, paddle_ocr, providers
 
 bp = Blueprint("screen_translator", __name__, url_prefix="/api/screen-translator")
 
@@ -102,7 +103,8 @@ def _deny(code, msg, status):
 
 
 # Cài đặt chung của máy chủ (thuật ngữ, ngôn ngữ mặc định, đánh dấu kiểm chứng): chỉ đổi từ chính máy chủ hoặc admin
-_SHARED_WRITE = ("screen_translator.update_settings", "screen_translator.selftest")
+_SHARED_WRITE = ("screen_translator.update_settings", "screen_translator.selftest",
+                 "screen_translator.get_providers", "screen_translator.save_providers", "screen_translator.test_provider")
 
 
 @bp.before_request
@@ -218,13 +220,19 @@ def capabilities():
         llm = {"ok": True, "model": model}
     except engine.TranslatorError as e:
         llm = {"ok": False, "model": model, "code": e.code, "error": str(e)}
-    verified = {k: v for k, v in (s.get("verified") or {}).items() if v.get("model") == model}
+    ready = providers.ready() or ([] if llm["ok"] or not providers.state("mymemory")[0] else ["mymemory"])
+    known = {model, *(providers.name(p) for p in providers.SPECS)}
+    llm["local"] = not ready
+    if ready:
+        llm = {"ok": True, "model": providers.name(ready[0]), "local": False}
+    verified = {k: v for k, v in (s.get("verified") or {}).items() if v.get("model") in known}
     return jsonify({
         "ok": True,
         "ocr": {"engine": "PaddleOCR + EasyOCR" if paddle_ocr.available() else "EasyOCR", "device": engine.ocr_device(),
                 "languages": ["vi", "en", "zh", "ja", "ko"] if paddle_ocr.available() else list(engine.OCR_LANGS),
                 "note": "Chữ Latin (Việt, Anh, Pháp…), Trung, Nhật, Hàn" if paddle_ocr.available() else "Chữ Latin (Việt, Anh…)"},
         "translation": llm,
+        "external": providers.external(),
         "targets": [{"id": t, "name": engine.LANG_NAMES[t], "verified": t in verified,
                      "verified_at": (verified.get(t) or {}).get("at")} for t in TARGETS],
         "can_edit_settings": is_local_request() or auth.is_admin(),
@@ -284,6 +292,38 @@ def selftest():
         save_settings(s)
     return jsonify({"ok": ok, "target": target, "model": model, "sample": out, "missingTokens": lost,
                     "ms": round((time.perf_counter() - t) * 1000)})
+
+
+@bp.route("/providers")
+def get_providers():
+    return jsonify({"ok": True, "providers": providers.public()})
+
+
+@bp.route("/providers", methods=["POST"])
+def save_providers():
+    d = request.get_json(silent=True)
+    if not isinstance(d, dict) or not d:
+        return _deny("bad_provider", "Dữ liệu không hợp lệ.", 400)
+    try:
+        providers.save(d)
+    except ValueError as e:
+        return _deny("bad_provider", str(e), 400)
+    return jsonify({"ok": True, "providers": providers.public()})
+
+
+@bp.route("/providers/test", methods=["POST"])
+def test_provider():
+    """Dịch thật một câu bằng đúng dịch vụ này (tốn một lượt hạn mức)."""
+    pid = (request.get_json(silent=True) or {}).get("id")
+    if pid not in providers.SPECS:
+        return _deny("bad_provider", "Dịch vụ không hợp lệ.", 400)
+    if not providers.configured(pid):
+        return _deny("bad_provider", "Dịch vụ đang tắt hoặc chưa nhập đủ khoá.", 400)
+    out, t = {}, time.perf_counter()
+    err = engine.translate_with(pid, [{"id": "p1", "text": SELFTEST_TEXT}], "vi", out, source="en", end=time.monotonic() + 30)
+    if not out:
+        return _deny("provider_failed", str(err or "Không trả về bản dịch."), 502)
+    return jsonify({"ok": True, "sample": out["p1"], "ms": round((time.perf_counter() - t) * 1000)})
 
 
 @bp.route("/jobs", methods=["POST"])

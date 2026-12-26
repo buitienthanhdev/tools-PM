@@ -1,10 +1,11 @@
-"""Screen Translator: ảnh vùng màn hình → OCR (EasyOCR cục bộ) → gom đoạn → dịch bằng LLM cục bộ (Ollama) → kết quả có toạ độ.
+"""Screen Translator: ảnh vùng màn hình → OCR (cục bộ) → gom đoạn → dịch → kết quả có toạ độ.
 
-Ràng buộc cục bộ: OCR chạy trong máy; dịch chỉ gọi Ollama ở loopback với model không phải bản cloud
-(kiểm tra `ensure_local_llm`). Không có nhánh dự phòng lên dịch vụ ngoài. Ảnh/chữ không ghi log, không lưu lịch sử.
+OCR chạy trong máy, ảnh không gửi ra ngoài. Chữ được dịch qua API miễn phí đã nhập key (providers.py), hết hạn mức thì
+chuyển dịch vụ, cuối cùng là Ollama ở loopback (`ensure_local_llm`). Ảnh/chữ không ghi log, không lưu lịch sử.
 """
 
 import io
+import json
 import re
 import time
 import unicodedata
@@ -524,9 +525,11 @@ def warm_up():
     """Nạp sẵn model dịch vào VRAM (gọi khi người dùng bắt đầu kéo chọn vùng) để lúc thả chuột không phải chờ nạp."""
     from core import llm
 
-    from . import paddle_ocr
+    from . import paddle_ocr, providers
 
     paddle_ocr.warm()
+    if providers.ready():  # sẽ dịch qua API ngoài: không chiếm VRAM
+        return
     model = translation_model()
     try:
         ensure_local_llm(model)
@@ -536,12 +539,7 @@ def warm_up():
         _log(f"[screen-translator] warm-up bỏ qua: {e}")
 
 
-def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=None, timeout=120):
-    """Dịch một lượt mọi đoạn (giữ ngữ cảnh chung). → {id: bản dịch}. Đoạn model bỏ sót → không có khoá (báo lỗi riêng)."""
-    from core import llm
-
-    model = translation_model()
-    ensure_local_llm(model)
+def _rules(target, source, glossary, preserve):
     tname = LANG_NAMES.get(target, target)
     rules = [
         f"Dịch từng đoạn sang {tname} ({target}), tự nhiên và đúng nghĩa; các đoạn là chữ đọc được trên cùng một màn hình.",
@@ -559,33 +557,108 @@ def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=
         rules.append("Bảng thuật ngữ bắt buộc: " + "; ".join(f"{k} → {v}" for k, v in list(glossary.items())[:60]))
     if preserve:
         rules.append("Không dịch các thuật ngữ: " + ", ".join(list(preserve)[:60]))
-    import json
+    return "\n".join(rules)
+
+
+def _messages(rules, batch):
+    payload = {"paragraphs": [{"id": p["id"], "text": p.get("tagged") or p["text"]} for p in batch]}
+    return [{"role": "system", "content": rules}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+
+
+def _parse_translations(text, batch):
+    """JSON của LLM → {id: bản dịch}, chỉ nhận id có trong lô. Hỏng → ValueError."""
+    from core import llm
+
+    data, ids, got = llm.parse_json_loose(text), {p["id"] for p in batch}, {}
+    for item in (data.get("translations") if isinstance(data, dict) else data) or []:
+        if not (isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"] in ids):
+            continue
+        val = item.get("text")
+        if not isinstance(val, str):  # model nhỏ đôi khi viết sai tên khoá ("": "...") → lấy chuỗi duy nhất còn lại
+            vals = [v for k, v in item.items() if k != "id" and isinstance(v, str)]
+            val = vals[0] if len(vals) == 1 else None
+        if val and val.strip():
+            got[item["id"]] = val.strip()
+    return got
+
+
+LOCAL_RESERVE = 60  # giây chừa lại cho Ollama khi các API ngoài đều chậm
+
+
+def translate_with(pid, paras, target, out, *, source=None, glossary=None, preserve=None, end):
+    """Dịch các đoạn còn thiếu bằng một dịch vụ ngoài, ghi vào `out`. → ProviderError nếu lỗi, None nếu xong."""
+    from . import providers
+
+    todo = [p for p in paras if p["id"] not in out]
+
+    def run():
+        if providers.SPECS[pid]["kind"] == "mt":
+            return providers.machine_translate(pid, todo, target, source, glossary, preserve, out, end)
+        chars = sum(len(p["text"]) for p in todo)
+        text = providers.chat(pid, _messages(_rules(target, source, glossary, preserve), todo),
+                              min(8192, 1024 + chars * 4), max(5, min(25, end - time.monotonic())))
+        try:
+            out.update(_parse_translations(text, todo))
+        except ValueError:
+            raise providers.ProviderError("Trả về dữ liệu không hợp lệ") from None
+
+    return providers.attempt(pid, run)
+
+
+def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=None, timeout=120):
+    """Dịch mọi đoạn: API ngoài còn hạn mức → Ollama → MyMemory; dịch vụ sau chỉ dịch các đoạn còn thiếu.
+    → ({id: bản dịch}, tên các dịch vụ đã dùng). Đoạn không ai dịch được → không có khoá (báo lỗi riêng)."""
+    from . import providers
+
+    end = time.monotonic() + timeout
+    kw = {"source": source, "glossary": glossary, "preserve": preserve}
+    out, used, err = {}, [], None
+
+    def via(pid, until):
+        before = len(out)
+        translate_with(pid, paras, target, out, end=until, **kw)
+        if len(out) > before:
+            used.append(providers.name(pid))
+
+    for pid in providers.ready():
+        if len(out) == len(paras) or time.monotonic() > end - LOCAL_RESERVE:
+            break
+        via(pid, end - LOCAL_RESERVE + 5)
+    if len(out) < len(paras):
+        try:
+            got, model = _translate_local([p for p in paras if p["id"] not in out], target, end=end, **kw)
+            out.update(got)
+            if got:
+                used.append(model)
+        except TranslatorError as e:
+            err = e
+    if len(out) < len(paras) and err and providers.state("mymemory")[0]:
+        via("mymemory", end)
+    if not out and err:
+        raise err
+    return out, " + ".join(used)
+
+
+def _translate_local(paras, target, *, source, glossary, preserve, end):
+    """Dịch một lượt bằng Ollama trên máy chủ (giữ ngữ cảnh chung). → ({id: bản dịch}, model)."""
+    from core import llm
+
+    model = translation_model()
+    ensure_local_llm(model)
+    rules = _rules(target, source, glossary, preserve)
 
     def once(batch, temperature, timeout):
-        payload = {"paragraphs": [{"id": p["id"], "text": p.get("tagged") or p["text"]} for p in batch]}
-        msgs = [{"role": "system", "content": "\n".join(rules)},
-                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
         chars = sum(len(p["text"]) for p in batch)
         # JSON schema (Ollama structured output): khoá chỉ được là id/text → model nhỏ không viết lạc khoá rồi lặp vô tận
         schema = {"type": "object", "required": ["translations"], "properties": {"translations": {
             "type": "array", "items": {"type": "object", "required": ["id", "text"], "properties": {
                 "id": {"type": "string", "enum": [p["id"] for p in batch]}, "text": {"type": "string"}}}}}}
         # _chat_one: gọi đúng model đã kiểm tra là cục bộ, không đi qua danh sách model dự phòng
-        text = llm._chat_one(model, msgs, fmt=schema, temperature=temperature, num_predict=min(8192, 256 + chars * 4),
-                             num_ctx=_resident_ctx(model), timeout=timeout, name="screen-translator")
-        got = {}
-        for item in (llm.parse_json_loose(text) or {}).get("translations") or []:
-            if not (isinstance(item, dict) and isinstance(item.get("id"), str)):
-                continue
-            val = item.get("text")
-            if not isinstance(val, str):  # model nhỏ đôi khi viết sai tên khoá ("": "...") → lấy chuỗi duy nhất còn lại
-                vals = [v for k, v in item.items() if k != "id" and isinstance(v, str)]
-                val = vals[0] if len(vals) == 1 else None
-            if val and val.strip():
-                got[item["id"]] = val.strip()
-        return got
+        text = llm._chat_one(model, _messages(rules, batch), fmt=schema, temperature=temperature,
+                             num_predict=min(8192, 256 + chars * 4), num_ctx=_resident_ctx(model), timeout=timeout,
+                             name="screen-translator")
+        return _parse_translations(text, batch)
 
-    end = time.monotonic() + timeout
     out, err = {}, None
     for temperature in (0.1, 0.3):  # lần 2: chỉ dịch lại các đoạn còn thiếu (hoặc cả lô nếu lần 1 hỏng/bị cắt)
         todo = [p for p in paras if p["id"] not in out]

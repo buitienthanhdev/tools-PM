@@ -500,3 +500,116 @@ def test_real_ocr_and_local_translation():
     assert engine.detect_language(tr) == "vi"
     # số/mã OCR đọc được phải còn nguyên trong bản dịch (OCR có thể đọc sai dấu chấm, nên so với chữ OCR chứ không so ảnh gốc)
     assert all(not p.get("missingTokens") for p in res["paragraphs"]), res["paragraphs"]
+
+
+# ── API dịch ngoài: hạn mức & chuyển dịch vụ ─────────────────
+class _Resp:
+    def __init__(self, status=200, data=None, headers=None):
+        self.status_code, self._d, self.headers, self.text = status, data, headers or {}, json.dumps(data)
+
+    def json(self):
+        return self._d
+
+
+@pytest.fixture
+def prov(tmp_path, monkeypatch):
+    from core import config
+    from modules.screen_translator import providers
+    monkeypatch.setattr(config, "CONFIG_PATH", str(tmp_path / "config.json"))
+    monkeypatch.setattr(providers, "USAGE_PATH", str(tmp_path / "usage.json"))
+    config.reload()
+    calls = []
+    providers.replies = {}
+
+    def request(method, url, **kw):
+        assert kw["timeout"] and "KEY" not in url
+        pid = next(k for k, h in {"gemini": "generativelanguage", "groq": "groq.com", "azure": "microsofttranslator",
+                                  "deepl": "deepl", "google": "translation.googleapis", "mymemory": "mymemory",
+                                  "cloudflare": "cloudflare", "openrouter": "openrouter"}.items() if h in url)
+        calls.append(pid)
+        r = providers.replies[pid]
+        return r(kw) if callable(r) else r
+
+    monkeypatch.setattr(providers.requests, "request", request)
+    monkeypatch.setattr(engine, "_translate_local", lambda paras, *a, **k: ({p["id"]: "local" for p in paras}, "ollama"))
+    yield providers, calls
+    monkeypatch.undo()
+    config.reload()
+
+
+def _llm(items):
+    return _Resp(data={"choices": [{"message": {"content": json.dumps({"translations": items})}}]})
+
+
+PARAS = [{"id": "p1", "text": "Open & close"}, {"id": "p2", "text": "Save"}]
+
+
+def test_providers_unused_without_keys(prov):
+    providers, calls = prov
+    assert providers.ready() == [] and engine.translate_paragraphs(PARAS, "vi")[1] == "ollama" and calls == []
+
+
+def test_quota_exhausted_falls_back_and_skips_next_time(prov):
+    providers, calls = prov
+    providers.save({p: {"api_key": "KEY-12345"} for p in ("gemini", "groq", "azure")})
+    providers.replies = {"gemini": _Resp(429, {"error": "GenerateRequestsPerDayPerProject"}),
+                         "groq": _llm([{"id": "p1", "text": "Mở & đóng"}, {"id": "zz", "text": "lạc"}]),
+                         "azure": lambda kw: _Resp(data=[{"translations": [{"text": "Lưu &amp; giữ"}]} for _ in kw["json"]])}
+    out, used = engine.translate_paragraphs(PARAS, "vi")
+    assert out == {"p1": "Mở & đóng", "p2": "Lưu & giữ"} and calls == ["gemini", "groq", "azure"]
+    assert "Groq" in used and "Azure" in used
+    assert "gemini" not in providers.ready()
+    providers.save({"gemini": {"limit": 500}})  # lưu lại cấu hình → thử lại, key cũ còn nguyên
+    assert "gemini" in providers.ready()
+
+
+def test_all_external_fail_then_local_then_mymemory(prov, monkeypatch):
+    providers, calls = prov
+    providers.save({"deepl": {"api_key": "KEY-12345"}, "google": {"api_key": "KEY-12345"}})
+    providers.replies = {"deepl": _Resp(456, {}), "google": _Resp(400, {"error": "API key not valid"}),
+                         "mymemory": _Resp(data={"responseStatus": 200, "responseData": {"translatedText": "Lưu"}})}
+    assert engine.translate_paragraphs(PARAS, "vi")[1] == "ollama" and calls == ["deepl", "google"]
+    assert providers.ready() == []
+
+    def dead(*a, **k):
+        raise engine.TranslatorError("model_unavailable", "x")
+    monkeypatch.setattr(engine, "_translate_local", dead)
+    assert engine.translate_paragraphs(PARAS, "vi")[0] == {"p1": "Lưu", "p2": "Lưu"}
+    providers.replies["mymemory"] = _Resp(data={"responseStatus": 200, "quotaFinished": True, "responseData": {"translatedText": "MYMEMORY WARNING"}})
+    with pytest.raises(engine.TranslatorError):
+        engine.translate_paragraphs(PARAS, "vi")
+
+
+def test_local_limit_blocks_before_call_and_resets_next_period(prov, monkeypatch):
+    providers, calls = prov
+    providers.save({"google": {"api_key": "KEY-12345", "limit": 5}})
+    assert engine.translate_paragraphs(PARAS, "vi")[1] == "ollama" and calls == []
+    for bad in ({"google": {"limit": 0}}, {"google": {"limit": 600000}}, {"openrouter": {"model": "openai/paid"}}, {"x": {}}):
+        with pytest.raises(ValueError):
+            providers.save(bad)
+    providers._reserve("google", 5)
+    assert not providers.state("google")[0]
+    monkeypatch.setattr(providers, "_period", lambda pid: "2099-01")
+    assert providers.state("google") == (True, "", 0)
+
+
+def test_mt_html_keeps_tags_glossary_and_preserve(prov):
+    providers, _ = prov
+    p = {"id": "p1", "text": "Bold Invoice ZX", "tagged": "<b>Bold</b> Invoice ZX"}
+    h = providers._to_html(p, {"invoice": "Hoá đơn", "b": "x"}, ["ZX"])
+    assert h.startswith("<b>Bold</b> <span") and ">Hoá đơn</span>" in h and ">ZX</span>" in h
+    assert providers._from_html(p, h) == "<b>Bold</b> Hoá đơn ZX"
+
+
+def test_provider_api_admin_only_and_key_never_returned(client, prov):
+    base, h = "http://127.0.0.1:5000", {"X-ST-Token": _tok(client)}
+    url = "/api/screen-translator/providers"
+    pub = {**h, "CF-Connecting-IP": "1.2.3.4"}
+    for r in (client.get(url, base_url="https://sonxit.io.vn", environ_base=LOCAL, headers=pub),
+              client.post(url, base_url="https://sonxit.io.vn", environ_base=LOCAL, headers=pub, json={"groq": {}}),
+              client.post(url + "/test", base_url="https://sonxit.io.vn", environ_base=LOCAL, headers=pub, json={"id": "groq"})):
+        assert r.status_code == 403
+    r = client.post(url, base_url=base, environ_base=LOCAL, headers=h, json={"groq": {"api_key": "SECRET-KEY-9876"}})
+    assert r.status_code == 200 and "SECRET" not in r.get_data(as_text=True) and "9876" in r.get_data(as_text=True)
+    c = client.get("/api/screen-translator/capabilities", base_url="https://sonxit.io.vn", environ_base=LOCAL, headers=pub).get_json()
+    assert c["translation"]["ok"] and "Groq" in c["translation"]["model"] and "Groq" in c["external"]

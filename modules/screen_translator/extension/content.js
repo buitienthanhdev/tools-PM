@@ -220,7 +220,7 @@
     const langSel = `<select id="tl" aria-label="Ngôn ngữ đích">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === prefs.target ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
     let body = '', foot = '', warn = '';
     if (st.loading) {
-      body = `<div><span class="spin"></span>${esc(STAGES[st.loading] || 'Đang xử lý…')}</div><div class="muted" style="margin-top:6px">Xử lý trên máy chủ ZEROXAI, không qua dịch vụ đám mây.</div>`;
+      body = `<div><span class="spin"></span>${esc(STAGES[st.loading] || 'Đang xử lý…')}</div><div class="muted" style="margin-top:6px">Đọc chữ trên máy chủ ZEROXAI; phần chữ có thể gửi tới dịch vụ dịch ngoài.</div>`;
       foot = '<button class="btn" data-a="cancel">Huỷ</button>';
     } else if (st.error) {
       const unavailable = ['model_unavailable', 'not_local', 'offline'].includes(st.code);

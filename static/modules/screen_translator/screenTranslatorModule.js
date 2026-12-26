@@ -150,7 +150,7 @@ export const screenTranslatorModule = {
     if (!s) return;
     const hero = pageHero(this, {
       title: 'Screen Translator',
-      sub: 'Chọn một vùng màn hình hoặc dán ảnh chụp: máy chủ ZEROXAI đọc chữ và dịch bằng AI riêng, không qua dịch vụ đám mây nào.',
+      sub: 'Chọn một vùng màn hình hoặc dán ảnh chụp: máy chủ ZEROXAI đọc chữ, dịch bằng các dịch vụ AI miễn phí và tự chuyển sang AI riêng khi hết hạn mức.',
       word: '譯',
       meta: ['OCR trên máy chủ', 'AI dịch riêng', 'Không lưu ảnh và lịch sử'],
     });
@@ -195,7 +195,7 @@ export const screenTranslatorModule = {
     const s = this._s;
     const tr = s.caps?.translation;
     const status = !s.caps ? (s.error ? `<span class="st-badge bad">${esc(s.error)}</span>` : '<span class="st-muted">Đang kiểm tra model…</span>')
-      : tr.ok ? `<span class="st-badge">● Cục bộ · ${esc(tr.model)}</span>` : `<span class="st-badge bad">Chưa dịch được: ${esc(tr.error)}</span>`;
+      : tr.ok ? `<span class="st-badge">● ${tr.local ? 'Cục bộ · ' : ''}${esc(tr.model)}</span>` : `<span class="st-badge bad">Chưa dịch được: ${esc(tr.error)}</span>`;
     body.innerHTML = `<div class="st-grid">
       <div class="st-card">
         ${panelHead('01', 'Ảnh', 'kéo chuột trên ảnh để chỉ dịch một vùng')}
@@ -307,7 +307,7 @@ export const screenTranslatorModule = {
     const s = this._s;
     if (s.job) {
       out.innerHTML = `<div style="padding:8px 0"><span class="st-spin"></span>${esc(STAGES[s.stage] || 'Đang xử lý…')}</div>
-        <div class="st-muted">Xử lý trên máy chủ ZEROXAI. Lần đầu có thể mất 20–40 giây để nạp model.</div>
+        <div class="st-muted">Đọc chữ trên máy chủ ZEROXAI. Lần đầu có thể mất 20–40 giây để nạp model.</div>
         <div class="st-row" style="margin-top:12px"><button class="btn btn-secondary" id="stCancel">Huỷ</button></div>`;
       out.querySelector('#stCancel').onclick = () => this._call(`/jobs/${s.job}/cancel`, { method: 'POST' }).catch(() => {});
       return;
@@ -426,8 +426,8 @@ export const screenTranslatorModule = {
         ${panelHead('01', 'Model')}
         <table class="st-table" style="margin-top:10px">
           <tr><td>Đọc chữ (OCR)</td><td><b>${esc(c.ocr.engine)}</b> · ${c.ocr.languages.map((l) => LANGS[l] || l).join(', ')}<div class="st-muted">${esc(c.ocr.note)}</div></td></tr>
-          <tr><td>AI dịch</td><td>${c.translation.ok ? `<span class="st-badge">● ${esc(c.translation.model)} · Ollama trên máy chủ ZEROXAI</span>` : `<span class="st-badge bad">${esc(c.translation.error)}</span>`}</td></tr>
-          <tr><td>Quyền riêng tư</td><td>Không gửi sang dịch vụ đám mây · không lưu ảnh · không lưu lịch sử dịch</td></tr>
+          <tr><td>AI dịch</td><td>${c.translation.ok ? `<span class="st-badge">● ${esc(c.translation.model)}${c.translation.local ? ' · Ollama trên máy chủ ZEROXAI' : ''}</span>` : `<span class="st-badge bad">${esc(c.translation.error)}</span>`}</td></tr>
+          <tr><td>Quyền riêng tư</td><td>${c.external?.length ? `Ảnh không rời máy chủ ZEROXAI. Phần chữ đọc được có thể gửi tới: ${esc(c.external.join(', '))}; đừng dịch nội dung mật` : 'Không gửi sang dịch vụ đám mây'} · không lưu ảnh · không lưu lịch sử dịch</td></tr>
         </table>
         <div style="margin-top:24px">${panelHead('02', 'Ngôn ngữ đích', 'chỉ ngôn ngữ đã kiểm chứng với model hiện tại mới có dấu ✓')}</div>
         <table class="st-table" style="margin-top:10px">${c.targets.map((t) => `<tr>
@@ -447,7 +447,10 @@ export const screenTranslatorModule = {
         <div style="margin-top:12px"><label class="st-muted" for="sKeep">Giữ nguyên, không dịch (phân cách bằng dấu phẩy)</label>
         <input id="sKeep" class="st-select" style="width:100%;margin-top:6px" value="${esc((c.settings.preserve_terms || []).join(', '))}" placeholder="ZEROXAI, Kubernetes"></div>
         <div class="st-row" style="margin-top:14px"><button class="btn btn-primary" id="sSave" ${c.can_edit_settings ? '' : 'disabled'}>Lưu cài đặt</button><span id="sMsg" class="st-muted">${c.can_edit_settings ? '' : 'Cài đặt chung, chỉ quản trị viên đổi được.'}</span></div>
-      </div></div>`;
+      </div></div>
+      ${c.can_edit_settings ? `<div class="st-card" style="margin-top:16px">${panelHead('05', 'Dịch vụ dịch miễn phí', 'dùng lần lượt từ trên xuống, hết hạn mức thì sang dịch vụ kế tiếp, rồi tới Ollama')}
+        <div id="sProv" style="margin-top:10px"><span class="st-spin"></span>Đang tải…</div></div>` : ''}`;
+    if (c.can_edit_settings) this._loadProviders(body.querySelector('#sProv'));
     body.querySelectorAll('[data-test]').forEach((b) => { b.onclick = () => this._selftest(b.dataset.test); });
     body.querySelector('#sSave').onclick = async () => {
       const glossary = {};
@@ -464,6 +467,53 @@ export const screenTranslatorModule = {
         await this._init();
       } catch (e) { msg.textContent = e.message; msg.className = 'st-err'; }
     };
+  },
+
+  // ── Dịch vụ dịch ngoài (chỉ quản trị viên) ────────────────
+  async _loadProviders(box) {
+    try { this._drawProviders(box, (await this._call('/providers')).providers); } catch (e) { box.innerHTML = `<div class="st-err">${esc(e.message)}</div>`; }
+  },
+
+  _drawProviders(box, list) {
+    const num = (n) => Number(n).toLocaleString('vi-VN');
+    const field = (p, k, label, val, ph = '', type = 'text') => `<label class="st-muted" style="flex:1 1 190px">${label}
+      <input class="st-select" style="width:100%;margin-top:4px" data-f="${k}" type="${type}" autocomplete="off" value="${esc(val)}" placeholder="${esc(ph)}"></label>`;
+    box.innerHTML = list.map((p) => `<form data-p="${p.id}" style="padding:14px 0;border-top:1px solid var(--border, #ddd)">
+      <div class="st-row"><label><input type="checkbox" data-f="enabled" ${p.enabled ? 'checked' : ''}> <b>${esc(p.label)}</b></label>
+        <span class="st-badge ${p.ready ? '' : 'bad'}">${p.ready ? '● Sẵn sàng' : esc(p.why)}</span>
+        <span class="st-muted">Đã dùng ${num(p.used)}${p.limit ? ` / ${num(p.limit)}` : ''} ${esc(p.unit)} ${p.period === 'day' ? 'hôm nay' : 'tháng này'}</span></div>
+      <div class="st-muted" style="margin:6px 0">${esc(p.note)} <a href="${esc(p.signup)}" target="_blank" rel="noopener">${p.keyless ? 'Xem hạn mức' : 'Lấy key'}</a></div>
+      <div class="st-row" style="align-items:flex-end">
+        ${p.keyless ? '' : field(p, 'api_key', 'API key', '', p.key || 'Dán API key', 'password')}
+        ${p.id === 'cloudflare' ? field(p, 'account_id', 'Account ID', p.account_id) : ''}
+        ${p.id === 'azure' ? field(p, 'region', 'Region', p.region, 'ví dụ southeastasia') : ''}
+        ${p.id === 'mymemory' ? field(p, 'email', 'Email (không bắt buộc)', p.email, '', 'email') : ''}
+        ${p.kind === 'llm' ? field(p, 'model', 'Model', p.model) : ''}
+        ${field(p, 'limit', `Mức chặn (${esc(p.unit)})`, p.limit, '', 'number')}
+        <button class="btn btn-primary btn-sm" type="submit">Lưu</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-try>Thử dịch</button>
+        ${p.key ? '<button class="btn btn-secondary btn-sm" type="button" data-clear>Xoá key</button>' : ''}
+      </div><div class="st-muted" data-msg role="status" style="margin-top:6px"></div></form>`).join('');
+    const post = (path, body) => this._call(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    box.querySelectorAll('form').forEach((f) => {
+      const id = f.dataset.p;
+      const say = (t, bad) => { const m = box.querySelector(`[data-p="${id}"] [data-msg]`); if (m) { m.textContent = t; m.className = bad ? 'st-err' : 'st-muted'; } };
+      const save = async (extra = {}) => {
+        const d = { ...extra };
+        f.querySelectorAll('[data-f]').forEach((i) => { d[i.dataset.f] = i.type === 'checkbox' ? i.checked : i.value; });
+        try { this._drawProviders(box, (await post('/providers', { [id]: d })).providers); say('Đã lưu.'); } catch (e) { say(e.message, true); }
+      };
+      f.onsubmit = (e) => { e.preventDefault(); save(); };
+      const clear = f.querySelector('[data-clear]');
+      if (clear) clear.onclick = () => save({ clear_key: true });
+      f.querySelector('[data-try]').onclick = async () => {
+        say('Đang thử…');
+        let msg, bad = false;
+        try { const r = await post('/providers/test', { id }); msg = `✓ "${r.sample}" (${(r.ms / 1000).toFixed(1)} giây)`; } catch (e) { msg = e.message; bad = true; }
+        await this._loadProviders(box);
+        say(msg, bad);
+      };
+    });
   },
 
   async _selftest(t) {
