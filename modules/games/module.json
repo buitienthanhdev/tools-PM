@@ -1,0 +1,16 @@
+{
+ "id": "games",
+ "name": "Khu Game",
+ "category": "game",
+ "route": "/games",
+ "icon": "🎮",
+ "description": "Trò chơi trực tuyến nhiều người. Mở đầu với Cờ Caro online 2 người trên giấy kẻ ô: tự do, chuẩn, chặn 2 đầu, Renju.",
+ "autoload": true,
+ "backend": {
+  "module": "api"
+ },
+ "frontend": {
+  "path": "/modules/games/gamesModule.js",
+  "export": "gamesModule"
+ }
+}

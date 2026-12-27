@@ -5,3 +5,41 @@ tqdm
 more-itertools
 tiktoken
 triton>=2.0.0;platform_machine=="x86_64" and sys_platform=="linux" or sys_platform=="linux2"
+
+python-docx
+imageio-ffmpeg
+numpy>=1.26
+pillow>=10.0
+onnxruntime>=1.20,<2
+opencv-python-headless>=4.10
+pypdf
+pymupdf
+easyocr
+einops
+inflect
+addict
+wetext
+simplejson
+sortedcontainers
+argbind
+librosa
+
+# Hub (Flask)
+flask>=3.1
+flask-cors>=6.0
+waitress>=3.0
+requests>=2.32
+yt-dlp>=2025.1  # core/reach.py: tìm & đọc video YouTube (phụ đề), không cần khoá API
+
+# Accounting AI (modules/accounting)
+openpyxl>=3.1
+pandas>=2.2  # core/data_analyst.py: phân tích Excel/CSV trong hộp cát
+matplotlib>=3.9
+lxml>=5.0
+pdfplumber>=0.11
+python-stdnum>=2.0
+num2words>=0.5.14
+rapidfuzz>=3.0
+xlrd>=2.0
+opentelemetry-api>=1.30
+opentelemetry-sdk>=1.30

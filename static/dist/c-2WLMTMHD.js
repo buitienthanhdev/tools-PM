@@ -1,0 +1,1 @@
+var r=class{constructor(){this.listeners={}}on(s,i){return this.listeners[s]||(this.listeners[s]=[]),this.listeners[s].push(i),()=>this.off(s,i)}off(s,i){this.listeners[s]&&(this.listeners[s]=this.listeners[s].filter(t=>t!==i))}emit(s,i){this.listeners[s]&&this.listeners[s].forEach(t=>t(i))}},h=new r;export{h as a};

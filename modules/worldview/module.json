@@ -1,0 +1,8 @@
+{
+ "id": "worldview",
+ "name": "5 phút chuyện thế giới",
+ "category": "research",
+ "route": "/5-phut-chuyen-the-gioi",
+ "description": "Tổng hợp góc nhìn thế giới",
+ "builtin": true
+}

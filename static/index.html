@@ -1,36 +1,105 @@
 <!DOCTYPE html>
-<html lang="vi" data-theme="dark">
+<html lang="vi" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-  <meta http-equiv="Pragma" content="no-cache" />
-  <meta http-equiv="Expires" content="0" />
-  <title>PM Tools Hub — AI Workspace Platform</title>
+  <title>ZEROXAI — AI Workspace by buitienthanhdev</title>
+  <meta name="description" content="ZEROXAI / PM Tools Hub — Trạm cho AI, Bot và người dùng mượn toàn bộ công cụ AI miễn phí 100% (không cần đăng nhập, không giới hạn): MCP Server (/mcp), OpenAPI (/openapi.json), Whisper, VoxCPM, Real-ESRGAN, Pháp luật RAG, Kế toán, Video." />
+  <link rel="canonical" href="https://sonxit.io.vn/" />
+  <link rel="alternate" type="text/plain" title="LLM Instructions (llms.txt)" href="/llms.txt" />
+  <link rel="service-desc" type="application/json" title="OpenAPI 3.1 Specification" href="/openapi.json" />
+  <meta name="theme-color" content="#111216" />
+
+  <!-- Chia sẻ liên kết (Zalo, Facebook, X…) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="ZEROXAI" />
+  <meta property="og:locale" content="vi_VN" />
+  <meta property="og:url" content="https://sonxit.io.vn/" />
+  <meta property="og:title" content="ZEROXAI — AI Workspace" />
+  <meta property="og:description" content="Bóc băng &amp; phụ đề, giọng nói, ảnh, báo cáo, pháp luật và nhiều công cụ AI khác trong một không gian làm việc." />
+  <meta property="og:image" content="https://sonxit.io.vn/assets/og-image.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
 
   <!-- Favicon -->
-  <link rel="icon" type="image/webp" href="/assets/logo.webp" />
-
-  <!-- Google Fonts -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,300..900;1,14..32,300..900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png" />
+  <link rel="icon" type="image/webp" href="/assets/logo-sm.webp" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
 
   <!-- Styles -->
   <link rel="stylesheet" href="/styles/theme.css" />
   <link rel="stylesheet" href="/styles/layout.css" />
   <link rel="stylesheet" href="/styles/components.css" />
+  <link rel="stylesheet" href="/styles/module.css" />
+  <link rel="stylesheet" href="/styles/home.css" />
+  <link rel="stylesheet" href="/styles/perf.css" />
+
+  <!-- Preload core modules -->
+  <link rel="modulepreload" href="/js/main.js" />
+  <link rel="modulepreload" href="/js/router.js" />
+  <link rel="modulepreload" href="/js/moduleRegistry.js" />
+  <link rel="modulepreload" href="/stores/authStore.js" />
+  <link rel="modulepreload" href="/stores/globalStore.js" />
+  <link rel="modulepreload" href="/stores/workspaceStore.js" />
+  <link rel="modulepreload" href="/stores/eventBus.js" />
+  <link rel="modulepreload" href="/layouts/sidebar.js" />
+  <link rel="modulepreload" href="/layouts/topNav.js" />
+  <link rel="modulepreload" href="/layouts/workspace.js" />
+  <link rel="modulepreload" href="/layouts/inspector.js" />
+  <link rel="modulepreload" href="/layouts/dock.js" />
+  <link rel="modulepreload" href="/components/commandPalette.js" />
+  <link rel="modulepreload" href="/components/notificationCenter.js" />
+  <link rel="modulepreload" href="/components/icons.js" />
+  <link rel="modulepreload" href="/modules/catalog/catalogModule.js" />
+  <!-- data-cfasync="false": Cloudflare Rocket Loader must not rewrite these scripts (it turned the ES module entry
+       into a deferred copy and main.js was fetched twice; audit 2026-12-03 P-2) -->
+  <script data-cfasync="false">
+    (function () {
+      var saved = localStorage.getItem('sonxit_theme');
+      if (saved === 'dark' || saved === 'light') {
+        document.documentElement.setAttribute('data-theme', saved);
+      }
+      var n = navigator, c = n.hardwareConcurrency || 4, m = n.deviceMemory || 8;
+      var slow = c <= 4 || m <= 4 || (n.connection && n.connection.saveData) ||
+                 (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+      if (slow) { document.documentElement.classList.add('lite'); return; }
+      var h = document.head;
+      ['plus-jakarta-sans-latin', 'plus-jakarta-sans-vietnamese'].forEach(function (f) {
+        var l = document.createElement('link');
+        l.rel = 'preload'; l.as = 'font'; l.type = 'font/woff2'; l.crossOrigin = '';
+        l.href = '/fonts/' + f + '.woff2';
+        h.appendChild(l);
+      });
+      var css = document.createElement('link');
+      css.rel = 'stylesheet'; css.href = '/fonts/fonts.css';
+      h.appendChild(css);
+    })();
+  </script>
 </head>
 <body>
-  <div class="app-container">
-    <div id="sidebarMount"></div>
-    <div class="main-wrapper">
-      <div id="topNavMount"></div>
-      <div id="workspaceMount" style="flex:1;display:flex;flex-direction:column;overflow:hidden;"></div>
+  <div class="sonxit-shell" id="sonxitShell">
+    <div id="topNavMount"></div>
+    <div class="sonxit-body">
+      <div id="sidebarBackdrop" class="sonxit-backdrop" aria-hidden="true"></div>
+      <div id="sidebarMount"></div>
+      <div class="sonxit-main-col">
+        <div id="workspaceMount" class="sonxit-workspace-mount"></div>
+      </div>
+      <div id="inspectorMount"></div>
     </div>
+    <div id="dockMount"></div>
   </div>
+  <div id="commandPaletteMount"></div>
+  <div id="notifCenterMount"></div>
+  <div id="shortcutsModalMount"></div>
+  <noscript>
+    <h1>ZEROXAI — AI Workspace</h1>
+    <p>Không gian làm việc AI: bóc băng &amp; phụ đề (Whisper), giọng nói (VoxCPM), nâng cấp ảnh, báo cáo tiến độ,
+      tra cứu pháp luật, kế toán, video và nhiều công cụ AI khác. Vui lòng bật JavaScript để sử dụng.</p>
+  </noscript>
 
-  <!-- Single module entry — static imports share singletons correctly -->
-  <script type="module" src="/js/main.js"></script>
+  <script data-cfasync="false" type="module" src="/js/main.js"></script>
 </body>
 </html>

@@ -1,0 +1,8 @@
+{
+ "id": "projects",
+ "name": "Dự án",
+ "category": "platform",
+ "route": "/projects",
+ "description": "Quản lý dự án và đầu việc",
+ "builtin": true
+}

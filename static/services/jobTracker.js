@@ -49,16 +49,21 @@ class JobTracker {
     }
   }
 
-  verifyAndStreamJob(jobId) {
-    // Check if server still recognizes this job
+  verifyAndStreamJob(jobId, attempt = 0) {
+    // Check if server still recognizes this job. Chỉ 404 mới là tác vụ mất thật;
+    // mất mạng / 502-504 (server đang khởi động lại) → thử lại dần, không báo hỏng oan.
+    const retry = () => {
+      if (attempt >= 20) return this.markJobDead(jobId);
+      setTimeout(() => this.verifyAndStreamJob(jobId, attempt + 1), Math.min(2000 * (attempt + 1), 15000));
+    };
     fetch(`/api/job/${jobId}`)
       .then(res => {
-        if (!res.ok) {
-          throw new Error('Job not found on server');
-        }
-        return res.json();
+        if (res.status === 404) return { error: 'not found' };
+        if (!res.ok) return null;
+        return res.json().catch(() => null);
       })
       .then(jobData => {
+        if (jobData === null) return retry();
         if (jobData && !jobData.error) {
           const existing = this.jobs.get(jobId) || {};
           const updated = { ...existing, ...jobData };
@@ -73,16 +78,14 @@ class JobTracker {
           this.markJobDead(jobId);
         }
       })
-      .catch(() => {
-        this.markJobDead(jobId);
-      });
+      .catch(retry);
   }
 
   markJobDead(jobId) {
     const job = this.jobs.get(jobId);
     if (job) {
       job.status = 'failed';
-      job.message = 'Tác vụ đã dừng (do hệ thống vừa reset/dọn rác).';
+      job.message = 'Tác vụ không còn trên server (đã quá hạn lưu và bị dọn). Vui lòng chạy lại.';
       this.jobs.set(jobId, job);
       this.saveToStorage();
       this.notifyListeners(job);
@@ -181,7 +184,7 @@ class JobTracker {
     if ('Notification' in window && Notification.permission === 'granted') {
       const notif = new Notification(`🎉 MonaliMeow: ${job.title} Hoàn Tất!`, {
         body: `Kết quả tác vụ ${job.title} đã sẵn sàng. Nhấp để xem ngay!`,
-        icon: '/assets/logo.webp',
+        icon: '/assets/logo-sm.webp',
         tag: job.id,
         renotify: true
       });
@@ -202,7 +205,7 @@ class JobTracker {
     if ('Notification' in window && Notification.permission === 'granted') {
       new Notification(`❌ MonaliMeow: ${job.title} Thất Bại`, {
         body: job.message || 'Đã có lỗi xảy ra trong quá trình xử lý.',
-        icon: '/assets/logo.webp'
+        icon: '/assets/logo-sm.webp'
       });
     }
   }

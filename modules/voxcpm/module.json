@@ -1,0 +1,8 @@
+{
+ "id": "voxcpm",
+ "name": "VoxCPM",
+ "category": "audio",
+ "route": "/VoxCPM",
+ "description": "Tổng hợp giọng nói",
+ "builtin": true
+}

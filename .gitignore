@@ -17,3 +17,61 @@ uploads/
 *.mp3
 *.m4a
 *.flac
+
+# Hub: dữ liệu nhạy cảm
+data/users.json
+data/secret.key
+data/admin_setup_code.txt
+data/config.json
+data/models/
+uploads/
+*.bak_pre_*
+modules/image_enhancer/bin/
+
+backups/
+
+# Môi trường, build, dữ liệu lớn (không đưa lên GitHub)
+.venv/
+node_modules/
+dist/
+.env
+.ruff_cache/
+data/legal/
+data/legal_crawl/
+data/meanwhile.json
+# Module kế toán: chứng từ, database từng tổ chức, bản sao lưu, telemetry — dữ liệu khách hàng, không bao giờ commit
+data/accounting/
+# Nhật ký truy cập cho dashboard quản trị (IP, email, hành vi người dùng)
+data/analytics/
+# Video Workspace: video người dùng, kết quả, file tạm, log; mã nguồn upstream tải bằng scripts/setup_video_workspace.py
+data/video/
+modules/video_workspace/vendor/
+bin/
+.gev-cache/
+.gev-logs/
+
+# Bản gộp giao diện (scripts/build_frontend.py) — phải commit để deploy bằng git có bản gộp
+!static/dist/
+data/jobs.json
+data/jobs.tmp
+
+# Dữ liệu chạy thật của người dùng (bộ não, workspace, job thiết kế web, cache worldview): không commit
+data/brain/
+data/workspace/
+data/webdesigner/jobs/
+data/worldview/home/
+
+# SQLite runtime data (WAL/SHM) and caches
+data/*.db
+data/*.db-shm
+data/*.db-wal
+data/jobs.json.migrated
+data/doc_rag/
+
+# Bản .exe Screen Translator (build bằng scripts/build_screen_translator_exe.ps1)
+data/screen_translator/*.exe
+data/screen_translator/*.json
+
+# MCP client (có thể chứa token của MCP server) và dữ liệu Khu Game
+data/mcp/
+data/games/

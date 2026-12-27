@@ -1,0 +1,8 @@
+{
+ "id": "video",
+ "name": "Video Workspace",
+ "category": "video",
+ "route": "/video",
+ "description": "Nâng cấp video",
+ "builtin": true
+}

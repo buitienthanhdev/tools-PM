@@ -1,0 +1,615 @@
+import io
+import json
+import os
+
+import pytest
+from flask import Flask
+from PIL import Image
+
+from modules.screen_translator import api, engine
+
+
+def _png(w=200, h=80):
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), "white").save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _bb(x, y, w, h):
+    return {"x": x, "y": y, "width": w, "height": h}
+
+
+# ── engine ───────────────────────────────────────────────────
+def test_reading_order_rows_then_left_to_right():
+    blocks = engine.order_blocks([{"text": "B", "boundingBox": _bb(120, 10, 50, 20)},
+                                  {"text": "C", "boundingBox": _bb(10, 60, 50, 20)},
+                                  {"text": "A", "boundingBox": _bb(10, 12, 50, 20)}])
+    assert [b["text"] for b in blocks] == ["A", "B", "C"]
+    assert [b["id"] for b in blocks] == ["b1", "b2", "b3"] and [b["readingOrder"] for b in blocks] == [0, 1, 2]
+
+
+def test_paragraph_grouping_keeps_block_ids_and_union_box():
+    blocks = engine.order_blocks([{"text": "Save your", "boundingBox": _bb(10, 10, 80, 20)},
+                                  {"text": "changes", "boundingBox": _bb(95, 10, 60, 20)},
+                                  {"text": "before closing.", "boundingBox": _bb(10, 30, 120, 20)},
+                                  {"text": "Cancel", "boundingBox": _bb(400, 200, 60, 20)}])
+    paras = engine.group_paragraphs(blocks)
+    assert len(paras) == 2
+    assert paras[0]["text"] == "Save your changes before closing."
+    assert paras[0]["blockIds"] == ["b1", "b2", "b3"]
+    assert paras[0]["boundingBox"] == _bb(10, 10, 145, 40)
+    assert paras[1]["blockIds"] == ["b4"]
+
+
+@pytest.mark.parametrize("text,lang", [("Save your changes", "en"), ("Lưu các thay đổi của bạn", "vi"),
+                                       ("保存您的更改", "zh"), ("変更を保存しますか", "ja"), ("변경 사항 저장", "ko"), ("42", None)])
+def test_detect_language(text, lang):
+    assert engine.detect_language(text) == lang
+
+
+def test_protected_tokens_and_missing():
+    src = "Version 2.4 costs $19.99 at https://example.com, call init() or SKU AB-1234."
+    toks = engine.protected_tokens(src)
+    assert {"2.4", "19.99", "https://example.com", "init()", "AB-1234"} <= set(toks)
+    assert engine.missing_tokens(src, "Phiên bản 2.4 giá $19.99 tại https://example.com, gọi init() hoặc mã AB-1234.") == []
+    assert "AB-1234" in engine.missing_tokens(src, "Phiên bản 2.4 giá 19.99 https://example.com init()")
+
+
+def test_load_image_validation():
+    assert engine.load_image(_png()).size == (200, 80)
+    for bad, code in ((b"", "bad_image"), (b"not an image", "bad_image"), (_png(4, 4), "bad_size")):
+        with pytest.raises(engine.TranslatorError) as e:
+            engine.load_image(bad)
+        assert e.value.code == code
+
+
+def test_preprocess_upscales_small_and_maps_back():
+    arr, scale = engine.preprocess(Image.new("RGB", (300, 100)))
+    assert scale == 2.0 and arr.shape[:2] == (200, 600)
+    assert engine.preprocess(Image.new("RGB", (1800, 400)))[1] == 1.0
+
+
+def test_llm_must_be_local(monkeypatch):
+    from core import config
+
+    monkeypatch.setattr(config, "get", lambda: {"ollama_url": "https://api.example.com"})
+    with pytest.raises(engine.TranslatorError) as e:
+        engine.ensure_local_llm("qwen4:35b-a3b")
+    assert e.value.code == "not_local"
+    monkeypatch.setattr(config, "get", lambda: {"ollama_url": "http://127.0.0.1:11434"})
+    with pytest.raises(engine.TranslatorError) as e:
+        engine.ensure_local_llm("gpt-oss:120b-cloud")
+    assert e.value.code == "not_local"
+
+    class R:
+        def json(self):
+            return {"models": [{"name": "remote:1b", "remote_host": "https://ollama.com"}]}
+
+    import requests
+
+    monkeypatch.setattr(requests, "get", lambda *a, **k: R())
+    with pytest.raises(engine.TranslatorError) as e:
+        engine.ensure_local_llm("remote:1b")
+    assert e.value.code == "not_local"
+
+
+def test_indent_only_for_nested_list_items():
+    """Nút bấm / chữ cột bên cạnh lệch trái nhưng không thụt lề; mục danh sách lồng nhau mới thụt."""
+    def para(x, y, marker="", indent=30):
+        return {"boundingBox": _bb(x, y, 200, 20), "style": {"size": 16, "marker": marker, "indent": indent}}
+    ps = [para(10, 0, indent=0), para(10, 30, "•", 0), para(50, 60, "•"), para(50, 90, "•"), para(10, 120, "•", 0),
+          para(40, 160), para(400, 160)]
+    engine._column_indents(ps)
+    assert [p["style"]["indent"] for p in ps] == [0, 0, 40, 40, 0, 0, 0]
+
+
+def test_translate_retries_missing_and_truncated(monkeypatch):
+    """Model nhỏ viết sai khoá ("": "...") vẫn nhận; lô bị cắt / đoạn bỏ sót được dịch lại một lần."""
+    from core import llm
+    monkeypatch.setattr(engine, "translation_model", lambda: "m")
+    monkeypatch.setattr(engine, "ensure_local_llm", lambda m: None)
+    monkeypatch.setattr(engine, "_resident_ctx", lambda m: 4096)
+    paras = [{"id": f"p{i}", "text": f"Line {i}"} for i in (1, 2, 3)]
+    calls = []
+    def fake(model, msgs, **k):
+        ids = [p["id"] for p in json.loads(msgs[1]["content"])["paragraphs"]]
+        calls.append(ids)
+        if len(calls) == 1:
+            raise llm.LLMError("Câu trả lời bị cắt giữa chừng (quá dài)")
+        if len(calls) == 2:
+            return json.dumps({"translations": [{"id": "p1", "text": "Dòng 1"}, {"id": "p2", "": "Dòng 2"}]})
+        raise AssertionError("chỉ thử lại một lần")
+    monkeypatch.setattr(llm, "_chat_one", fake)
+    out, _ = engine.translate_paragraphs(paras, "vi")
+    assert out == {"p1": "Dòng 1", "p2": "Dòng 2"} and calls == [["p1", "p2", "p3"]] * 2
+
+    calls.clear()
+    def fake2(model, msgs, **k):
+        ids = [p["id"] for p in json.loads(msgs[1]["content"])["paragraphs"]]
+        calls.append(ids)
+        return json.dumps({"translations": [{"id": i, "text": "x " + i} for i in ids if i != "p3" or len(calls) > 1]})
+    monkeypatch.setattr(llm, "_chat_one", fake2)
+    out, _ = engine.translate_paragraphs(paras, "vi")
+    assert len(out) == 3 and calls == [["p1", "p2", "p3"], ["p3"]]
+
+
+def test_model_added_tags_stripped_when_source_untagged():
+    p = {"text": "Account settings", "tagged": "Account settings", "style": {"bold": True}}
+    out = engine.render_translation(p, "<b>Cài đặt tài khoản</b>")
+    assert out == {"translatedText": "Cài đặt tài khoản", "html": "Cài đặt tài khoản"}
+    tagged = {"text": "Click Save now", "tagged": "Click <b>Save</b> now", "style": {}}
+    assert engine.render_translation(tagged, "Bấm <b>Lưu</b> ngay")["html"] == "Bấm <b>Lưu</b> ngay"
+
+
+def test_pipeline_maps_paragraphs_and_flags_untranslated(monkeypatch):
+    blocks = engine.order_blocks([{"text": "Open file", "confidence": 0.9, "boundingBox": _bb(10, 10, 80, 20)},
+                                  {"text": "Cancel", "confidence": 0.8, "boundingBox": _bb(300, 100, 60, 20)}])
+    monkeypatch.setattr(engine, "ocr", lambda arr, scale=1.0, should_abort=None: blocks)
+    monkeypatch.setattr(engine, "translate_paragraphs", lambda paras, target, **k: ({"p1": "Mở tệp"}, "m"))
+    res = engine.run_pipeline(_png(), "vi")
+    assert res["sourceLanguage"] == "en"
+    assert res["paragraphs"][0]["translatedText"] == "Mở tệp" and res["paragraphs"][0]["status"] == "ok"
+    assert res["paragraphs"][1]["translatedText"] is None and res["paragraphs"][1]["status"] == "not_translated"
+    assert any("Đoạn 2 " in w for w in res["warnings"])
+    assert set(res["processingMetrics"]) >= {"preprocessingMs", "ocrMs", "translationMs", "totalMs"}
+
+
+def test_pipeline_cancel_between_stages(monkeypatch):
+    with pytest.raises(engine.TranslatorError) as e:
+        engine.run_pipeline(_png(), "vi", should_abort=lambda: True)
+    assert e.value.code == "cancelled"
+
+
+# ── định dạng ────────────────────────────────────────────────
+def _line(text, font, size=24, underline=False, fg="black", bg="white"):
+    import numpy as np
+    from PIL import ImageDraw, ImageFont
+
+    try:
+        f = ImageFont.truetype(os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", font), size)
+    except OSError:
+        pytest.skip(f"thiếu phông {font}")
+    im = Image.new("RGB", (700, size * 2 + 20), bg)
+    d = ImageDraw.Draw(im)
+    d.text((10, 10), text, font=f, fill=fg)
+    x0, y0, x1, y1 = d.textbbox((10, 10), text, font=f)
+    if underline:
+        d.line([(x0, y1 + 2), (x1, y1 + 2)], fill=fg, width=2)
+    return np.asarray(im), [x0 - 3, y0 - 3, x1 - x0 + 6, y1 - y0 + 8]
+
+
+@pytest.mark.parametrize("font,want", [
+    ("arial.ttf", {"bold": False, "italic": False, "underline": False, "font": "sans"}),
+    ("arialbd.ttf", {"bold": True, "italic": False, "font": "sans"}),
+    ("ariali.ttf", {"bold": False, "italic": True}),
+    ("times.ttf", {"bold": False, "italic": False, "font": "serif"}),
+])
+def test_style_detection(font, want):
+    from modules.screen_translator import style
+
+    arr, box = _line("Install the package quickly", font)
+    st = style.analyze_line(arr, box)
+    assert {k: st[k] for k in want} == want
+    assert 21 <= st["size"] <= 27
+
+
+@pytest.mark.parametrize("font,want", [
+    ("timesi.ttf", "serif"), ("timesbi.ttf", "serif"), ("ariali.ttf", "sans"), ("arialbi.ttf", "sans"),
+    ("segoeuii.ttf", "sans"),
+])
+def test_italic_font_family_by_render(font, want):
+    """Chữ nghiêng: họ phông nhận bằng cách vẽ lại dòng OCR và so hình (kể cả khi OCR sai một ký tự)."""
+    from modules.screen_translator import style
+
+    text = "The update requires version 2.4 and a restart."
+    arr, box = _line(text, font)
+    for ocr in (text, text.replace("e", "c", 1)):
+        st = style.analyze_line(arr, box, 1.0, ocr)
+        assert st["italic"] and st["font"] == want, (ocr, st)
+    assert style.analyze_line(arr, box)["font"] == "sans"  # không có chữ OCR: giữ mặc định cũ
+
+
+@pytest.mark.parametrize("font,name,fam", [
+    ("arial.ttf", "Arial", "sans"), ("times.ttf", "Times New Roman", "serif"), ("segoeui.ttf", "Segoe UI", "sans"),
+    ("cour.ttf", "Courier New", "mono"), ("georgia.ttf", "Georgia", "serif"), ("verdanab.ttf", "Verdana", "sans"), ("consola.ttf", "Consolas", "mono"),
+    ("timesi.ttf", "Times New Roman", "serif"),
+])
+def test_font_name_by_render(font, name, fam):
+    """Tên phông: vẽ lại dòng OCR bằng từng phông trong danh mục, chọn phông giống nhất; đoạn bỏ phiếu theo dòng."""
+    from modules.screen_translator import style
+
+    text = "The update requires version 2.4 and a restart."
+    arr, box = _line(text, font)
+    st = style.analyze_line(arr, box, 1.0, text)
+    assert st.get("fontName") == name, st
+    ln = {"text": text, "box": box, "style": st}
+    para = style.paragraph_style([ln, dict(ln)], box[0], 700)
+    assert para["fontName"] == name and para["font"] == ("sans" if fam == "mono" else fam)
+    assert "fontName" not in style.analyze_line(arr, box)  # không có chữ OCR thì không đoán tên
+
+
+@pytest.mark.parametrize("name", ["Roboto", "Montserrat", "Playfair Display", "Be Vietnam Pro"])
+def test_google_font_name(name):
+    """Google Fonts cài bằng scripts/install_google_fonts.py (thư mục phông người dùng) cũng nhận được tên."""
+    import numpy as np
+    from PIL import ImageDraw, ImageFont
+
+    from modules.screen_translator import fonts, style
+
+    p = fonts.file_for(name, False, False)
+    if not p:
+        pytest.skip(f"chưa cài {name}")
+    text = "The update requires version 2.4 and a restart."
+    f = ImageFont.truetype(p, 24)
+    im = Image.new("RGB", (760, 70), "white")
+    d = ImageDraw.Draw(im)
+    d.text((10, 10), text, font=f, fill="black")
+    x0, y0, x1, y1 = d.textbbox((10, 10), text, font=f)
+    st = style.analyze_line(np.asarray(im), [x0 - 3, y0 - 3, x1 - x0 + 6, y1 - y0 + 8], 1.0, text)
+    assert st.get("fontName") == name, st
+
+
+def test_render_uses_font_name_only_when_glyphs_exist():
+    from modules.screen_translator import fonts, render
+
+    assert fonts.covers("Segoe UI", False, False, "Cập nhật phiên bản")
+    assert not fonts.covers("Georgia", False, False, "Cập nhật phiên bản")  # Georgia thiếu chữ Việt
+    assert fonts.covers("Georgia", False, False, "Update the version")
+    f = render._font("Georgia", False, True, 20)
+    assert os.path.basename(f.path).lower() == "georgiai.ttf"
+    assert os.path.basename(render._font("serif", False, False, 20).path).lower() == "times.ttf"
+
+
+def test_style_underline_and_dark_background():
+    from modules.screen_translator import style
+
+    arr, box = _line("Read the terms carefully", "arial.ttf", underline=True, fg="white", bg="#1f2937")
+    st = style.analyze_line(arr, box)
+    assert st["underline"] and not st["bold"]
+    assert st["color"] == "#ffffff" and st["bg"] == "#1f2937"
+
+
+def test_list_items_split_and_marker_kept(monkeypatch):
+    sty = {"size": 16, "bold": False}
+    blocks = engine.order_blocks([
+        {"text": "• Install the package.", "confidence": 0.9, "boundingBox": _bb(10, 10, 200, 20), "style": sty},
+        {"text": "- Then import it.", "confidence": 0.9, "boundingBox": _bb(10, 32, 180, 20), "style": sty},
+        {"text": "Restart the server", "confidence": 0.9, "boundingBox": _bb(10, 54, 190, 20),
+         "style": {**sty, "bold": True}}])
+    paras = engine.group_paragraphs(blocks, 300)
+    assert [p["style"]["marker"] for p in paras] == ["•", "-", ""]
+    wrap = engine.order_blocks([
+        {"text": "• Install the package", "boundingBox": _bb(10, 10, 200, 20), "style": sty},
+        {"text": "with npm.", "boundingBox": _bb(24, 32, 90, 20), "style": sty},
+        {"text": "Next paragraph", "boundingBox": _bb(10, 54, 150, 20), "style": sty},
+        {"text": "请保存更改。", "boundingBox": _bb(10, 76, 150, 20), "style": sty}])
+    assert [p["text"] for p in engine.group_paragraphs(wrap, 300)] == [
+        "• Install the package with npm.", "Next paragraph", "请保存更改。"]
+    assert paras[0]["tagged"] == "Install the package." and paras[2]["style"]["bold"]
+    monkeypatch.setattr(engine, "ocr", lambda arr, scale=1.0, should_abort=None: blocks)
+    monkeypatch.setattr(engine, "translate_paragraphs",
+                        lambda paras, target, **k: ({"p1": "Cài gói.", "p2": "Rồi nhập.", "p3": "Khởi động lại"}, "m"))
+    res = engine.run_pipeline(_png(), "vi")
+    assert [p["translatedText"] for p in res["paragraphs"]] == ["• Cài gói.", "- Rồi nhập.", "Khởi động lại"]
+
+
+def test_inline_tags_for_mixed_lines_and_sanitizing():
+    blocks = engine.order_blocks([
+        {"text": "Save your work", "boundingBox": _bb(10, 10, 200, 20), "style": {"size": 16, "bold": False}},
+        {"text": "before closing", "boundingBox": _bb(10, 32, 200, 20), "style": {"size": 16, "bold": False,
+                                                                               "italic": True}}])
+    p = engine.group_paragraphs(blocks, 300)[0]
+    assert p["tagged"] == "Save your work <i>before closing</i>"
+    out = engine.render_translation(p, 'Lưu lại <i>trước khi đóng</i> <script>x</script><b>a & b')
+    assert out["html"] == "Lưu lại <i>trước khi đóng</i> x<b>a &amp; b</b>"
+    assert out["translatedText"] == "Lưu lại trước khi đóng xa & b"
+
+
+def test_pick_line_text_by_script():
+    zh = {"ch": ["学英文", 0.99], "lat": ["xx", 0.2]}
+    assert engine.pick_line_text(zh)[0] == "学英文"
+    ko = {"ch": ["?", 0.9], "lat": ["?", 0.5], "ko": ["파일을 저장", 0.98]}
+    assert engine.pick_line_text(ko)[0] == "파일을 저장"
+    vi = {"ch": ["Huong dan", 0.9], "lat": ["• Hưóng dn s dng.", 0.85]}
+    assert engine.pick_line_text(vi, ("Hướng dẫn sử dụng", 0.95))[0] == "• Hướng dẫn sử dụng."
+    en = {"ch": ["Install", 0.9], "lat": ["• Install npm.", 0.97]}
+    assert engine.pick_line_text(en, ("Install npm", 0.9))[0] == "• Install npm."
+
+
+def test_paddle_failure_falls_back_to_easyocr(monkeypatch):
+    import numpy as np
+
+    from modules.screen_translator import paddle_ocr
+
+    monkeypatch.setattr(paddle_ocr, "available", lambda: True)
+
+    def boom(img):
+        raise paddle_ocr.PaddleUnavailable("chết")
+
+    monkeypatch.setattr(paddle_ocr, "recognize", boom)
+    monkeypatch.setattr(engine, "_ocr_easy", lambda arr, should_abort=None: [([[0, 0], [40, 0], [40, 20], [0, 20]], "Hi", 0.9)])
+    blocks = engine.ocr(np.full((40, 80, 3), 255, np.uint8))
+    assert [b["text"] for b in blocks] == ["Hi"] and "style" in blocks[0]
+
+
+def test_render_translation_replaces_text_and_keeps_original():
+    import numpy as np
+    from PIL import ImageDraw, ImageFont
+
+    from modules.screen_translator import render
+
+    try:
+        f = ImageFont.truetype(os.path.join(render.FONT_DIR, "arial.ttf"), 24)
+    except OSError:
+        pytest.skip("thiếu arial.ttf")
+    img = Image.new("RGB", (400, 120), "#f0f4ff")
+    d = ImageDraw.Draw(img)
+    d.rectangle([300, 80, 390, 110], fill="#dc2626")  # vật thể không phải chữ, phải giữ nguyên
+    d.text((10, 10), "Save changes", font=f, fill="#111111")
+    x0, y0, x1, y1 = d.textbbox((10, 10), "Save changes", font=f)
+    before = np.asarray(img).copy()
+    para = {"status": "ok", "translatedText": "Lưu", "html": "<b>Lưu</b>", "blockIds": ["b1"],
+            "boundingBox": _bb(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4), "lineBoxes": [_bb(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4)],
+            "style": {"size": 24, "color": "#111111", "bg": "#f0f4ff", "font": "sans"}}
+    out, info = render.render_translation(img, [para], "vi")
+    a = np.asarray(out)
+    assert out.size == img.size and (np.asarray(img) == before).all()  # ảnh gốc không đổi
+    assert (a[80:111, 300:391] == before[80:111, 300:391]).all()      # vật thể ngoài vùng chữ giữ nguyên
+    tail = a[y0:y1, x0 + 70:x1]  # phần đuôi chữ cũ ("changes") đã bị xoá về màu nền
+    assert np.abs(tail.astype(int) - [240, 244, 255]).max() < 12
+    assert (a[y0:y1, x0:x0 + 40].sum(2) < 200).any()                   # chữ mới "Lưu" đã được vẽ
+    assert info["overflowParagraphs"] == 0
+
+
+# ── api ──────────────────────────────────────────────────────
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "TOKEN_PATH", str(tmp_path / "t.token"))
+    monkeypatch.setattr(api, "SETTINGS_PATH", str(tmp_path / "s.json"))
+    app = Flask(__name__)
+    api.init_app(app)
+    return app.test_client()
+
+
+LOCAL = {"REMOTE_ADDR": "127.0.0.1"}
+
+
+def test_short_heading_line_is_its_own_paragraph():
+    blocks = engine.order_blocks([{"text": "Settings", "boundingBox": _bb(10, 10, 110, 30)},
+                                  {"text": "Save your changes before closing.", "boundingBox": _bb(10, 48, 420, 30)}])
+    assert [p["text"] for p in engine.group_paragraphs(blocks)] == ["Settings", "Save your changes before closing."]
+
+
+def _tok(c):
+    return c.post("/api/screen-translator/pair", base_url="http://127.0.0.1:5000", environ_base=LOCAL).get_json()["token"]
+
+
+def test_public_can_use_but_not_change_shared_settings(client):
+    pub = dict(base_url="https://sonxit.io.vn", environ_base=LOCAL, headers={"CF-Connecting-IP": "1.2.3.4"})
+    assert client.get("/api/screen-translator/health", **pub).status_code == 200
+    tok = client.post("/api/screen-translator/pair", **pub).get_json()["token"]
+    h = {**pub["headers"], "X-ST-Token": tok}
+    assert client.get("/api/screen-translator/capabilities", base_url=pub["base_url"], environ_base=LOCAL, headers=h).status_code == 200
+    for path in ("/api/screen-translator/settings", "/api/screen-translator/selftest"):
+        r = client.post(path, base_url=pub["base_url"], environ_base=LOCAL, headers=h, json={"target_lang": "en"})
+        assert r.status_code == 403 and r.get_json()["code"] == "admin_only"
+
+
+def test_download_packages(client):
+    import io
+    import zipfile
+
+    for kind, must in (("extension", "extension/manifest.json"), ("desktop", "desktop/zx_screen_translator.py")):
+        r = client.get(f"/api/screen-translator/download/{kind}", base_url="https://sonxit.io.vn")
+        assert r.status_code == 200
+        assert must in zipfile.ZipFile(io.BytesIO(r.data)).namelist()
+    assert client.get("/api/screen-translator/download/x", base_url="https://sonxit.io.vn").status_code == 404
+
+
+def test_origin_allowlist(client):
+    url, base = "/api/screen-translator/pair", "http://127.0.0.1:5000"
+    assert client.post(url, base_url=base, environ_base=LOCAL, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post(url, base_url=base, environ_base=LOCAL, headers={"Origin": "chrome-extension://aaaabbbbccccddddeeeeffffgggghhhh"}).status_code == 403
+    ext = next(iter(api.EXTENSION_IDS))
+    r = client.post(url, base_url=base, environ_base=LOCAL, headers={"Origin": f"chrome-extension://{ext}"})
+    assert r.status_code == 200 and r.headers["Access-Control-Allow-Origin"] == f"chrome-extension://{ext}"
+    assert client.post(url, base_url=base, environ_base=LOCAL, headers={"Origin": base}).status_code == 200
+
+
+def test_token_required_and_job_validation(client):
+    base = "http://127.0.0.1:5000"
+    assert client.get("/api/screen-translator/capabilities", base_url=base, environ_base=LOCAL).status_code == 401
+    h = {"X-ST-Token": _tok(client)}
+    assert client.get("/api/screen-translator/jobs/../../etc", base_url=base, environ_base=LOCAL, headers=h).status_code == 404
+    assert client.get("/api/screen-translator/jobs/zz", base_url=base, environ_base=LOCAL, headers=h).status_code == 404
+    r = client.post("/api/screen-translator/jobs", base_url=base, environ_base=LOCAL, headers=h,
+                    data={"image": (io.BytesIO(b"junk"), "x.png")})
+    assert r.status_code == 400 and r.get_json()["code"] == "bad_image"
+    r = client.post("/api/screen-translator/jobs", base_url=base, environ_base=LOCAL, headers=h,
+                    data={"image": (io.BytesIO(_png()), "x.png"), "target": "xx"})
+    assert r.status_code == 400
+    big = b"\x89PNG" + b"0" * (engine.MAX_BYTES + 10)
+    r = client.post("/api/screen-translator/jobs", base_url=base, environ_base=LOCAL, headers=h,
+                    data={"image": (io.BytesIO(big), "x.png")})
+    assert r.status_code == 413
+
+
+def test_job_lifecycle_and_cancel(client, monkeypatch):
+    import threading
+
+    gate = threading.Event()
+
+    def fake(data, target, *, settings, on_state, should_abort, deadline):
+        on_state("OCR_PROCESSING")
+        gate.wait(5)
+        if should_abort():
+            raise engine.TranslatorError("cancelled", "Đã huỷ.")
+        return {"paragraphs": [], "originalBlocks": [], "processingMetrics": {}}
+
+    monkeypatch.setattr(engine, "run_pipeline", fake)
+    base, h = "http://127.0.0.1:5000", {"X-ST-Token": _tok(client)}
+    r = client.post("/api/screen-translator/jobs", base_url=base, environ_base=LOCAL, headers=h,
+                    data={"image": (io.BytesIO(_png()), "x.png")})
+    assert r.status_code == 202
+    jid = r.get_json()["job"]["id"]
+    client.post(f"/api/screen-translator/jobs/{jid}/cancel", base_url=base, environ_base=LOCAL, headers=h)
+    gate.set()
+    import time
+
+    for _ in range(50):
+        st = client.get(f"/api/screen-translator/jobs/{jid}", base_url=base, environ_base=LOCAL, headers=h).get_json()["job"]["state"]
+        if st not in ("CREATED", "OCR_PROCESSING"):
+            break
+        time.sleep(0.1)
+    assert st == "CANCELLED"
+
+
+def test_settings_validation(client):
+    base, h = "http://127.0.0.1:5000", {"X-ST-Token": _tok(client)}
+    post = lambda body: client.post("/api/screen-translator/settings", base_url=base, environ_base=LOCAL, headers=h, json=body)
+    assert post({"target_lang": "xx"}).status_code == 400
+    assert post({"display_mode": "fullscreen"}).status_code == 400
+    assert post({"glossary": ["a"]}).status_code == 400
+    assert post({"target_lang": "en", "display_mode": "overlay", "glossary": {"Invoice": "Hoá đơn"}}).status_code == 200
+    s = api.load_settings()
+    assert s["target_lang"] == "en" and s["glossary"] == {"Invoice": "Hoá đơn"}
+
+
+def test_desktop_rect_normalization():
+    from modules.screen_translator.desktop.zx_screen_translator import normalize_rect
+
+    vs = (-1920, 0, 3840, 1080)  # màn hình phụ bên trái (toạ độ âm)
+    assert normalize_rect(-100, 500, -1900, 20, vs) == (-1900, 20, -100, 500)
+    assert normalize_rect(-2500, -50, 4000, 2000, vs) == (-1920, 0, 1920, 1080)
+
+
+@pytest.mark.skipif(os.environ.get("ZX_ST_E2E") != "1", reason="cần GPU + Ollama thật: ZX_ST_E2E=1")
+def test_real_ocr_and_local_translation():
+    from PIL import ImageDraw, ImageFont
+
+    img = Image.new("RGB", (760, 140), "white")
+    ImageDraw.Draw(img).text((20, 30), "Save your changes before closing.\nVersion 2.4 costs $19.99.", fill="black",
+                             font=ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 28))
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    res = engine.run_pipeline(buf.getvalue(), "vi")
+    assert res["sourceLanguage"] == "en"
+    tr = " ".join(p["translatedText"] or "" for p in res["paragraphs"])
+    ocr_text = " ".join(b["text"] for b in res["originalBlocks"])
+    assert "Save" in ocr_text and "19.99" in ocr_text
+    assert engine.detect_language(tr) == "vi"
+    # số/mã OCR đọc được phải còn nguyên trong bản dịch (OCR có thể đọc sai dấu chấm, nên so với chữ OCR chứ không so ảnh gốc)
+    assert all(not p.get("missingTokens") for p in res["paragraphs"]), res["paragraphs"]
+
+
+# ── API dịch ngoài: hạn mức & chuyển dịch vụ ─────────────────
+class _Resp:
+    def __init__(self, status=200, data=None, headers=None):
+        self.status_code, self._d, self.headers, self.text = status, data, headers or {}, json.dumps(data)
+
+    def json(self):
+        return self._d
+
+
+@pytest.fixture
+def prov(tmp_path, monkeypatch):
+    from core import config
+    from modules.screen_translator import providers
+    monkeypatch.setattr(config, "CONFIG_PATH", str(tmp_path / "config.json"))
+    monkeypatch.setattr(providers, "USAGE_PATH", str(tmp_path / "usage.json"))
+    config.reload()
+    calls = []
+    providers.replies = {}
+
+    def request(method, url, **kw):
+        assert kw["timeout"] and "KEY" not in url
+        pid = next(k for k, h in {"gemini": "generativelanguage", "groq": "groq.com", "azure": "microsofttranslator",
+                                  "deepl": "deepl", "google": "translation.googleapis", "mymemory": "mymemory",
+                                  "cloudflare": "cloudflare", "openrouter": "openrouter"}.items() if h in url)
+        calls.append(pid)
+        r = providers.replies[pid]
+        return r(kw) if callable(r) else r
+
+    monkeypatch.setattr(providers.requests, "request", request)
+    monkeypatch.setattr(engine, "_translate_local", lambda paras, *a, **k: ({p["id"]: "local" for p in paras}, "ollama"))
+    yield providers, calls
+    monkeypatch.undo()
+    config.reload()
+
+
+def _llm(items):
+    return _Resp(data={"choices": [{"message": {"content": json.dumps({"translations": items})}}]})
+
+
+PARAS = [{"id": "p1", "text": "Open & close"}, {"id": "p2", "text": "Save"}]
+
+
+def test_providers_unused_without_keys(prov):
+    providers, calls = prov
+    assert providers.ready() == [] and engine.translate_paragraphs(PARAS, "vi")[1] == "ollama" and calls == []
+
+
+def test_quota_exhausted_falls_back_and_skips_next_time(prov):
+    providers, calls = prov
+    providers.save({p: {"api_key": "KEY-12345"} for p in ("gemini", "groq", "azure")})
+    providers.replies = {"gemini": _Resp(429, {"error": "GenerateRequestsPerDayPerProject"}),
+                         "groq": _llm([{"id": "p1", "text": "Mở & đóng"}, {"id": "zz", "text": "lạc"}]),
+                         "azure": lambda kw: _Resp(data=[{"translations": [{"text": "Lưu &amp; giữ"}]} for _ in kw["json"]])}
+    out, used = engine.translate_paragraphs(PARAS, "vi")
+    assert out == {"p1": "Mở & đóng", "p2": "Lưu & giữ"} and calls == ["gemini", "groq", "azure"]
+    assert "Groq" in used and "Azure" in used
+    assert "gemini" not in providers.ready()
+    providers.save({"gemini": {"limit": 500}})  # lưu lại cấu hình → thử lại, key cũ còn nguyên
+    assert "gemini" in providers.ready()
+
+
+def test_all_external_fail_then_local_then_mymemory(prov, monkeypatch):
+    providers, calls = prov
+    providers.save({"deepl": {"api_key": "KEY-12345"}, "google": {"api_key": "KEY-12345"}})
+    providers.replies = {"deepl": _Resp(456, {}), "google": _Resp(400, {"error": "API key not valid"}),
+                         "mymemory": _Resp(data={"responseStatus": 200, "responseData": {"translatedText": "Lưu"}})}
+    assert engine.translate_paragraphs(PARAS, "vi")[1] == "ollama" and calls == ["deepl", "google"]
+    assert providers.ready() == []
+
+    def dead(*a, **k):
+        raise engine.TranslatorError("model_unavailable", "x")
+    monkeypatch.setattr(engine, "_translate_local", dead)
+    assert engine.translate_paragraphs(PARAS, "vi")[0] == {"p1": "Lưu", "p2": "Lưu"}
+    providers.replies["mymemory"] = _Resp(data={"responseStatus": 200, "quotaFinished": True, "responseData": {"translatedText": "MYMEMORY WARNING"}})
+    with pytest.raises(engine.TranslatorError):
+        engine.translate_paragraphs(PARAS, "vi")
+
+
+def test_local_limit_blocks_before_call_and_resets_next_period(prov, monkeypatch):
+    providers, calls = prov
+    providers.save({"google": {"api_key": "KEY-12345", "limit": 5}})
+    assert engine.translate_paragraphs(PARAS, "vi")[1] == "ollama" and calls == []
+    for bad in ({"google": {"limit": 0}}, {"google": {"limit": 600000}}, {"openrouter": {"model": "openai/paid"}}, {"x": {}}):
+        with pytest.raises(ValueError):
+            providers.save(bad)
+    providers._reserve("google", 5)
+    assert not providers.state("google")[0]
+    monkeypatch.setattr(providers, "_period", lambda pid: "2099-01")
+    assert providers.state("google") == (True, "", 0)
+
+
+def test_mt_html_keeps_tags_glossary_and_preserve(prov):
+    providers, _ = prov
+    p = {"id": "p1", "text": "Bold Invoice ZX", "tagged": "<b>Bold</b> Invoice ZX"}
+    h = providers._to_html(p, {"invoice": "Hoá đơn", "b": "x"}, ["ZX"])
+    assert h.startswith("<b>Bold</b> <span") and ">Hoá đơn</span>" in h and ">ZX</span>" in h
+    assert providers._from_html(p, h) == "<b>Bold</b> Hoá đơn ZX"
+
+
+def test_provider_api_admin_only_and_key_never_returned(client, prov):
+    base, h = "http://127.0.0.1:5000", {"X-ST-Token": _tok(client)}
+    url = "/api/screen-translator/providers"
+    pub = {**h, "CF-Connecting-IP": "1.2.3.4"}
+    for r in (client.get(url, base_url="https://sonxit.io.vn", environ_base=LOCAL, headers=pub),
+              client.post(url, base_url="https://sonxit.io.vn", environ_base=LOCAL, headers=pub, json={"groq": {}}),
+              client.post(url + "/test", base_url="https://sonxit.io.vn", environ_base=LOCAL, headers=pub, json={"id": "groq"})):
+        assert r.status_code == 403
+    r = client.post(url, base_url=base, environ_base=LOCAL, headers=h, json={"groq": {"api_key": "SECRET-KEY-9876"}})
+    assert r.status_code == 200 and "SECRET" not in r.get_data(as_text=True) and "9876" in r.get_data(as_text=True)
+    c = client.get("/api/screen-translator/capabilities", base_url="https://sonxit.io.vn", environ_base=LOCAL, headers=pub).get_json()
+    assert c["translation"]["ok"] and "Groq" in c["translation"]["model"] and "Groq" in c["external"]

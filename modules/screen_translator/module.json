@@ -1,0 +1,16 @@
+{
+ "id": "screen_translator",
+ "name": "Screen Translator",
+ "category": "language",
+ "route": "/screen-translator",
+ "icon": "🈯",
+ "description": "Chọn một vùng màn hình, đọc chữ và dịch sang tiếng Việt bằng OCR trên máy chủ ZEROXAI và nhiều dịch vụ dịch AI, tự chuyển dịch vụ khi hết hạn mức.",
+ "autoload": true,
+ "backend": {
+  "module": "api"
+ },
+ "frontend": {
+  "path": "/modules/screen_translator/screenTranslatorModule.js",
+  "export": "screenTranslatorModule"
+ }
+}

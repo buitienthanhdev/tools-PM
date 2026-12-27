@@ -1,0 +1,8 @@
+{
+ "id": "trading",
+ "name": "Trading AI",
+ "category": "finance",
+ "route": "/trading",
+ "description": "Phân tích thị trường",
+ "builtin": true
+}

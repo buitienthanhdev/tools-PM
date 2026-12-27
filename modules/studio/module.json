@@ -1,0 +1,8 @@
+{
+ "id": "studio",
+ "name": "Agent Studio",
+ "category": "platform",
+ "route": "/agent-studio",
+ "description": "Môi trường Multi-Agent Hybrid",
+ "builtin": true
+}

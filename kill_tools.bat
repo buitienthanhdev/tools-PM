@@ -10,4 +10,3 @@ echo.
 powershell -ExecutionPolicy Bypass -NoProfile -File "%~dp0kill_tools.ps1"
 
 exit
-
