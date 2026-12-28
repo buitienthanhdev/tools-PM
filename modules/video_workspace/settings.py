@@ -16,6 +16,7 @@ DEFAULTS = {
     "models_dir": os.path.join(_ROOT, "venvs", "video-models"),
     "rve_dir": os.path.join(MODULE_DIR, "vendor", "real-video-enhancer", "backend"),
     "backend": "pytorch",  # backend RVE đã kiểm thử trên máy này (CUDA)
+    "fps_engine": "native",  # nâng fps: "native" = engine theo timestamp (fps/), "rve" = nội suy cũ của RVE (đường lùi)
     "gpu_id": 0,
     "gpu_concurrency": 1,  # số job chạy đồng thời trên một GPU
     "allow_model_download": True,  # chỉ tải từ danh mục đã duyệt (catalog.py), kiểm tra SHA-256
@@ -36,6 +37,7 @@ DEFAULTS = {
     "retention_hours": 72,
     "preview_seconds": 10,
     "crf": 18,
+    "nvenc_cq": 19,  # chất lượng mã hoá NVENC của engine nâng fps (nhỏ hơn = đẹp hơn, nặng hơn)
     "min_free_disk_gb": 10,
 }
 

@@ -141,3 +141,8 @@
   .vw-kv { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .vw-kv dt { margin-top: 6px; }
 }
+
+.vw-check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--text-main); cursor: pointer; }
+.vw-check input { accent-color: var(--primary); width: 16px; height: 16px; margin: 0; }
+.vw-adv summary { cursor: pointer; font-size: 12.5px; color: var(--text-muted); }
+.vw-adv[open] { display: grid; gap: 8px; }

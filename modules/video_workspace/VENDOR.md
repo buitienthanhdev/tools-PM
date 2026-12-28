@@ -1,8 +1,14 @@
 # Thành phần bên thứ ba của Video Workspace
 
-Không thành phần nào dưới đây nằm trong git của PM Tools. Tất cả được cài bằng `scripts/setup_video_workspace.py`, ghim phiên bản và kiểm tra.
+Trừ mã mạng RIFE (mục ngay dưới), không thành phần nào nằm trong git của PM Tools. Tất cả được cài bằng `scripts/setup_video_workspace.py`, ghim phiên bản và kiểm tra.
 
-## REAL-Video-Enhancer (backend xử lý)
+## Mã mạng RIFE (engine nội suy, nằm trong git tại `fps/rife/`)
+
+- Nguồn: https://github.com/HolyWu/vs-rife, commit `3488617283db7c428a83ba4a19382285da698b6a`. File: `IFNet_HDv3_v4_6.py`, `IFNet_HDv3_v4_26.py`, `warplayer.py`, `LICENSE` (nguyên văn, không sửa).
+- Giấy phép: **MIT**. Mạng gốc: hzwer/Practical-RIFE (MIT).
+- Trọng số: cùng file RIFE 4.6 / 4.26 trong danh mục model bên dưới (SHA-256 trùng bản phát hành của vs-rife).
+
+## REAL-Video-Enhancer (upscale, phục hồi; nội suy khi `fps_engine = rve`)
 
 - Nguồn: https://github.com/TNTwise/REAL-Video-Enhancer
 - Commit: `8541c46ca14e6f84fc86c5b9d3b75373e25732e5` (2026-09-01, "Update README.md"; backend version 2.4.1). Không có submodule.

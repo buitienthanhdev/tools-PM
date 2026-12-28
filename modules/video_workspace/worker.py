@@ -9,6 +9,7 @@ Worker chạy nền trong tiến trình Hub: lấy job từ hàng đợi SQLite,
 - Dọn dẹp mỗi giờ: video/kết quả hết hạn, phiên tải lên dở, thư mục làm việc mồ côi.
 """
 
+import contextlib
 import os
 import shutil
 import socket
@@ -146,11 +147,18 @@ def run_job(job):
         if not video or video["deleted_at"] or not os.path.isfile(video["path"]):
             raise pipeline.JobError("no_input", "Video gốc đã bị xoá hoặc hết hạn")
         runner = pipeline.Runner(job, video, lambda **f: _update(jid, **f), lambda: _cancelled(jid), log)
-        caps = models.capabilities(wait=True)  # job tạo ngay sau khi Hub khởi động: chờ kiểm tra GPU xong ở đây
-        if not caps or not caps.get("ok"):
+        plan = db.loads(job["plan_json"], {})
+        # Chỉ chép luồng hình (nguồn đã đủ fps): không cần GPU, không xếp hàng GPU
+        copy = (plan.get("fps") or {}).get("mode") == "copy"
+        needs_rve = plan.get("needs_rve", True)
+        # job tạo ngay sau khi Hub khởi động: chờ kiểm tra GPU xong ở đây. Nâng fps chạy được cả bằng CPU (chậm, có ghi rõ)
+        caps = models.capabilities(wait=True) if needs_rve else None
+        if needs_rve and (not caps or not caps.get("ok")):
             raise pipeline.JobError("not_ready", "Máy xử lý video chưa sẵn sàng: " + ((caps or {}).get("error") or "không nhận diện được GPU"))
-        with gpu.task(f"video:{jid[:8]}", "video", should_abort=lambda: _cancelled(jid),
-                      on_wait=lambda n: _update(jid, stage="queued", message=f"Đang chờ GPU ({n} tác vụ khác phía trước)")):
+        turn = contextlib.nullcontext() if copy else gpu.task(
+            f"video:{jid[:8]}", "video", should_abort=lambda: _cancelled(jid),
+            on_wait=lambda n: _update(jid, stage="queued", message=f"Đang chờ GPU ({n} tác vụ khác phía trước)"))
+        with turn:
             if _cancelled(jid):
                 raise pipeline.Cancelled()
             final, out = runner.run()

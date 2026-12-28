@@ -5,11 +5,11 @@ HDR / độ sâu màu / không gian màu, âm thanh, phụ đề. Kết quả l�
 
 import json
 import re
-import statistics
 import subprocess
 from fractions import Fraction
 
 from . import settings
+from .fps import timeline
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}
@@ -50,19 +50,20 @@ def _rotation(st):
         return 0
 
 
-def _vfr(path, fps):
-    """Đo khoảng cách timestamp 300 gói đầu: lệch nhiều so với 1/fps → fps biến thiên."""
-    code, out, _ = _run(["-select_streams", "v:0", "-read_intervals", "%+#300", "-show_entries", "packet=pts_time",
-                         "-of", "csv=p=0", path], timeout=60)
-    pts = sorted(float(x) for x in out.split() if re.match(r"^-?\d+(\.\d+)?$", x.strip().rstrip(",")))
-    if len(pts) < 10 or not fps:
-        return False, None
-    d = [b - a for a, b in zip(pts, pts[1:]) if b > a]
-    if not d:
-        return False, None
-    exp = 1 / fps
-    off = sum(1 for x in d if abs(x - exp) > exp * 0.25)
-    return off / len(d) > 0.05, round(statistics.pstdev(d) * 1000, 2)
+def _cadence(path, hints):
+    """Nhịp khung hình đo từ timestamp MỌI gói hình (không giải mã). File quá lớn/đĩa chậm: chỉ đo phần đầu."""
+    args = ["-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", path]
+    complete = True
+    try:
+        _, out, _ = _run(args, timeout=60)
+    except subprocess.TimeoutExpired:
+        complete = False
+        _, out, _ = _run(["-read_intervals", "%+#3000", *args], timeout=30)
+    rows = [ln.split(",") for ln in out.splitlines()]
+    # Cờ D = gói bị edit list bỏ khi phát
+    pts = [float(r[0]) for r in rows if re.match(r"^-?\d+(\.\d+)?$", r[0]) and "D" not in "".join(r[1:])]
+    cad = timeline.cadence(pts, hints)
+    return cad and cad | {"complete": complete}
 
 
 def probe(path):
@@ -83,7 +84,10 @@ def probe(path):
     r_fps, avg_fps = _fps(v.get("r_frame_rate")), _fps(v.get("avg_frame_rate"))
     fps = avg_fps or r_fps
     duration = None
-    for src in (v.get("duration"), fmt.get("duration")):
+    cad = _cadence(path, (r_fps, avg_fps))
+    # MKV/WebM không ghi thời lượng luồng hình; thời lượng file có thể dài hơn vì âm thanh → tính từ timestamp khung
+    measured = cad["span"] + cad["median_gap"] if cad and cad["complete"] else None
+    for src in (v.get("duration"), measured, fmt.get("duration")):
         try:
             duration = float(src)
             break
@@ -105,9 +109,6 @@ def probe(path):
     bit_depth = int(v.get("bits_per_raw_sample") or 0) or (int(m.group(1)) if m and int(m.group(1)) > 8 else 8)
     transfer = v.get("color_transfer")
     hdr = transfer in HDR_TRANSFERS or (v.get("color_primaries") == "bt2020" and bit_depth > 8)
-    vfr, jitter = _vfr(path, fps)
-    if r_fps and avg_fps and abs(r_fps - avg_fps) / r_fps > 0.02:
-        vfr = True
     audio = [s for s in streams if s.get("codec_type") == "audio"]
     subs = [s for s in streams if s.get("codec_type") == "subtitle"]
     a = audio[0] if audio else None
@@ -122,7 +123,11 @@ def probe(path):
         "video": {"codec": v.get("codec_name"), "profile": v.get("profile"), "width": w, "height": h,
                   "display_width": disp_w, "display_height": disp_h, "sar": sar, "rotation": rot,
                   "fps": round(fps, 3) if fps else None, "r_fps": round(r_fps, 3) if r_fps else None,
-                  "vfr": bool(vfr), "frame_jitter_ms": jitter, "frames": frames, "pix_fmt": pix, "bit_depth": bit_depth,
+                  "vfr": bool(cad and not cad["grid"]), "frame_jitter_ms": round(cad["jitter"] * 1000, 2) if cad else None,
+                  # Nhịp thật (engine nâng fps dùng): lưới fps cố định, fps cục bộ cao nhất, khoảng cách khung điển hình / lớn nhất
+                  "grid": str(cad["grid"]) if cad and cad["grid"] else None, "peak_fps": round(cad["peak"], 3) if cad else None,
+                  "gap": round(cad["median_gap"], 6) if cad else None, "max_gap": round(cad["max_gap"], 6) if cad else None,
+                  "frames": cad["frames"] if cad and cad["complete"] else frames, "pix_fmt": pix, "bit_depth": bit_depth,
                   "color_space": v.get("color_space"), "color_primaries": v.get("color_primaries"),
                   "color_transfer": transfer, "color_range": v.get("color_range"), "hdr": bool(hdr),
                   "bitrate": int(v.get("bit_rate") or 0) or None},

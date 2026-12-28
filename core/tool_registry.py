@@ -283,7 +283,7 @@ def _tool_video_enhance(args: dict, ctx: dict):
         os.remove(final)
         return {"ok": False, "error": "`scale` và `target_fps` phải là số nguyên."}
     if not target_fps and scale <= 1:
-        target_fps = 60
+        target_fps = 120  # chính sách mặc định của Video Workspace: tối thiểu 120 fps
     conf = {"preview": False}
     if target_fps:
         conf["interpolate"] = _pick("rife-4.26", "rife-4.6")
@@ -1196,8 +1196,8 @@ TOOLS = {
     "video.enhance": {
         "module_id": "video",
         "permission": "video",
-        "description": "Nâng khung hình (60/90/120fps) hoặc upscale video thật trên GPU bằng Video Workspace.",
-        "params": {"file_id": "optional id", "target_fps": "30|50|60|120 (giá trị khác làm tròn lên)", "scale": "1|2|4"},
+        "description": "Nâng khung hình bằng AI (mặc định tối thiểu 120fps, nguồn cao hơn giữ nguyên) hoặc upscale video thật trên GPU bằng Video Workspace.",
+        "params": {"file_id": "optional id", "target_fps": "30|50|60|120 (mặc định 120; giá trị khác làm tròn lên)", "scale": "1|2|4"},
         "handler": _tool_video_enhance,
     },
     "legal.ask": {

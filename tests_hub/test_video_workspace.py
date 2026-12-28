@@ -41,7 +41,7 @@ def env(tmp_path, monkeypatch):
     cfg.pop("admin_password", None)
     cfg["video"] = {"enabled": True, "data_dir": str(tmp_path / "video"), "python": sys.executable, "rve_dir": STUB,
                     "models_dir": str(tmp_path / "models"), "stall_timeout_s": 4, "min_free_disk_gb": 0, "chunk_mb": 1,
-                    "max_upload_mb": 50, "quota_per_user_gb": 1, "max_queued_per_user": 2}
+                    "max_upload_mb": 50, "quota_per_user_gb": 1, "max_queued_per_user": 2, "fps_engine": "rve"}  # RVE giả; engine mới: test_video_fps.py
     os.makedirs(tmp_path / "models", exist_ok=True)
     auth.USERS_PATH = str(tmp_path / "users.json")
     auth.SECRET_PATH = str(tmp_path / "secret.key")

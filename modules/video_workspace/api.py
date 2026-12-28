@@ -15,6 +15,7 @@ from flask import Blueprint, jsonify, request, send_file
 from core import auth
 
 from . import catalog, db, models, pipeline, probe, settings, worker
+from .fps import timeline
 
 bp = Blueprint("video", __name__, url_prefix="/api/video")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -80,13 +81,14 @@ def status():
     problems = models.env_problems()
     usable = not problems and bool(caps and caps.get("ok"))
     return jsonify({
-        "ready": usable, "checking": caps is None, "problems": problems + ([caps["error"]] if caps and caps.get("error") else []),
+        "ready": usable, "fps_ready": not problems, "checking": caps is None, "problems": problems + ([caps["error"]] if caps and caps.get("error") else []),
         "hardware": {"backend": cfg["backend"], "gpus": (caps or {}).get("gpus"), "torch": (caps or {}).get("torch"),
                      "half_precision": (caps or {}).get("half")},
         "models": [{"id": k, "kind": m["kind"], "group": m.get("group"), "label": m["label"], "best_for": m["best_for"],
                     "scale": m.get("scale"), "license": m["license"], "noncommercial": m["noncommercial"],
                     "installed": models.is_ready(k), "downloadable": cfg["allow_model_download"]} for k, m in allowed.items()],
-        "factors": list(catalog.INTERPOLATE_FACTORS), "target_fps": list(catalog.TARGET_FPS), "scene_detect": catalog.SCENE_DETECT,
+        "factors": list(catalog.INTERPOLATE_FACTORS), "target_fps": list(catalog.TARGET_FPS), "scene_detect": catalog.SCENE_DETECT_NATIVE if cfg["fps_engine"] == "native" else catalog.SCENE_DETECT,
+        "min_fps": timeline.MIN_FPS if cfg["fps_engine"] == "native" else None,
         "presets": [p for p in catalog.PRESETS if all(x in allowed for x in [p.get("upscale"), p.get("interpolate"), *(p.get("restore") or [])] if x)]
         + [dict(p, upscale=p["fallback_upscale"]) for p in catalog.PRESETS
            if p.get("fallback_upscale") and p.get("upscale") not in allowed and p["fallback_upscale"] in allowed],
@@ -346,9 +348,9 @@ def job_create():
     if not v:
         return _err("not_found", "Không có video", 404)
     caps = models.capabilities()  # None = đang kiểm tra GPU (vừa khởi động): vẫn nhận job, worker chờ kết quả kiểm tra
-    if models.env_problems() or (caps is not None and not caps.get("ok")):
-        return _err("not_ready", "Máy xử lý video chưa sẵn sàng: " + "; ".join(models.env_problems() or [caps.get("error") or "không nhận diện được GPU"]), 503)
     p = pipeline.plan(db.loads(v["info_json"]), conf)
+    if models.env_problems() or (p["needs_rve"] and caps is not None and not caps.get("ok")):
+        return _err("not_ready", "Máy xử lý video chưa sẵn sàng: " + "; ".join(models.env_problems() or [caps.get("error") or "không nhận diện được GPU"]), 503)
     max_per_user = cfg.get("max_queued_per_user") or 0
     if max_per_user > 0:
         mine = db.one("SELECT count(*) n FROM jobs WHERE owner=? AND status IN ('queued','running')", (_user(),))["n"]

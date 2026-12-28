@@ -1,7 +1,7 @@
 # Video Workspace (/video)
 
-Workspace web để tăng độ phân giải, phục hồi (khử nén, khử nhiễu, khử nhoè) và nội suy fps cho video. Xử lý bằng **backend của
-REAL-Video-Enhancer (RVE)** trên GPU của máy chủ Hub. Nguồn, phiên bản và giấy phép: `modules/video_workspace/VENDOR.md`.
+Workspace web để tăng độ phân giải, phục hồi (khử nén, khử nhiễu, khử nhoè) và nội suy lên tối thiểu 120 fps cho video.
+Upscale/phục hồi dùng **backend của REAL-Video-Enhancer (RVE)**, nội suy dùng **engine riêng** (`fps/`, mạng RIFE), đều trên GPU của máy chủ Hub. Nguồn, phiên bản và giấy phép: `modules/video_workspace/VENDOR.md`.
 
 ## Kiến trúc
 
@@ -24,14 +24,63 @@ Trình duyệt ──(chunk 32 MB, Cloudflare ≤100 MB/request)──► /api/v
   - chạy lại tối đa `max_attempts` lần (mặc định 2);
   - quá số lần đó thì báo lỗi `interrupted`.
 - **Phân quyền:**
-  - Mọi thao tác với file và job đều kiểm tra chủ sở hữu (người khác nhận 404). Admin xem được log theo job.
+  - Danh sách chỉ hiện video/job của chính mình, nhưng từ commit d3d4d62 ("Open Access") API **không** kiểm tra chủ sở hữu: người có quyền "video" và biết ID thì xem, huỷ, xoá được. Admin xem được log theo job.
   - Công cụ "video" thuộc nhóm nhạy cảm, không tự cấp khi đăng ký.
 - **An toàn tham số:**
-  - Frontend chỉ gửi id model trong danh mục, hệ số nội suy (2, 3, 4), phương pháp phát hiện chuyển cảnh và thời điểm bắt đầu bản thử.
+  - Frontend chỉ gửi id model trong danh mục, hệ số nội suy (2, 3, 4) hoặc fps đích, phương pháp phát hiện chuyển cảnh và thời điểm bắt đầu bản thử.
   - Khoá lạ bị từ chối. Không nhận đường dẫn, lệnh hay tham số ffmpeg.
 - **Lưu trữ:**
   - File nằm ngoài web root, với tên nội bộ là UUID.
   - Tải xuống qua `/api/video/jobs/<id>/result`, có kiểm tra quyền và hỗ trợ Range.
+
+## Nội suy tối thiểu 120 fps (`modules/video_workspace/fps/`)
+
+Quy tắc: `fps ra = max(120, fps vào)`. Nguồn dưới 120 → CFR đúng 120. Nguồn từ 120 trở lên giữ nguyên từng khung (copy luồng, không cần GPU).
+
+| File | Việc |
+| --- | --- |
+| `timeline.py` | Đọc nhịp khung, chọn chế độ, tính lịch bằng phân số chính xác; quy tắc nhận chuyển cảnh |
+| `engines.py` | Giao diện `InterpolationEngine`; đăng ký theo `arch` trong catalog. Thêm model = thêm một lớp |
+| `run.py` | Tiến trình con: giải mã → GPU → mã hoá qua hàng đợi có giới hạn; in tiến độ dạng JSON |
+| `rife/` | Mã mạng RIFE nguyên văn (MIT, xem VENDOR.md) |
+
+- **Lịch theo timestamp, không theo hệ số:** mỗi khung ra lấy hai khung gốc bao quanh và vị trí thời gian thật. 24, 25, 23,976, 59,94 hay VFR dùng chung một đường. Khung trùng thời điểm (lệch dưới 1/10 nhịp ra) lấy nguyên khung gốc.
+- **VFR có đoạn từ 120 trở lên** (chế độ `fill`): giữ mọi thời điểm gốc, chỉ chèn khung vào khoảng hở lớn hơn 1/120 giây; đầu ra vẫn là VFR.
+- **Chuyển cảnh / chớp sáng:** giữ khung gốc thay vì trộn. `now` là chênh lệch trung bình (0–255) giữa hai khung thu nhỏ, `local` là chênh lệch sau khi cho phép dịch chuyển cục bộ. Cắt khi `now ≥ 8` và (`local > 7`, hoặc `local > 3` và `now > 2,5 ×` các cặp bên cạnh).
+- **Mã hoá:** NVENC (thử thật ở đúng kích thước trước), lỗi thì chuyển sang libx264/libx265. **Không có GPU:** chạy CPU ở fp32 và báo rõ trên giao diện.
+- **Kiểm tra bắt buộc trước khi báo hoàn tất:** đọc lại toàn bộ timestamp, số khung, thời lượng, giải mã đoạn cuối. Sai thì job lỗi, không trả file.
+
+### Đo đạc (2026-12-28, RTX 5090)
+
+Chất lượng: lấy footage UVG quay thật 120 fps, 1080p, bỏ bớt khung rồi so khung tái tạo với khung thật (PSNR / LPIPS; LPIPS thấp là tốt).
+
+| Model | Jockey 24→120 | Jockey 60→120 | ms/khung |
+| --- | --- | --- | --- |
+| **RIFE 4.26** (mặc định) | **25,58 / 0,146** | 31,46 / **0,074** | 9,4 |
+| RIFE 4.6 (nhanh) | 25,17 / 0,161 | 31,46 / 0,095 | 6,9 |
+| AMT-S | 21,13 / 0,316 | 33,24 / – | 38 |
+| AMT-G | 21,12 / 0,327 | **34,25** / 0,198 | 75 |
+| Lặp khung | 17,95 / 0,312 | 19,52 / – | – |
+
+AMT bị loại vì giấy phép CC BY-NC, chậm hơn 4–8 lần và kém rõ ở 24→120. EMA-VFI, VFIMamba, GIMM-VFI, BiM-VFI chỉ xem giấy phép, chưa đo.
+
+Cả quy trình (RIFE 4.26): 1080p 24→120, clip 5 giây hết 10,2 giây (125 khung/giây, 1,2 GB VRAM); 4K clip 3 giây hết 16,6 giây (36 khung/giây, 4,7 GB); CPU 320×180 đạt 34 khung/giây với RIFE 4.6.
+
+Chuyển cảnh trên 4 phút *Tears of Steel*: bắt 77/79; giữ thừa 27 trong 5.760 cặp khung, phần lớn là chớp sáng.
+
+Test: `tests_hub/test_video_fps.py` (20 test CPU; 20 test GPU bật bằng `VIDEO_GPU_TEST=1`): 12, 23,976, 24, 25, 29,97, 30, 50, 59,94, 60, 90, 120, 144, 240 fps; VFR, xoay, 10-bit, full range, MKV + Opus + phụ đề + 2 luồng tiếng.
+
+### Giới hạn
+
+- Viền mờ quanh vật chuyển động nhanh ở vùng bị che khuất. Khung gốc lặp sẵn trong video vẫn lặp.
+- 119,88 fps vẫn được nội suy thành 120. Khung cuối được giữ tới hết thời lượng.
+- 4:2:2/4:4:4 thành 4:2:0; metadata HDR tĩnh/động (mastering, HDR10+, Dolby Vision) không được giữ.
+- Kết hợp với upscale/phục hồi: VFR được đổi sang CFR trước.
+- Giải mã bằng CPU (chưa dùng NVDEC); TensorRT/ONNX chưa thử.
+
+### Quay lại engine cũ
+
+Đặt `"video": {"fps_engine": "rve"}` trong `data/config.json` rồi khởi động lại Hub (không đổi DB, không mất dữ liệu). Engine cũ chỉ lên tối đa ×4, nên nguồn 24 fps với preset 120 sẽ báo lỗi: chọn fps đích 60 trong "Tuỳ chọn nâng cao". Hoặc `git revert` commit nội suy rồi deploy lại.
 
 ## Những điều phát hiện khi đọc mã upstream (commit 8541c46) và cách xử lý
 
@@ -61,6 +110,8 @@ Tiến độ lấy từ chính output của RVE: `Total Output Frames: N` (stder
 | `max_duration_s` | 1800 | Thời lượng tối đa |
 | `max_input_pixels` / `max_output_pixels` | 3840×2160 | Độ phân giải tối đa |
 | `max_output_fps` | 240 | |
+| `fps_engine` | native | `rve` = quay lại cách nội suy cũ |
+| `nvenc_cq` | 19 | Chất lượng NVENC của engine nội suy (thấp hơn = nét hơn, file lớn hơn) |
 | `max_queued_per_user` / `max_queued_total` | 3 / 30 | Số job chờ/chạy |
 | `max_runtime_s` / `stall_timeout_s` | 14400 / 300 | Thời gian chạy tối đa / không có khung mới |
 | `quota_per_user_gb` | 30 | Dung lượng lưu trữ mỗi người |
@@ -146,7 +197,6 @@ Với RIFE ×2, khung gốc chớp sáng nằm đúng ở 1,000 s. Khung nội s
 - Chỉ chạy backend PyTorch CUDA. TensorRT và NCNN chưa bật (chưa kiểm thử với torch 2.14).
 - HDR được xử lý bằng chế độ HDR của RVE và xuất HEVC 10-bit. Nhiều trình duyệt không phát được HEVC, nhưng file vẫn tải xuống được. Màu HDR chỉ kiểm tra ở mức metadata, chưa đo bằng mắt trên màn HDR.
 - Video SDR 10-bit được xử lý ở 8-bit (có cảnh báo). Phụ đề dạng ảnh (PGS/DVD) bị bỏ; phụ đề chữ được giữ (mov_text).
-- Hệ số nội suy chỉ là số nguyên. Từ 24 fps lên đúng 60 fps là không làm được (24 × 2,5).
 - Một video job giữ GPU độc quyền. Trong lúc đó Whisper, Nét Ảnh và các công cụ dùng LLM phải xếp hàng chờ.
 
 ## Thử tải (2026-10-24, staging, RTX 5090)

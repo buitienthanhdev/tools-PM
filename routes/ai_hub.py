@@ -122,7 +122,7 @@ TOOL_JSON_SCHEMAS = {
     "video.enhance": {
         "type": "object",
         "properties": {
-            "target_fps": {"type": "integer", "default": 60, "description": "FPS mục tiêu (24..120)."},
+            "target_fps": {"type": "integer", "default": 120, "description": "FPS mục tiêu (24..120). 120 = tối thiểu 120, nguồn cao hơn giữ nguyên."},
             "scale": {"type": "integer", "enum": [1, 2, 4], "default": 2, "description": "Hệ số nâng độ phân giải video."},
             **_FILE_INPUT_PROPS,
         },

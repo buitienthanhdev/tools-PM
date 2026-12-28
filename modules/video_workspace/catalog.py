@@ -77,26 +77,29 @@ MODELS = {
 # Hệ số nội suy: chỉ số nguyên. RVE làm tròn lên số khung hình nhưng giữ fps = fps × hệ số, nên hệ số lẻ (2.5)
 # sẽ làm video dài ra (slow motion ngoài ý muốn) — không cho chọn.
 INTERPOLATE_FACTORS = (2, 3, 4)
-# fps đích không phải bội số nguyên (24 → 60): nội suy với hệ số nguyên nhỏ nhất vượt fps đích rồi ffmpeg đổi về đúng fps đích
+# fps đích. 120 = chính sách mặc định "tối thiểu 120": nguồn từ 120 trở lên được giữ nguyên, không hạ và không báo lỗi.
 TARGET_FPS = (30, 50, 60, 120)
 # Phụ đề dạng chữ chuyển được sang mov_text (MP4); phụ đề ảnh (PGS/DVD) thì không
 TEXT_SUBS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
 # "pyscenedetect" (mặc định của RVE) lỗi khi có model phục hồi 1x trước nội suy (cv2.resize nhận khung hình float16)
 # ở commit đang dùng → khi kết hợp, tự chuyển sang "mean". "none" = tắt.
 SCENE_DETECT = {"pyscenedetect": "PySceneDetect (khuyên dùng)", "mean": "So sánh độ sáng trung bình", "none": "Tắt"}
+# Engine nâng fps mới (fps_engine = "native") có bộ phát hiện riêng: chỉ bật hoặc tắt.
+SCENE_DETECT_NATIVE = {"auto": "Tự động (khuyên dùng)", "none": "Tắt"}
 
 PRESETS = [
+    {"id": "smooth", "label": "Mượt 120 fps", "desc": "AI tạo thêm khung hình, tối thiểu 120 fps; nguồn cao hơn giữ nguyên",
+     "interpolate": "rife-4.26", "target_fps": 120},
     {"id": "sharp2x", "label": "Nét hơn ×2", "desc": "Tăng gấp đôi độ phân giải, giữ fps",
      "upscale": "openproteus-2x", "fallback_upscale": "realesr-general-4x"},
     {"id": "4k", "label": "Lên 4 lần", "desc": "Tăng 4 lần độ phân giải (ví dụ 540p → 4K)", "upscale": "realesr-general-4x"},
-    {"id": "smooth", "label": "Mượt ×2 fps", "desc": "Nhân đôi số khung hình (24→48, 30→60)", "interpolate": "rife-4.26", "factor": 2},
     {"id": "restore", "label": "Phục hồi video nén", "desc": "Khử vỡ hình do nén rồi tăng ×2",
      "restore": ["deh264-span"], "upscale": "openproteus-2x", "fallback_upscale": "realesr-general-4x"},
     {"id": "denoise", "label": "Khử nhiễu", "desc": "Giảm nhiễu hạt, giữ độ phân giải", "restore": ["scunet-denoise"]},
     {"id": "anime", "label": "Hoạt hình", "desc": "Tăng ×2 cho anime/hoạt hình", "upscale": "janai-v3-2x"},
-    {"id": "full", "label": "Toàn diện", "desc": "Khử nén + tăng ×2 + mượt ×2 fps",
+    {"id": "full", "label": "Toàn diện", "desc": "Khử nén + tăng ×2 + mượt 120 fps",
      "restore": ["deh264-span"], "upscale": "openproteus-2x", "fallback_upscale": "realesr-general-4x",
-     "interpolate": "rife-4.26", "factor": 2},
+     "interpolate": "rife-4.26", "target_fps": 120},
 ]
 
 

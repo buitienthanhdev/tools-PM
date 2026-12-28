@@ -24,8 +24,8 @@ const left = (t) => { if (!t) return ''; const s = t - Date.now() / 1000; return
 const fps = (f) => (f == null ? '—' : `${Number(f).toLocaleString('vi-VN', { maximumFractionDigits: 3 })} fps`);
 const res = (w, h) => (w ? `${w}×${h}` : '—');
 
-const STAGES = [['queued', 'Chờ xử lý'], ['preparing', 'Chuẩn bị model'], ['processing', 'Xử lý video'], ['encoding', 'Mã hoá'], ['done', 'Hoàn tất']];
-const STAGE_IDX = { queued: 0, preparing: 1, loading: 1, processing: 2, encoding: 3, verifying: 3, done: 4 };
+const STAGES = [['queued', 'Chờ xử lý'], ['preparing', 'Khởi tạo AI'], ['processing', 'Xử lý video'], ['encoding', 'Mã hoá'], ['verifying', 'Kiểm tra'], ['done', 'Hoàn tất']];
+const STAGE_IDX = { queued: 0, preparing: 1, loading: 1, processing: 2, encoding: 3, verifying: 4, done: 5 };
 const STATUS = { queued: ['Chờ xử lý', 'warn'], running: ['Đang chạy', 'run'], completed: ['Hoàn tất', 'ok'], failed: ['Lỗi', 'bad'], cancelled: ['Đã huỷ', ''] };
 const GROUPS = { decompress: 'Khử vỡ hình do nén', denoise: 'Khử nhiễu', deblur: 'Khử nhoè' };
 
@@ -52,14 +52,14 @@ export const videoModule = {
     this.unmount();
     if (!document.querySelector('link[data-video-css]')) {
       const l = document.createElement('link');
-      l.rel = 'stylesheet'; l.href = '/styles/video.css?v=1'; l.dataset.videoCss = '1';
+      l.rel = 'stylesheet'; l.href = '/styles/video.css?v=2'; l.dataset.videoCss = '1';
       document.head.appendChild(l);
     }
-    const s = (this.s = { el, status: null, videos: [], jobs: [], cur: null, conf: { upscale: null, interpolate: null, factor: 2, restore: [], scene_detect: 'pyscenedetect' }, plan: null, planErr: null, preset: null });
+    const s = (this.s = { el, status: null, videos: [], jobs: [], cur: null, conf: { upscale: null, interpolate: null, factor: 2, target: 120, restore: [], scene_detect: null }, plan: null, planErr: null, preset: null });
     el.innerHTML = `
       ${pageHero(this, {
         title: 'Video <span class="thin">Workspace</span>',
-        sub: 'Tải video lên, chọn tăng độ phân giải, phục hồi hoặc làm mượt fps. Xử lý bằng các model của REAL-Video-Enhancer trên GPU máy chủ, có xử lý thử một đoạn ngắn và so sánh trước/sau.',
+        sub: 'Tải video lên, chọn làm mượt lên tối thiểu 120 fps, tăng độ phân giải hoặc phục hồi. AI chạy trên GPU máy chủ, có xử lý thử một đoạn ngắn và so sánh trước/sau.',
         word: 'Video',
         meta: ['GPU riêng', 'Xử lý thử 10 giây', 'So sánh trước/sau'],
       })}
@@ -156,7 +156,7 @@ export const videoModule = {
     else note.hidden = true;
     s.el.querySelector('#vw-qstat').textContent = `Máy chủ: ${st.queue.running} đang chạy · ${st.queue.queued} đang chờ · ${st.limits.gpu_concurrency} job/GPU${st.hardware.gpus?.length ? ` · ${st.hardware.gpus.join(', ')}` : ''}`;
     s.el.querySelector('#vw-legal').innerHTML = `Xử lý bằng <a href="${esc(st.license.source)}" target="_blank" rel="noopener">REAL-Video-Enhancer</a>
-      (AGPL-3.0, mã nguồn${st.license.commit ? ` commit <code>${esc(st.license.commit.slice(0, 10))}</code>` : ''}, không sửa đổi) · model của các tác giả ghi trong từng lựa chọn;
+      (AGPL-3.0, mã nguồn${st.license.commit ? ` commit <code>${esc(st.license.commit.slice(0, 10))}</code>` : ''}, không sửa đổi) cho tăng nét và phục hồi; nâng fps bằng <a href="https://github.com/hzwer/Practical-RIFE" target="_blank" rel="noopener">RIFE</a> (MIT) · model của các tác giả ghi trong từng lựa chọn;
       model đánh dấu <b>NC</b> chỉ dùng phi thương mại.`;
   },
 
@@ -293,12 +293,16 @@ export const videoModule = {
           <select id="f-up"><option value="">Không tăng</option>${up.map(opt).join('')}</select>
           <small class="dim" id="f-up-note">${esc(up.find((m) => m.id === c.upscale)?.best_for || 'Hệ số do model quyết định (2× hoặc 4×)')}</small></fieldset>
         <fieldset><legend>Nội suy khung hình (làm mượt)</legend>
-          <div class="vw-inline"><select id="f-it"><option value="">Không nội suy</option>${it.map(opt).join('')}</select>
-          <select id="f-fac" ${c.interpolate ? '' : 'disabled'}>${st.factors.map((f) => `<option value="${f}" ${!c.target && c.factor === f ? 'selected' : ''}>×${f}${s.cur.info.video.fps ? ` → ${(s.cur.info.video.fps * f).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} fps` : ''}</option>`).join('')}
-            ${(st.target_fps || []).filter((t) => t > (s.cur.info.video.fps || 0) * 1.01 && t <= (s.cur.info.video.fps || 0) * Math.max(...st.factors) + 0.01 && !st.factors.some((f) => Math.abs((s.cur.info.video.fps || 0) * f - t) < 0.01))
+          ${st.min_fps ? `<label class="vw-check"><input type="checkbox" id="f-min" ${c.interpolate && c.target === st.min_fps ? 'checked' : ''}/> Nâng lên tối thiểu ${st.min_fps} fps</label>
+          <small class="dim">${(s.cur.info.video.fps || 0) >= st.min_fps ? `Video đã có ${fps(s.cur.info.video.fps)} nên sẽ được giữ nguyên` : `${fps(s.cur.info.video.fps)} → ${st.min_fps} fps, khung mới do AI tạo`}</small>` : ''}
+          <details class="vw-adv" ${s.advanced || !st.min_fps ? 'open' : ''}><summary>Tuỳ chọn nâng cao</summary>
+          <div class="vw-inline"><select id="f-it" aria-label="Model AI"><option value="">Không nội suy</option>${it.map(opt).join('')}</select>
+          <select id="f-fac" aria-label="fps đầu ra" ${c.interpolate ? '' : 'disabled'}>${st.factors.map((f) => `<option value="${f}" ${!c.target && c.factor === f ? 'selected' : ''}>×${f}${s.cur.info.video.fps ? ` → ${(s.cur.info.video.fps * f).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} fps` : ''}</option>`).join('')}
+            ${st.min_fps ? `<option value="t${st.min_fps}" ${c.target === st.min_fps ? 'selected' : ''}>tối thiểu ${st.min_fps} fps</option>` : ''}
+            ${(st.target_fps || []).filter((t) => t !== st.min_fps && t > (s.cur.info.video.fps || 0) * 1.01 && t <= (s.cur.info.video.fps || 0) * Math.max(...st.factors) + 0.01 && !st.factors.some((f) => Math.abs((s.cur.info.video.fps || 0) * f - t) < 0.01))
               .map((t) => `<option value="t${t}" ${c.target === t ? 'selected' : ''}>→ đúng ${t} fps</option>`).join('')}</select></div>
           <small class="dim">Thời lượng luôn giữ nguyên, không thành slow-motion</small>
-          <label class="vw-lbl">Phát hiện chuyển cảnh <select id="f-sd" ${c.interpolate ? '' : 'disabled'}>${Object.entries(st.scene_detect).map(([k, l]) => `<option value="${k}" ${c.scene_detect === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></fieldset>
+          <label class="vw-lbl">Phát hiện chuyển cảnh <select id="f-sd" ${c.interpolate ? '' : 'disabled'}>${Object.entries(st.scene_detect).map(([k, l]) => `<option value="${k}" ${c.scene_detect === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></details></fieldset>
         <fieldset><legend>Phục hồi (trước khi tăng độ phân giải)</legend>
           ${groups.map((g) => `<label class="vw-lbl">${esc(GROUPS[g] || g)} <select data-g="${g}"><option value="">Không</option>${rs.filter((m) => m.group === g).map((m) => `<option value="${m.id}" ${c.restore.includes(m.id) ? 'selected' : ''}>${esc(m.label)}${m.installed ? '' : ' · tải lần đầu'}</option>`).join('')}</select></label>`).join('')}
           <small class="dim" id="f-rs-note">${esc(rs.filter((m) => c.restore.includes(m.id)).map((m) => m.best_for).join(' · ') || 'Khử vỡ hình, khử nhiễu, khử nhoè — 1×, không đổi kích thước')}</small></fieldset>
@@ -311,11 +315,14 @@ export const videoModule = {
     const set = (patch) => { Object.assign(c, patch); s.preset = null; this.renderForm(); };
     box.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => {
       const p = st.presets.find((x) => x.id === b.dataset.p);
-      Object.assign(c, { upscale: p.upscale || null, interpolate: p.interpolate || null, factor: p.factor || 2, target: null, restore: [...(p.restore || [])] });
+      Object.assign(c, { upscale: p.upscale || null, interpolate: p.interpolate || null, factor: p.factor || 2, target: p.target_fps || null, restore: [...(p.restore || [])] });
       s.preset = p.id;
       this.renderForm();
     }));
     box.querySelector('#f-up').onchange = (e) => set({ upscale: e.target.value || null });
+    const min = box.querySelector('#f-min');
+    if (min) min.onchange = () => set(min.checked ? { interpolate: c.interpolate || it[0]?.id || null, target: st.min_fps } : { interpolate: null });
+    box.querySelector('.vw-adv').ontoggle = (e) => { s.advanced = e.target.open; };
     box.querySelector('#f-it').onchange = (e) => set({ interpolate: e.target.value || null });
     box.querySelector('#f-fac').onchange = (e) => (e.target.value.startsWith('t') ? set({ target: Number(e.target.value.slice(1)) }) : set({ factor: Number(e.target.value), target: null }));
     box.querySelector('#f-sd').onchange = (e) => set({ scene_detect: e.target.value });
@@ -335,7 +342,7 @@ export const videoModule = {
     const c = s.conf;
     const out = { restore: c.restore };
     if (c.upscale) out.upscale = c.upscale;
-    if (c.interpolate) Object.assign(out, { interpolate: c.interpolate, scene_detect: c.scene_detect }, c.target ? { target_fps: c.target } : { factor: c.factor });
+    if (c.interpolate) Object.assign(out, { interpolate: c.interpolate }, c.scene_detect ? { scene_detect: c.scene_detect } : {}, c.target ? { target_fps: c.target } : { factor: c.factor });
     if (preview) out.preview = { start: Number(s.el.querySelector('#f-start')?.value || 0) };
     return out;
   },
@@ -358,18 +365,20 @@ export const videoModule = {
       if (!this.s || s.planKey !== key) return;
       const o = plan.output;
       const name = (id) => s.status.models.find((m) => m.id === id)?.label || id;
-      const steps = [...plan.restore.map(name), plan.interpolate ? `${name(plan.interpolate)} ×${plan.factor}${plan.resample ? ` → ${plan.target_fps} fps` : ''}` : null, plan.upscale ? name(plan.upscale) : null].filter(Boolean);
+      const steps = [...plan.restore.map(name), plan.engine === 'native' && plan.upscale ? name(plan.upscale) : null, plan.interpolate ? `${name(plan.interpolate)} ${plan.factor ? `×${plan.factor}` : ''}${plan.resample || plan.fps ? ` → ${fps(o.fps)}` : ''}` : null, plan.engine !== 'native' && plan.upscale ? name(plan.upscale) : null].filter(Boolean);
       box.innerHTML = `<div class="vw-plan-grid">
           <div><small>Đầu vào</small><b>${res(plan.input.width, plan.input.height)}</b><span>${fps(plan.input.fps)}</span></div>
           <div class="arrow">→</div>
           <div><small>Đầu ra</small><b>${res(o.width, o.height)}</b><span>${fps(o.fps)}</span></div>
           <div><small>Thời lượng</small><b>${dur(plan.duration)}</b><span>${o.frames.toLocaleString('vi-VN')} khung</span></div>
-          <div><small>Định dạng</small><b>MP4 ${o.codec === 'hevc' ? 'H.265 10-bit' : 'H.264'}</b><span>${o.audio === 'copy' ? 'giữ nguyên âm thanh' : o.audio === 'aac' ? 'âm thanh → AAC' : 'không có âm thanh'}</span></div>
+          <div><small>Định dạng</small><b>MP4 ${o.codec === 'hevc' ? `H.265${o.pix_fmt === 'yuv420p10le' ? ' 10-bit' : ''}` : o.codec === 'h264' ? 'H.264' : esc(o.codec.toUpperCase())}</b><span>${o.audio === 'copy' ? 'giữ nguyên âm thanh' : o.audio === 'aac' ? 'âm thanh → AAC' : 'không có âm thanh'}</span></div>
         </div>
-        <div class="vw-steps-txt">Thứ tự xử lý: ${steps.map(esc).join(' → ')}${plan.scene_detect ? ` · chuyển cảnh: ${esc(s.status.scene_detect[plan.scene_detect])}` : ''}${plan.normalize.length ? ` · chuẩn hoá trước: ${esc(plan.normalize.join(', '))}` : ''}</div>
+        <div class="vw-steps-txt">Thứ tự xử lý: ${steps.map(esc).join(' → ') || 'giữ nguyên khung hình gốc'}${plan.scene_detect ? ` · chuyển cảnh: ${esc(s.status.scene_detect[plan.scene_detect])}` : ''}${plan.normalize.length ? ` · chuẩn hoá trước: ${esc(plan.normalize.join(', '))}` : ''}</div>
         ${plan.warnings.map((w) => `<div class="vw-warn">⚠ ${esc(w)}</div>`).join('')}`;
-      btns.forEach((b) => (b.disabled = !s.status.ready));
-      if (!s.status.ready) box.insertAdjacentHTML('beforeend', '<div class="vw-warn">Máy xử lý chưa sẵn sàng — chưa tạo job được.</div>');
+      const cpu = !s.status.ready && !plan.needs_rve && s.status.fps_ready;
+      btns.forEach((b) => (b.disabled = !s.status.ready && !cpu));
+      if (cpu && !s.status.checking && plan.interpolate) box.insertAdjacentHTML('beforeend', '<div class="vw-warn">⚠ Chưa nhận được GPU — nếu không có GPU, video sẽ được xử lý bằng CPU và rất chậm.</div>');
+      if (!s.status.ready && !cpu) box.insertAdjacentHTML('beforeend', '<div class="vw-warn">Máy xử lý chưa sẵn sàng — chưa tạo job được.</div>');
     } catch (e) {
       if (!this.s || s.planKey !== key) return;
       box.innerHTML = `<div class="vw-err">${esc(e.message)}</div>`;
@@ -399,22 +408,22 @@ export const videoModule = {
     box.innerHTML = s.jobs.map((j) => {
       const v = s.videos.find((x) => x.id === j.video_id);
       const [lbl, tone] = STATUS[j.status] || [j.status, ''];
-      const si = j.status === 'completed' ? 4 : STAGE_IDX[j.stage] ?? 0;
+      const si = j.status === 'completed' ? 5 : STAGE_IDX[j.stage] ?? 0;
       const failed = ['failed', 'cancelled'].includes(j.status);
       const p = j.plan || {};
       const o = j.output?.video;
       const prog = j.status === 'running' && j.progress != null
-        ? `<div class="vw-bar"><div style="width:${j.progress}%"></div></div><small>${j.progress.toLocaleString('vi-VN')}% · ${j.frames_done?.toLocaleString('vi-VN')}/${j.frames_total?.toLocaleString('vi-VN')} khung${j.fps ? ` · ${j.fps} khung/giây` : ''} · ${j.eta_s != null ? `còn ${etaTxt(j.eta_s)}` : 'chưa ước lượng được thời gian còn lại'}</small>`
+        ? `<div class="vw-bar"><div style="width:${j.progress}%"></div></div><small>${j.progress.toLocaleString('vi-VN')}% · ${j.frames_done?.toLocaleString('vi-VN')}/${j.frames_total?.toLocaleString('vi-VN')} khung${j.fps ? ` · ${j.fps} khung/giây` : ''} · ${j.eta_s != null ? `còn ${etaTxt(j.eta_s)}` : 'chưa ước lượng được thời gian còn lại'}</small>${p.fps ? `<br><small class="dim">${esc(j.message || '')}</small>` : ''}`
         : j.status === 'running' ? `<div class="vw-bar ind"><div></div></div><small>${esc(j.message || '')} · chưa có số liệu tiến độ</small>`
           : j.status === 'queued' ? `<small>${esc(j.message || 'Đang chờ')}</small>` : '';
       return `<div class="vw-job ${j.status}" data-j="${j.id}">
         <div class="vw-job-h"><span class="vw-chip ${tone}">${lbl}</span>${j.preview ? '<span class="vw-chip">Thử ' + dur(p.duration) + '</span>' : ''}
           <b>${esc(v?.name || 'video đã xoá')}</b><small class="dim">${when(j.created_at)}</small></div>
-        <div class="vw-job-cfg">${res(p.input?.width, p.input?.height)} @ ${fps(p.input?.fps)} → <b>${res(p.output?.width, p.output?.height)} @ ${fps(p.output?.fps)}</b> · ${esc(Object.keys(j.models || {}).map((id) => s.status?.models.find((m) => m.id === id)?.label || id).join(' + '))}</div>
+        <div class="vw-job-cfg">${res(p.input?.width, p.input?.height)} @ ${fps(p.input?.fps)} → <b>${res(p.output?.width, p.output?.height)} @ ${fps(p.output?.fps)}</b>${Object.keys(j.models || {}).map((id) => ` · ${esc(s.status?.models.find((m) => m.id === id)?.label || id)}`).join('')}</div>
         ${failed ? '' : `<ol class="vw-stages">${STAGES.map(([k, l], i) => `<li class="${i < si ? 'done' : i === si ? (j.status === 'completed' ? 'done' : 'now') : ''}">${l}</li>`).join('')}</ol>`}
         ${prog}
         ${j.status === 'failed' ? `<div class="vw-err">${esc(j.error_message || 'Lỗi')}${j.error_code ? ` <small>(${esc(j.error_code)})</small>` : ''}</div>` : ''}
-        ${j.status === 'completed' && o ? `<div class="vw-out">Đầu ra: <b>${res(o.width, o.height)}</b> · ${fps(o.fps)} · ${dur(j.output.duration)} · ${esc(o.codec)}${j.output.audio ? ` + ${esc(j.output.audio.codec)}` : ''} · ${bytes(j.output_size)} · ${j.has_result ? `lưu ${left(j.expires_at)}` : 'đã hết hạn'}</div>` : ''}
+        ${j.status === 'completed' && o ? `<div class="vw-out">Đầu ra: <b>${res(o.width, o.height)}</b> · ${fps(o.fps)} · ${dur(j.output.duration)} · ${esc(o.codec)}${j.output.audio ? ` + ${esc(j.output.audio.codec)}` : ''} · ${bytes(j.output_size)} · ${j.has_result ? `lưu ${left(j.expires_at)}` : 'đã hết hạn'}</div>${this.fpsReport(j)}` : ''}
         <div class="vw-job-a">
           ${['queued', 'running'].includes(j.status) ? `<button class="btn btn-secondary btn-xs" data-a="cancel" ${j.cancel_requested ? 'disabled' : ''}>${j.cancel_requested ? 'Đang huỷ…' : 'Huỷ'}</button>` : ''}
           ${j.status === 'completed' && j.has_result ? `<button class="btn btn-primary btn-xs" data-a="cmp">${open === j.id ? 'Đóng so sánh' : 'Xem & so sánh'}</button><a class="btn btn-secondary btn-xs" href="${API}/jobs/${j.id}/result?download=1">Tải xuống</a>` : ''}
@@ -428,6 +437,17 @@ export const videoModule = {
       const host = box.querySelector(`[data-j="${open}"] .vw-cmp-host`);
       if (host && !host.firstChild) this.compare(host, s.jobs.find((j) => j.id === open));
     }
+  },
+
+  // Kết quả đo lại file đầu ra (máy chủ kiểm tra từng khung) và thông tin engine
+  fpsReport(j) {
+    const v = j.output.validation;
+    const r = j.output.fps_report;
+    if (!v) return '';
+    const n = (x) => Number(x).toLocaleString('vi-VN');
+    const sound = !j.output.audio ? 'không có âm thanh' : `âm thanh ${j.plan.output.audio === 'copy' && !j.preview ? 'giữ nguyên' : 'chuyển AAC'}${j.output.av_offset_ms != null ? `, lệch hình ${n(j.output.av_offset_ms)} ms` : ''}`;
+    return `<div class="vw-out"><span class="vw-chip ok">Đã kiểm tra</span> ${n(v.frames)} khung, cách nhau tối đa ${n(v.max_gap_ms)} ms · ${sound}</div>
+      ${r ? `<div class="vw-out dim">${n(r.interpolated)} khung AI tạo từ ${n(r.source)} khung gốc · ${n(r.cuts)} chỗ chuyển cảnh/chớp sáng không trộn · ${esc(r.device)}${r.gpu ? '' : ' (không dùng GPU)'} · ${n(r.fps)} khung/giây · ${esc(r.encoder)}</div>` : ''}`;
   },
 
   async jobAction(id, a) {
