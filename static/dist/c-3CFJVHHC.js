@@ -1,14 +1,14 @@
 import{a as h}from"./c-GSRAOZJD.js";import{a as g,b as _}from"./c-Q2AZIFGP.js";import{a as c}from"./c-2WLMTMHD.js";import{a as v}from"./c-UYIBINFJ.js";import{a as w}from"./c-7YCKE3SP.js";var l=t=>String(t!=null?t:"").replace(/[&<>"']/g,s=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[s]);function d(t){return t==null?"\u2014":t>=1024?`${(t/1024).toFixed(2)} GB`:`${Math.round(t)} MB`}function T(t){let s=Math.max(0,Math.floor(t||0)),i=Math.floor(s/3600),n=Math.floor(s%3600/60);return i>0?`${i}g ${n}p`:`${n}p ${s%60}s`}function m(t){return t>=88?"crit":t>=70?"warn":""}var U={id:"system",name:"T\xECnh tr\u1EA1ng m\xE1y",route:"/system-status",icon:"\u{1F4CA}",category:"System",description:"Theo d\xF5i CPU, RAM, GPU, th\u1EE9 t\u1EF1 module AI \u0111ang ch\u1EA1y (1, 2, 3, 4) v\xE0 model \u0111ang chi\u1EBFm t\xE0i nguy\xEAn",status:"active",_timer:null,_data:null,_procs:null,async render(t){this.unmount(t),this._data=g.getState().systemMonitor,this._draw(t);let s=async()=>{if(!t.querySelector("#gpuProcs:hover"))try{h.realAdmin&&await this._loadProcs();let i=await fetch("/api/system/monitor");if(i.status===401||i.status===403){this._denied=i.status===401?"login":"admin",this._stop(),this._draw(t);return}i.ok&&(this._data=await i.json(),g.setSystemMonitor(this._data),this._data.restricted&&(this._denied="admin",this._stop()),this._draw(t))}catch{}};this._denied=null,await s(),this._denied||(this._timer=setInterval(()=>{document.hidden||s()},2500))},async _loadProcs(){let t=await fetch("/api/gpu/processes");this._procs=t.ok?(await t.json()).processes:null},_procsHtml(){if(!h.realAdmin)return`
         <section class="sx-card">
           <div class="sx-section-head">
-            <h2>Ti\u1EBFn tr\xECnh \u0111ang chi\u1EBFm GPU</h2>
+            <h2>Ti\u1EBFn tr\xECnh ZEROXAI \u0111ang chi\u1EBFm GPU</h2>
             <button type="button" class="btn btn-secondary btn-sm" data-tm-go="/login">\u0110\u0103ng nh\u1EADp admin</button>
           </div>
           <div style="padding:18px 8px;font-size:13px;color:var(--text-muted);">\u0110\u0103ng nh\u1EADp t\xE0i kho\u1EA3n admin \u0111\u1EC3 xem v\xE0 bu\u1ED9c t\u1EAFt ti\u1EBFn tr\xECnh.</div>
         </section>`;let t=this._procs;return t?`
       <section class="sx-card" id="gpuProcs">
         <div class="sx-section-head">
-          <h2>Ti\u1EBFn tr\xECnh \u0111ang chi\u1EBFm GPU (${t.length})</h2>
+          <h2>Ti\u1EBFn tr\xECnh ZEROXAI \u0111ang chi\u1EBFm GPU (${t.length})</h2>
           <span style="font-size:12px;color:var(--text-muted);">B\u1EA5m l\xE0 t\u1EAFt ngay, k\u1EC3 c\u1EA3 khi \u0111ang c\xF3 t\xE1c v\u1EE5</span>
         </div>
         ${t.length?`
@@ -26,13 +26,13 @@ import{a as h}from"./c-GSRAOZJD.js";import{a as g,b as _}from"./c-Q2AZIFGP.js";i
                     </td>
                     <td style="font-weight:600;color:var(--accent-primary);white-space:nowrap;">${d(s.vram_mb)}</td>
                     <td style="text-align:right;white-space:nowrap;">
-                      ${s.critical?'<span style="font-size:12px;color:var(--text-muted);white-space:normal;">L\xF5i Windows</span>':`<button type="button" class="btn btn-secondary btn-sm" style="color:var(--status-error);" data-kill="${s.pid}" data-created="${s.created}" aria-label="Bu\u1ED9c t\u1EAFt ${l(s.name)} (PID ${s.pid})">T\u1EAFt</button>`}
+                      <button type="button" class="btn btn-secondary btn-sm" style="color:var(--status-error);" data-kill="${s.pid}" data-created="${s.created}" aria-label="Bu\u1ED9c t\u1EAFt ${l(s.name)} (PID ${s.pid})">T\u1EAFt</button>
                     </td>
                   </tr>`).join("")}
               </tbody>
             </table>
           </div>`:`
-          <div style="padding:18px 8px;font-size:13px;color:var(--text-muted);">Kh\xF4ng c\xF3 ti\u1EBFn tr\xECnh n\xE0o \u0111ang gi\u1EEF VRAM.</div>`}
+          <div style="padding:18px 8px;font-size:13px;color:var(--text-muted);">ZEROXAI kh\xF4ng c\xF3 ti\u1EBFn tr\xECnh n\xE0o \u0111ang gi\u1EEF VRAM.</div>`}
       </section>`:""},async _kill(t){var n;t.disabled=!0;let s=Number(t.dataset.kill),i=(n=this._procs.find(a=>a.pid===s))==null?void 0:n.name;try{let a=await fetch("/api/gpu/processes/kill",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pid:s,created:Number(t.dataset.created)})}),o=await a.json().catch(()=>({}));if(!a.ok)throw new Error(o.error||"Kh\xF4ng t\u1EAFt \u0111\u01B0\u1EE3c ti\u1EBFn tr\xECnh");c.emit("toast:show",{message:`\u0110\xE3 t\u1EAFt ${i} (PID ${s})`,type:"success"}),t.closest("tr").remove()}catch(a){t.disabled=!1,c.emit("toast:show",{message:a.message,type:"error"})}},_stop(){this._timer&&clearInterval(this._timer),this._timer=null},_draw(t){var y,b,f,$,x;if(this._denied){t.innerHTML=`
         <div class="sx-page-header"><div><h1>T\xECnh tr\u1EA1ng m\xE1y</h1>
           <p>Th\xF4ng s\u1ED1 m\xE1y ch\u1EE7, model \u0111ang ch\u1EA1y v\xE0 h\xE0ng \u0111\u1EE3i AI th\u1EDDi gian th\u1EF1c.</p></div></div>

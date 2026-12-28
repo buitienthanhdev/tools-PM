@@ -1,4 +1,7 @@
-"""Tiến trình Windows đang giữ VRAM + buộc tắt (trang Tình trạng máy, chỉ admin).
+"""Tiến trình của PM Tools đang giữ VRAM + buộc tắt (trang Tình trạng máy, chỉ admin).
+
+Chỉ tính: máy chủ Hub và tiến trình con, chương trình chạy từ thư mục Hub hoặc ../venvs, và Ollama (Hub dùng để chạy model).
+Không đụng tới chương trình khác trên Windows (Chrome, ComfyUI, APS…).
 
 nvidia-smi trên Windows (WDDM) không cho biết VRAM từng tiến trình, nên đọc bộ đếm "GPU Process Memory" của Windows
 (cùng nguồn với Task Manager) qua pdh.dll.
@@ -11,8 +14,9 @@ import threading
 
 import psutil
 
-# Tắt các tiến trình này là Windows màn hình xanh hoặc đăng xuất ngay
-CRITICAL = {"system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe"}
+from core import config
+
+_HOMES = tuple(os.path.normcase(os.path.abspath(d)) + os.sep for d in (config.BASE_DIR, os.path.join(config.BASE_DIR, "..", "venvs")))
 _COUNTER = r"\GPU Process Memory(*)\Dedicated Usage"
 _PDH_MORE_DATA = 0x800007D2
 _PDH_FMT_LARGE = 0x400
@@ -54,6 +58,25 @@ def _vram_by_pid():
         pdh.PdhCloseQuery(query)
 
 
+def _family():
+    """PID máy chủ Hub và mọi tiến trình con cháu."""
+    me = psutil.Process()
+    return {me.pid, *(c.pid for c in me.children(recursive=True))}
+
+
+def _managed(p, family):
+    if p.pid in family:
+        return True
+    try:
+        exe = os.path.normcase(p.exe())
+        if f"{os.sep}ollama{os.sep}" in exe:
+            return True
+        # worker còn sót sau khi Hub khởi động lại: python gốc nằm ngoài thư mục Hub nên phải xét cả script
+        return any(os.path.normcase(a).startswith(_HOMES) for a in (exe, *p.cmdline()[1:3]))
+    except (psutil.Error, OSError):
+        return False
+
+
 def _describe(p):
     """Đường dẫn chương trình; với Python thêm tên script (không trả cả dòng lệnh vì có thể chứa khoá bí mật)."""
     try:
@@ -67,18 +90,16 @@ def _describe(p):
 
 
 def list_processes():
-    rows = []
+    rows, family = [], _family()
     for pid, used in _vram_by_pid().items():
         try:
             p = psutil.Process(pid)
-            name = p.name()
-            vram = None if name.lower() == "dwm.exe" else round(used / 1048576, 1)  # Windows cộng cả bề mặt của app khác vào dwm (ra 52 GB)
-            rows.append({"pid": pid, "name": name, "detail": _describe(p), "vram_mb": vram,
-                         "created": p.create_time(), "critical": pid <= 4 or name.lower() in CRITICAL,
-                         "is_server": pid == os.getpid()})
+            if _managed(p, family):
+                rows.append({"pid": pid, "name": p.name(), "detail": _describe(p), "vram_mb": round(used / 1048576, 1),
+                             "created": p.create_time(), "is_server": pid == os.getpid()})
         except psutil.Error:
             continue  # vừa thoát
-    return sorted(rows, key=lambda r: -(r["vram_mb"] or 0))
+    return sorted(rows, key=lambda r: -r["vram_mb"])
 
 
 def kill(pid, created):
@@ -87,10 +108,9 @@ def kill(pid, created):
         p = psutil.Process(pid)
         if abs(p.create_time() - created) > 1:  # Windows đã cấp lại PID cho chương trình khác
             return False, "Tiến trình này đã thoát", 404
-        name = p.name()
-        if pid <= 4 or name.lower() in CRITICAL:
-            return False, f"{name} là tiến trình lõi, tắt sẽ làm sập Windows", 403
-        print(f"[gpu] admin buộc tắt {name} (PID {pid})")
+        if not _managed(p, _family()):
+            return False, "Tiến trình này không thuộc PM Tools", 403
+        print(f"[gpu] admin buộc tắt {p.name()} (PID {pid})")
         if pid == os.getpid():
             threading.Timer(0.5, p.kill).start()  # kịp trả lời trình duyệt; watchdog tự chạy lại máy chủ
             return True, "", 200

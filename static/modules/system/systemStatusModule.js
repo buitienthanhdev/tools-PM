@@ -90,7 +90,7 @@ export const systemStatusModule = {
       return `
         <section class="sx-card">
           <div class="sx-section-head">
-            <h2>Tiến trình đang chiếm GPU</h2>
+            <h2>Tiến trình ZEROXAI đang chiếm GPU</h2>
             <button type="button" class="btn btn-secondary btn-sm" data-tm-go="/login">Đăng nhập admin</button>
           </div>
           <div style="padding:18px 8px;font-size:13px;color:var(--text-muted);">Đăng nhập tài khoản admin để xem và buộc tắt tiến trình.</div>
@@ -101,7 +101,7 @@ export const systemStatusModule = {
     return `
       <section class="sx-card" id="gpuProcs">
         <div class="sx-section-head">
-          <h2>Tiến trình đang chiếm GPU (${rows.length})</h2>
+          <h2>Tiến trình ZEROXAI đang chiếm GPU (${rows.length})</h2>
           <span style="font-size:12px;color:var(--text-muted);">Bấm là tắt ngay, kể cả khi đang có tác vụ</span>
         </div>
         ${rows.length ? `
@@ -119,15 +119,13 @@ export const systemStatusModule = {
                     </td>
                     <td style="font-weight:600;color:var(--accent-primary);white-space:nowrap;">${fmtMB(p.vram_mb)}</td>
                     <td style="text-align:right;white-space:nowrap;">
-                      ${p.critical
-                        ? '<span style="font-size:12px;color:var(--text-muted);white-space:normal;">Lõi Windows</span>'
-                        : `<button type="button" class="btn btn-secondary btn-sm" style="color:var(--status-error);" data-kill="${p.pid}" data-created="${p.created}" aria-label="Buộc tắt ${esc(p.name)} (PID ${p.pid})">Tắt</button>`}
+                      <button type="button" class="btn btn-secondary btn-sm" style="color:var(--status-error);" data-kill="${p.pid}" data-created="${p.created}" aria-label="Buộc tắt ${esc(p.name)} (PID ${p.pid})">Tắt</button>
                     </td>
                   </tr>`).join('')}
               </tbody>
             </table>
           </div>` : `
-          <div style="padding:18px 8px;font-size:13px;color:var(--text-muted);">Không có tiến trình nào đang giữ VRAM.</div>`}
+          <div style="padding:18px 8px;font-size:13px;color:var(--text-muted);">ZEROXAI không có tiến trình nào đang giữ VRAM.</div>`}
       </section>`;
   },
 
