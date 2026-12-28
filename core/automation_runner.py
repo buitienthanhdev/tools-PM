@@ -1,13 +1,13 @@
 """ZEROXAI Scheduled Agent Automations (per-user recurring agent tasks)."""
 
 import calendar
-from datetime import datetime
 import json
 import os
 import re
 import threading
 import time
 import uuid
+from datetime import datetime
 
 _lock = threading.RLock()
 _started = False
@@ -247,9 +247,10 @@ def run_automation_now(app_obj, user_dir: str, auto_id: str, user: dict = None):
             # Trước đây mặc định role=admin: lịch của khách/bot sẽ chạy được cả công cụ chỉ dành cho admin.
             u = user or auth.identity_for(target.get("user_email"))
             model = ws._pick_model(None)
-            reg_art = lambda orig, stored, source="ZEROXAI Auto", extra=None: ws._register_workspace_artifact(
-                user_dir, u, orig, stored, project_id=proj["id"] if proj else None, source=source, extra=extra
-            )
+            def reg_art(orig, stored, source="ZEROXAI Auto", extra=None):
+                return ws._register_workspace_artifact(
+                            user_dir, u, orig, stored, project_id=proj["id"] if proj else None, source=source, extra=extra
+                        )
 
             res = agent_orchestrator.run_agent(
                 prompt=target["prompt"],

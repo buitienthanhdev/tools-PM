@@ -8,9 +8,9 @@ and Risk-based Human Approval endpoints.
 import hashlib
 import json
 import os
-from pathlib import Path
 import queue
 import time
+from pathlib import Path
 
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 
@@ -92,9 +92,10 @@ def create_run():
                 json.dump(plist, f, ensure_ascii=False, indent=1)
             os.replace(tmp, fp)
 
-    reg_art = lambda orig, stored, source="ZEROXAI Agent OS", extra=None: ws._register_workspace_artifact(
-        udir, user, orig, stored, project_id=proj["id"] if proj else None, source=source, extra=extra
-    )
+    def reg_art(orig, stored, source="ZEROXAI Agent OS", extra=None):
+        return ws._register_workspace_artifact(
+            udir, user, orig, stored, project_id=proj["id"] if proj else None, source=source, extra=extra
+        )
 
     run = runtime_manager.start_run(
         user_dir=udir,

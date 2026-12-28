@@ -466,7 +466,8 @@ def test_job_lifecycle_and_cancel(client, monkeypatch):
 
 def test_settings_validation(client):
     base, h = "http://127.0.0.1:5000", {"X-ST-Token": _tok(client)}
-    post = lambda body: client.post("/api/screen-translator/settings", base_url=base, environ_base=LOCAL, headers=h, json=body)
+    def post(body):
+        return client.post("/api/screen-translator/settings", base_url=base, environ_base=LOCAL, headers=h, json=body)
     assert post({"target_lang": "xx"}).status_code == 400
     assert post({"display_mode": "fullscreen"}).status_code == 400
     assert post({"glossary": ["a"]}).status_code == 400

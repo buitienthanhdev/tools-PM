@@ -252,7 +252,8 @@ def test_briefing_tool_accounts_only_for_schedule(tmp_path, monkeypatch):
 
     udir = str(tmp_path)
     monkeypatch.setattr(briefing, "build", lambda d, now=None: "## 📰 Bản tin")
-    run = lambda req, user: tool_registry.execute_tool("briefing.manage", {"request": req}, {"user": user, "user_dir": udir})
+    def run(req, user):
+        return tool_registry.execute_tool("briefing.manage", {"request": req}, {"user": user, "user_dir": udir})
     monkeypatch.setattr(auth, "is_account", lambda u: u is ME)
     assert run("bản tin hôm nay", {"role": "user"})["output_text"] == "## 📰 Bản tin"  # khách xem ngay được
     assert "đăng nhập" in run("bật bản tin mỗi sáng 7h", {"role": "user"})["error"]

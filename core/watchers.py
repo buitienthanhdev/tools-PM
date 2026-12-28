@@ -378,7 +378,8 @@ def _extract_value(it, text):
     except ValueError:
         raise RuntimeError(f"con số đọc được không hợp lệ: {val}")
     # Chống bịa: đoạn dẫn chứng phải có thật trên trang
-    norm = lambda s: re.sub(r"\s+", " ", s).strip().lower()
+    def norm(s):
+        return re.sub(r"\s+", " ", s).strip().lower()
     if not ev or norm(ev)[:60] not in norm(text):
         raise RuntimeError("AI đọc ra con số nhưng không chỉ được chỗ trên trang — bỏ qua lần này")
     return val, ev

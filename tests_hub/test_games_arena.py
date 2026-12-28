@@ -74,7 +74,8 @@ def play_match(c, ks, winner_key=None):
     s = room(c, code, tok["O"])
     assert s["status"] == "playing" and s["arena"]
     win = m1["color"]
-    mv = lambda col, x, y: c.post(f"/api/games/caro/rooms/{code}/move", json={"token": tok[col], "x": x, "y": y})
+    def mv(col, x, y):
+        return c.post(f"/api/games/caro/rooms/{code}/move", json={"token": tok[col], "x": x, "y": y})
     if win == "O":
         assert mv("X", 0, 0).status_code == 200
     for i in range(5):
@@ -113,7 +114,8 @@ def test_click_empty_seat_adds_bot_and_only_host_battles(client, monkeypatch):
     monkeypatch.setattr(arena, "CAPACITY", 6)
     arena.reset(arena.PATH)
     ks = register(client, 2)
-    add = lambda k: client.post("/api/games/arena/bot", json={"key": k})
+    def add(k):
+        return client.post("/api/games/arena/bot", json={"key": k})
     assert add(key(9)).status_code == 403  # chưa ngồi ghế chờ thì không mời bot được
     assert add(ks[1]).get_json()["ok"]
     t = st(client)["tournament"]
@@ -122,7 +124,8 @@ def test_click_empty_seat_adds_bot_and_only_host_battles(client, monkeypatch):
         add(ks[0])
     assert add(ks[0]).status_code == 400  # kín 6 ghế
     assert len(st(client)["tournament"]["players"]) == 6
-    kick = lambda k, i: client.post("/api/games/arena/kick", json={"key": k, "id": i})
+    def kick(k, i):
+        return client.post("/api/games/arena/kick", json={"key": k, "id": i})
     bot_id = next(p["id"] for p in st(client)["tournament"]["players"] if p.get("bot"))
     assert kick(ks[1], bot_id).status_code == 403  # chỉ chủ phòng mời bot ra
     assert kick(ks[0], arena._ident(ks[0])[0]).status_code == 400  # chủ phòng không tự đá mình
@@ -139,7 +142,8 @@ def test_click_empty_seat_adds_bot_and_only_host_battles(client, monkeypatch):
 
 def test_host_kicks_humans_and_kicked_cannot_rejoin(client):
     ks = register(client, 3)
-    kick = lambda k, i: client.post("/api/games/arena/kick", json={"key": k, "id": i})
+    def kick(k, i):
+        return client.post("/api/games/arena/kick", json={"key": k, "id": i})
     assert kick(ks[1], arena._ident(ks[2])[0]).status_code == 403  # người thường không có dấu ✕
     assert kick(ks[0], arena._ident(ks[1])[0]).get_json()["ok"]  # chủ phòng đá được cả người thật
     s = st(client, ks[0])
@@ -305,12 +309,14 @@ def test_resign_leave_and_fair_play_guards(client):
     k2 = next(k for k in ks if k != k1 and me[k]["room"] == code)
     room(client, code, me[k1]["token"])
     room(client, code, me[k2]["token"])
-    act = lambda k, a: client.post(f"/api/games/caro/rooms/{code}/action", json={"token": me[k]["token"], "action": a})
+    def act(k, a):
+        return client.post(f"/api/games/caro/rooms/{code}/action", json={"token": me[k]["token"], "action": a})
     assert act(k1, "undo").status_code == 400 and act(k1, "draw").status_code == 400 and act(k1, "rematch").status_code == 400
     # khán giả / người ngoài không đi được, không tự nhận thắng được
     assert client.post(f"/api/games/caro/rooms/{code}/move", json={"token": "x" * 32, "x": 1, "y": 1}).status_code == 403
     xk = k1 if me[k1]["color"] == "X" else k2
-    ok = lambda k: client.post(f"/api/games/caro/rooms/{code}/move", json={"token": me[k]["token"], "x": 7, "y": 7})
+    def ok(k):
+        return client.post(f"/api/games/caro/rooms/{code}/move", json={"token": me[k]["token"], "x": 7, "y": 7})
     other = k2 if xk == k1 else k1
     assert ok(other).status_code == 400  # chưa tới lượt
     assert ok(xk).status_code == 200
@@ -411,7 +417,8 @@ def test_spectator_reactions_in_room(client):
 def test_stickers_drop_on_avatar_or_spot(client):
     ks = register(client, 2)
     to = arena._ident(ks[0])[0]
-    react = lambda k, **b: client.post("/api/games/arena/react", json={"key": k, **b})
+    def react(k, **b):
+        return client.post("/api/games/arena/react", json={"key": k, **b})
     assert react(ks[1], kind="pray", to=to).get_json()["ok"]
     arena._rl.clear()
     assert react(ks[1], kind="throw", item="egg", x=30, y=55.5).get_json()["ok"]
@@ -431,8 +438,9 @@ def test_stickers_drop_on_avatar_or_spot(client):
 def test_spectators_sit_on_audience_bench(client):
     ks = start(client, 4)
     code = st(client, ks[0])["me"]["match"]["room"]
-    watch = lambda viewer, k=None: client.get(f"/api/games/caro/rooms/{code}?v=-1", headers={
-        "X-Caro-Viewer": viewer, **({"X-Arena-Key": k} if k else {})}).get_json()
+    def watch(viewer, k=None):
+        return client.get(f"/api/games/caro/rooms/{code}?v=-1", headers={
+            "X-Caro-Viewer": viewer, **({"X-Arena-Key": k} if k else {})}).get_json()
     s1 = watch("viewer-one", ks[2])
     s2 = watch("viewer-two")
     assert [a["name"] for a in s2["audience"]] == ["Kỳ thủ 2", "Khán giả"]
@@ -520,6 +528,7 @@ def test_chat_autoplay_intent_and_tool():
 
 def test_max_ai_beats_hard():
     import random
+
     from modules.games import caro, caro_ai
     wins = 0
     for i in range(6):

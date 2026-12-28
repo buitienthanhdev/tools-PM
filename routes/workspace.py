@@ -14,7 +14,19 @@ from pathlib import Path
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 from werkzeug.utils import secure_filename
 
-from core import agent_orchestrator, artifacts, auth, automation_runner, config, llm, memory_store, notify, skills_loader, tool_registry, watchers
+from core import (
+    agent_orchestrator,
+    artifacts,
+    auth,
+    automation_runner,
+    config,
+    llm,
+    memory_store,
+    notify,
+    skills_loader,
+    tool_registry,
+    watchers,
+)
 from core.jobs import UPLOAD_DIR
 
 bp = Blueprint("workspace", __name__, url_prefix="/api/workspace")
@@ -385,9 +397,10 @@ def send_message(conv_id):
         return err_resp
 
     udir, user, proj = turn["user_dir"], turn["user"], turn["project"]
-    reg_art = lambda orig, stored, source="ZEROXAI", extra=None: _register_workspace_artifact(
-        udir, user, orig, stored, project_id=proj["id"] if proj else None, source=source, extra=extra
-    )
+    def reg_art(orig, stored, source="ZEROXAI", extra=None):
+        return _register_workspace_artifact(
+            udir, user, orig, stored, project_id=proj["id"] if proj else None, source=source, extra=extra
+        )
     agent_res = agent_orchestrator.run_agent(
         prompt=turn["content"],
         history=turn["history"],
@@ -438,9 +451,10 @@ def stream_message(conv_id):
     def worker():
         with app_obj.app_context():
             try:
-                reg_art = lambda orig, stored, source="ZEROXAI", extra=None: _register_workspace_artifact(
-                    udir, user, orig, stored, project_id=proj["id"] if proj else None, source=source, extra=extra
-                )
+                def reg_art(orig, stored, source="ZEROXAI", extra=None):
+                    return _register_workspace_artifact(
+                                    udir, user, orig, stored, project_id=proj["id"] if proj else None, source=source, extra=extra
+                                )
                 agent_res = agent_orchestrator.run_agent(
                     prompt=turn["content"],
                     history=turn["history"],
@@ -1037,7 +1051,8 @@ def rerun_analysis_api(aid):
     if not udir:
         return jsonify({"error": "Cần đăng nhập"}), 401
     user = auth.current_user()
-    reg = lambda orig, stored, source="ZEROXAI", extra=None: _register_workspace_artifact(udir, user, orig, stored, source=source, extra=extra)
+    def reg(orig, stored, source="ZEROXAI", extra=None):
+        return _register_workspace_artifact(udir, user, orig, stored, source=source, extra=extra)
     res = data_analyst.rerun(udir, aid, _read_store("files", []), reg)
     if not res.get("ok"):
         return jsonify({"error": res["error"]}), 404 if "Không tìm thấy" in res["error"] else 400

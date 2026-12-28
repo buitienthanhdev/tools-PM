@@ -31,7 +31,8 @@ def run(url, threads=10, seconds=5):
     [t.start() for t in ts]
     [t.join() for t in ts]
     lat.sort()
-    pct = lambda p: round(lat[min(len(lat) - 1, int(len(lat) * p))], 1) if lat else 0
+    def pct(p):
+        return round(lat[min(len(lat) - 1, int(len(lat) * p))], 1) if lat else 0
     return {"requests": len(lat), "rps": round(len(lat) / seconds, 1), "p50_ms": pct(0.5), "p95_ms": pct(0.95), "p99_ms": pct(0.99), "codes": dict(codes)}
 
 

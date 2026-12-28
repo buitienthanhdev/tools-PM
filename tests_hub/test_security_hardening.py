@@ -164,11 +164,14 @@ def test_jobs_persist_only_changed_and_delete(tmp_path, monkeypatch):
     saved = []
     orig = jobstore.save_many
     monkeypatch.setattr(jobstore, "save_many", lambda d: (saved.append(set(d)), orig(d)))
-    jobs._save_jobs(); jobs._save_jobs()
+    jobs._save_jobs()
+    jobs._save_jobs()
     assert saved == [{"a"}]                      # lần 2 không đổi → không ghi
-    jobs.jobs["a"]["status"] = "completed"; jobs._save_jobs()
+    jobs.jobs["a"]["status"] = "completed"
+    jobs._save_jobs()
     assert saved[-1] == {"a"}
-    jobs.jobs.pop("a"); jobs._save_jobs()
+    jobs.jobs.pop("a")
+    jobs._save_jobs()
     assert "a" not in jobstore.load_all()
 
 
@@ -217,7 +220,8 @@ def test_llm_usage_records_calls_and_errors(tmp_path, monkeypatch):
     @llm_usage.tracked("chat")
     def bad(model, *a, name="tool-b", **kw):
         raise RuntimeError("boom")
-    ok("m1"); ok("m1")
+    ok("m1")
+    ok("m1")
     with pytest.raises(RuntimeError):
         bad("m1")
     s = {r["name"]: r for r in llm_usage.summary(1)["by_tool"]}

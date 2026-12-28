@@ -26,8 +26,10 @@ def test_idempotency_replay_and_isolation():
 
 def test_idempotency_failures_not_cached():
     n = []
-    f = lambda: (n.append(1) or {"ok": False}, 400)
-    idempotency.run("u", "kf", "t", {}, f); idempotency.run("u", "kf", "t", {}, f)
+    def f():
+        return (n.append(1) or {"ok": False}, 400)
+    idempotency.run("u", "kf", "t", {}, f)
+    idempotency.run("u", "kf", "t", {}, f)
     assert len(n) == 2
 
 
@@ -36,11 +38,13 @@ def test_idempotency_concurrent_runs_once():
 
     def fn():
         calls.append(1)
-        import time; time.sleep(0.3)
+        import time
+        time.sleep(0.3)
         return {"ok": True}, 200
 
     ts = [threading.Thread(target=lambda: out.append(idempotency.run("u", "kc", "t", {}, fn))) for _ in range(4)]
-    [t.start() for t in ts]; [t.join() for t in ts]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
     assert len(calls) == 1 and len(out) == 4
 
 
@@ -52,7 +56,8 @@ def test_job_cancel_leaves_gpu_queue():
 
     def hold():
         with gpu.task("holder:z", "x"):
-            started.set(); stop.wait(10)
+            started.set()
+            stop.wait(10)
 
     def wait():
         try:
@@ -61,11 +66,17 @@ def test_job_cancel_leaves_gpu_queue():
         except gpu.Aborted:
             res["aborted"] = True
 
-    h = threading.Thread(target=hold); h.start(); started.wait(5)
-    w = threading.Thread(target=wait); w.start()
-    import time; time.sleep(0.3)
+    h = threading.Thread(target=hold)
+    h.start()
+    started.wait(5)
+    w = threading.Thread(target=wait)
+    w.start()
+    import time
+    time.sleep(0.3)
     assert jobs.cancel(jid) is True and jobs.jobs[jid]["status"] == "cancelled"
-    w.join(5); stop.set(); h.join()
+    w.join(5)
+    stop.set()
+    h.join()
     assert res == {"aborted": True}
     assert jobs.cancel(jid) is False
 
@@ -97,8 +108,10 @@ def test_llm_fallback(monkeypatch):
 def test_usage_by_owner(tmp_path, monkeypatch):
     from core import llm_usage
     monkeypatch.setattr(llm_usage, "DB_PATH", str(tmp_path / "u.db"))
-    llm_usage.set_owner("a@x.vn"); llm_usage.note_tokens({"prompt_eval_count": 5, "eval_count": 7})
-    import time; llm_usage.record("chat", "t", "m", time.time(), True)
+    llm_usage.set_owner("a@x.vn")
+    llm_usage.note_tokens({"prompt_eval_count": 5, "eval_count": 7})
+    import time
+    llm_usage.record("chat", "t", "m", time.time(), True)
     llm_usage.set_owner(None)
     r = llm_usage.summary_by_owner()
     assert r[0]["owner"] == "a@x.vn" and r[0]["prompt_tokens"] == 5 and r[0]["eval_tokens"] == 7
@@ -106,6 +119,7 @@ def test_usage_by_owner(tmp_path, monkeypatch):
 
 def test_dns_rebinding_blocked(monkeypatch):
     import socket
+
     from core import netguard
     real = socket.getaddrinfo
     state = {"n": 0}
@@ -141,19 +155,27 @@ def test_metrics_admin_only_and_loadtest():
     assert r.status_code == 403
     from importlib import util
     spec = util.spec_from_file_location("lt", os.path.join(os.path.dirname(__file__), "..", "scripts", "loadtest.py"))
-    lt = util.module_from_spec(spec); spec.loader.exec_module(lt)
+    lt = util.module_from_spec(spec)
+    spec.loader.exec_module(lt)
     assert callable(lt.run)
 
 
 def test_backup_includes_dbs(tmp_path, monkeypatch):
+    import importlib.util
     import sqlite3
     import zipfile
-    import importlib.util
     spec = importlib.util.spec_from_file_location("maint", os.path.join(os.path.dirname(__file__), "..", "scripts", "maintenance.py"))
-    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-    d = tmp_path / "data"; d.mkdir()
-    c = sqlite3.connect(d / "x.db"); c.execute("create table t(a)"); c.execute("insert into t values(1)"); c.commit(); c.close()
-    monkeypatch.setattr(m, "DATA", str(d)); monkeypatch.setattr(m, "BACKUPS", str(tmp_path / "bk"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    d = tmp_path / "data"
+    d.mkdir()
+    c = sqlite3.connect(d / "x.db")
+    c.execute("create table t(a)")
+    c.execute("insert into t values(1)")
+    c.commit()
+    c.close()
+    monkeypatch.setattr(m, "DATA", str(d))
+    monkeypatch.setattr(m, "BACKUPS", str(tmp_path / "bk"))
     m.backup()
     z = zipfile.ZipFile(next((tmp_path / "bk").iterdir()))
     assert "x.db" in z.namelist()
@@ -197,6 +219,7 @@ def test_worker_retries_crash_once(tmp_path, monkeypatch):
 
 def test_linksign_rewrites_and_enforces(tmp_path, monkeypatch):
     import base64
+
     import app as hub
     from core import jobs, linksign
     from routes import workspace

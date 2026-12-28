@@ -100,6 +100,7 @@ _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like
 
 def _ddg_search(query, max_results):
     import html as _html
+
     import requests
 
     r = requests.post("https://html.duckduckgo.com/html/", data={"q": query, "kl": "vn-vi"},
@@ -138,6 +139,7 @@ def _bing_url(href):
 def _bing_search(query, max_results):
     """Bing HTML: dự phòng khi DuckDuckGo chặn máy chủ (DDG nhận ra thư viện requests và trả trang 'anomaly')."""
     import html as _html
+
     import requests
 
     r = requests.get("https://www.bing.com/search", params={"q": query, "setlang": "vi", "adlt": "strict"},

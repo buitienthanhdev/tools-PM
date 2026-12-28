@@ -54,7 +54,8 @@ def backup():
                 try:
                     src.backup(dst)
                 finally:
-                    dst.close(); src.close()
+                    dst.close()
+                    src.close()
                 z.write(tmp, f)
                 os.remove(tmp)
         sec = os.environ.get("PM_SECRET_PATH") or os.path.join(os.environ.get("LOCALAPPDATA", ""), "ZEROXAI", "secret.key")

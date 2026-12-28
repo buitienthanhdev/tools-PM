@@ -751,8 +751,10 @@ class App:
         l, t, r, b = self.last["rect"]
         vx, vy, vw, vh = virtual_screen()
         g = self.px(12)
-        clamp_y = lambda y: min(max(vy, y), vy + vh - h - self.px(48))  # chừa thanh taskbar
-        clamp_x = lambda x: min(max(vx, x), vx + vw - w)
+        def clamp_y(y):
+            return min(max(vy, y), vy + vh - h - self.px(48))  # chừa thanh taskbar
+        def clamp_x(x):
+            return min(max(vx, x), vx + vw - w)
         if r + g + w <= vx + vw:
             return r + g, clamp_y(t)
         if l - g - w >= vx:
