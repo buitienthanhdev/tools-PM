@@ -271,7 +271,7 @@ def _deny(code, msg, status):
 
 
 # Route quản trị: chỉ admin thật (audit 2026-12-23 S-2). Công cụ cho khách/bot vẫn mở.
-_ADMIN_PREFIX = ("/api/admin/", "/api/gpu/release")
+_ADMIN_PREFIX = ("/api/admin/", "/api/gpu/release", "/api/gpu/processes")
 
 
 def _guard():

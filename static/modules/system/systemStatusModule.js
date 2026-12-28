@@ -43,6 +43,7 @@ export const systemStatusModule = {
 
   _timer: null,
   _data: null,
+  _procs: null, // tiến trình đang giữ VRAM (chỉ admin)
 
   async render(containerEl) {
     this.unmount(containerEl);
@@ -50,7 +51,10 @@ export const systemStatusModule = {
     this._draw(containerEl);
 
     const poll = async () => {
+      // Đang trỏ chuột vào bảng tiến trình thì không vẽ lại: hàng nhảy chỗ là bấm tắt nhầm
+      if (containerEl.querySelector('#gpuProcs:hover')) return;
       try {
+        if (authStore.realAdmin) await this._loadProcs();
         const r = await fetch('/api/system/monitor');
         if (r.status === 401 || r.status === 403) {
           // audit 2026-12-03 S-1: machine details are no longer public
@@ -74,6 +78,77 @@ export const systemStatusModule = {
     this._denied = null;
     await poll();
     if (!this._denied) this._timer = setInterval(() => { if (!document.hidden) poll(); }, 2500);
+  },
+
+  async _loadProcs() {
+    const r = await fetch('/api/gpu/processes');
+    this._procs = r.ok ? (await r.json()).processes : null;
+  },
+
+  _procsHtml() {
+    if (!authStore.realAdmin) {
+      return `
+        <section class="sx-card">
+          <div class="sx-section-head">
+            <h2>Tiến trình đang chiếm GPU</h2>
+            <button type="button" class="btn btn-secondary btn-sm" data-tm-go="/login">Đăng nhập admin</button>
+          </div>
+          <div style="padding:18px 8px;font-size:13px;color:var(--text-muted);">Đăng nhập tài khoản admin để xem và buộc tắt tiến trình.</div>
+        </section>`;
+    }
+    const rows = this._procs;
+    if (!rows) return '';
+    return `
+      <section class="sx-card" id="gpuProcs">
+        <div class="sx-section-head">
+          <h2>Tiến trình đang chiếm GPU (${rows.length})</h2>
+          <span style="font-size:12px;color:var(--text-muted);">Bấm là tắt ngay, kể cả khi đang có tác vụ</span>
+        </div>
+        ${rows.length ? `
+          <div style="overflow-x:auto;">
+            <table class="sx-files-table" style="border:none;min-width:0;table-layout:fixed;">
+              <thead>
+                <tr><th>Tiến trình</th><th style="width:92px;">VRAM</th><th style="width:88px;text-align:right;">Tắt</th></tr>
+              </thead>
+              <tbody>
+                ${rows.map((p) => `
+                  <tr>
+                    <td>
+                      <div style="font-weight:600;">${esc(p.name)}${p.is_server ? ' <span class="mac-nav-badge">Máy chủ ZEROXAI · tự chạy lại</span>' : ''}</div>
+                      <div style="font-size:12px;color:var(--text-muted);word-break:break-all;">PID ${p.pid}${p.detail ? ` · ${esc(p.detail)}` : ''}</div>
+                    </td>
+                    <td style="font-weight:600;color:var(--accent-primary);white-space:nowrap;">${fmtMB(p.vram_mb)}</td>
+                    <td style="text-align:right;white-space:nowrap;">
+                      ${p.critical
+                        ? '<span style="font-size:12px;color:var(--text-muted);white-space:normal;">Lõi Windows</span>'
+                        : `<button type="button" class="btn btn-secondary btn-sm" style="color:var(--status-error);" data-kill="${p.pid}" data-created="${p.created}" aria-label="Buộc tắt ${esc(p.name)} (PID ${p.pid})">Tắt</button>`}
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>` : `
+          <div style="padding:18px 8px;font-size:13px;color:var(--text-muted);">Không có tiến trình nào đang giữ VRAM.</div>`}
+      </section>`;
+  },
+
+  async _kill(btn) {
+    btn.disabled = true;
+    const pid = Number(btn.dataset.kill);
+    const name = this._procs.find((p) => p.pid === pid)?.name;
+    try {
+      const r = await fetch('/api/gpu/processes/kill', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pid, created: Number(btn.dataset.created) }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Không tắt được tiến trình');
+      eventBus.emit('toast:show', { message: `Đã tắt ${name} (PID ${pid})`, type: 'success' });
+      btn.closest('tr').remove();
+    } catch (e) {
+      btn.disabled = false;
+      eventBus.emit('toast:show', { message: e.message, type: 'error' });
+    }
   },
 
   _stop() {
@@ -240,6 +315,8 @@ export const systemStatusModule = {
           </div>`}
       </section>
 
+      ${this._procsHtml()}
+
       ${recent.length ? `
         <section class="sx-card">
           <div class="sx-section-head">
@@ -257,6 +334,10 @@ export const systemStatusModule = {
 
     containerEl.querySelectorAll('[data-tm-go]').forEach((b) => {
       b.onclick = () => router.navigate(b.dataset.tmGo);
+    });
+
+    containerEl.querySelectorAll('[data-kill]').forEach((b) => {
+      b.onclick = () => this._kill(b);
     });
 
     containerEl.querySelector('#btnReleaseVram')?.addEventListener('click', async () => {
