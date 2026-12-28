@@ -168,6 +168,7 @@ def test_host_passes_on_when_offline_or_page_closed(client):
     # đóng trang (sendBeacon soft) rồi tải lại ngay: vẫn giữ ghế
     assert client.post("/api/games/arena/leave", json={"key": ks[0], "soft": True}).get_json()["pending"]
     assert st(client)["tournament"]["host"] == ids[1]
+    players[ids[0]]["leaving"] -= 0.1  # đồng hồ Windows nhảy ~16 ms: tải lại phải muộn hơn lúc đóng trang
     st(client, ks[0])
     tick(arena.LEAVE_GRACE + 1)
     assert st(client)["tournament"]["host"] == ids[0]
