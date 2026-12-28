@@ -249,8 +249,8 @@ def run_automation_now(app_obj, user_dir: str, auto_id: str, user: dict = None):
             model = ws._pick_model(None)
             def reg_art(orig, stored, source="ZEROXAI Auto", extra=None):
                 return ws._register_workspace_artifact(
-                            user_dir, u, orig, stored, project_id=proj["id"] if proj else None, source=source, extra=extra
-                        )
+                    user_dir, u, orig, stored, project_id=proj["id"] if proj else None, source=source, extra=extra
+                )
 
             res = agent_orchestrator.run_agent(
                 prompt=target["prompt"],

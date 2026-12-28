@@ -175,6 +175,7 @@ def _stream(ws_app, monkeypatch, read_all):
     if read_all:
         assert any("event: final" in chunk for chunk in it)
         c.post(f"/api/workspace/conversations/{cid}/ack", headers=h)  # trình duyệt xác nhận đã nhận
+        resp.close()  # any() dừng giữa luồng: không đóng thì request context rò sang test sau
     for _ in range(50):
         if not ws._running_ids(udir):
             break

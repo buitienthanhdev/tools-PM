@@ -137,6 +137,10 @@ def test_job_and_uploads_open_without_login(app):
     assert up.status_code == 200 and up.json["width"] == 64
     assert a.get(up.json["file_path"]).status_code == 200
     assert b.get(up.json["file_path"]).status_code == 200
+    from routes import image
+
+    if not image._esrgan_exe()[0]:
+        pytest.skip("cần Real-ESRGAN (chỉ có trên máy chủ Windows)")
     r = post(
         a, "/api/image/process", job_id=up.json["job_id"], scale="4x", model="photo"
     )
@@ -160,7 +164,10 @@ def test_job_and_uploads_open_without_login(app):
     assert "owner" not in j
 
 
-def test_image_validation(app):
+def test_image_validation(app, monkeypatch):
+    from routes import image
+
+    monkeypatch.setattr(image, "_esrgan_exe", lambda: ("esrgan", "models"))  # chỉ kiểm tra đầu vào, không chạy model
     a = client(app)
     post(a, "/api/auth/login", email="a@x.com", password="passwordA1")
     assert post(a, "/api/image/process", job_id="x", scale="8x").status_code == 400
@@ -190,7 +197,9 @@ def test_tools_health_shape(app):
         "reviewingcv",
         "spacet",
     } <= set(h["tools"])
-    assert h["tools"]["image"]["ok"] is True
+    from routes import image
+
+    assert h["tools"]["image"]["ok"] is bool(image._esrgan_exe()[0])
     assert "busy" in h["gpu"]
 
 
