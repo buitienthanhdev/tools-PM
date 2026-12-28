@@ -12,7 +12,7 @@ from pathlib import Path
 from flask import Blueprint, Response, current_app, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
-from core import analytics, assets, gpu
+from core import analytics, assets, gpu, gpu_procs
 from core import config as hubcfg
 from core.jobs import UPLOAD_DIR
 from routes import image, speech
@@ -407,6 +407,24 @@ def api_gpu_release():
     if not gpu.release("admin"):
         return jsonify({"error": "GPU đang chạy tác vụ, thử lại sau"}), 409
     return jsonify({"ok": True, **gpu.status()})
+
+
+@bp.route("/api/gpu/processes")
+def api_gpu_processes():
+    """Admin (chặn ở core.auth._ADMIN_PREFIX): mọi tiến trình đang giữ VRAM, kể cả ngoài ZEROXAI."""
+    return jsonify({"processes": gpu_procs.list_processes()})
+
+
+@bp.route("/api/gpu/processes/kill", methods=["POST"])
+def api_gpu_process_kill():
+    """Admin: buộc tắt ngay một tiến trình, không hỏi lại, kể cả khi đang có tác vụ chạy."""
+    data = request.get_json(silent=True) or {}
+    try:
+        pid, created = int(data["pid"]), float(data["created"])
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"error": "Thiếu pid hoặc created"}), 400
+    ok, err, code = gpu_procs.kill(pid, created)
+    return (jsonify({"ok": True}), 200) if ok else (jsonify({"error": err}), code)
 
 
 def _gzip_json(response):
