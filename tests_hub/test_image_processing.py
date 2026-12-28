@@ -243,7 +243,7 @@ def test_image_ai_model_status_lists_each_engine(monkeypatch):
 
     assert payload["runtime_available"] is True
     assert payload["runtime_version"] == "test-runtime"
-    assert payload["provider"] == "CPUExecutionProvider"
+    assert payload["provider"] == image_route.image_ai_paths.ort_providers()[0]
     assert set(payload["models"]) == model_keys
     assert payload["models"]["enhance"]["available"] is True
 

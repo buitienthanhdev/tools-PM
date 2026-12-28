@@ -28,7 +28,8 @@ def _get_session(key):
             _sessions[key] = ort.InferenceSession(
                 model_store.model_path(key),
                 # NAFNet deblur is int8-quantized: CUDA lacks DequantizeLinear for it.
-                providers=["CPUExecutionProvider"] if key == "deblur" else paths.ort_providers(),
+                # DDColor on CUDA (onnxruntime 1.31, RTX 5090) returns wrong colors: green faces.
+                providers=["CPUExecutionProvider"] if key in ("deblur", "colorize") else paths.ort_providers(),
             )
         return _sessions[key]
 

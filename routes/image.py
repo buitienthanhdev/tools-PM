@@ -14,6 +14,7 @@ from core import config as hubcfg
 from core.jobs import UPLOAD_DIR, jobs, new_job
 from core.jobs import gpu_wait_msg as _gpu_wait_msg
 from modules.image_ai import model_store as ai_model_store
+from modules.image_ai import paths as image_ai_paths
 
 bp = Blueprint("image", __name__)
 
@@ -238,7 +239,7 @@ def api_image_ai_models():
         {
             "runtime_available": runtime_available,
             "runtime_version": runtime_version,
-            "provider": "CPUExecutionProvider",
+            "provider": image_ai_paths.ort_providers()[0] if runtime_available else None,
             "models": {
                 key: ai_model_store.status(key)
                 for key in sorted({model for model, _ in IMAGE_AI_TOOLS.values()})

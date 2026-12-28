@@ -10,6 +10,8 @@ python-docx
 imageio-ffmpeg
 numpy>=1.26
 pillow>=10.0
+# pymupdf kéo theo bản CPU này và nó GHI ĐÈ onnxruntime-gpu. Trên máy có GPU, sau khi cài requirements phải chạy:
+#   pip uninstall -y onnxruntime && pip install --force-reinstall --no-deps onnxruntime-gpu==1.31.0
 onnxruntime>=1.20,<2
 opencv-python-headless>=4.10
 pypdf

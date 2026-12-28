@@ -1,0 +1,89 @@
+# Photo Studio: kết quả audit P0 và Master Execution Prompt
+
+Audit ngày 2026-12-28 trên commit `0cdc85d`. Phần 1 là dữ kiện đã kiểm tra. Phần 2 là prompt để giao cho Claude Code.
+
+## 1. Kết quả audit
+
+### 1.1. Sonxit hiện có gì
+
+| Hạng mục | Thực tế trong mã nguồn |
+| --- | --- |
+| Backend | Flask. Module tự nạp qua `modules/<tên>/module.json`. Khoá GPU chung `core.gpu.task` |
+| Frontend | JavaScript thuần, **không có React**. Gộp bằng esbuild, đích `chrome70, firefox68, safari13, edge79` |
+| Trang ảnh hiện có | `/Image`: cắt, xoay, 5 thanh chỉnh (sáng, tương phản, bão hoà, sắc độ, mờ), cọ tô vùng, so sánh trước/sau, dự án lưu trong IndexedDB. Render bằng canvas 2D |
+| AI ảnh hiện có | `/api/image/ai/<tool>`: tách nền (BiRefNet), xoá vật thể (LaMa), khử nhiễu (SCUNet), khử nhoè (NAFNet), tô màu (DDColor), tăng chi tiết (Real-ESRGAN), phục hồi mặt (GFPGAN) |
+| Kho model | `modules/image_ai/model_store.py`: ghim phiên bản, kiểm tra SHA-256, có trường license |
+| GPU | RTX 5090 nằm ngay trên máy chủ production, không cần worker từ xa hay VPN |
+
+Vì vậy phần lớn P5 (AI Photo Studio) đã có. Phần còn thiếu là editor realtime, filter, beauty và makeup.
+
+### 1.2. Vấn đề có sẵn
+
+1. **AI ảnh đang chạy bằng CPU.** Venv production cài cả `onnxruntime` lẫn `onnxruntime-gpu` 1.31.0, và thực tế chỉ còn CPU provider. Tách nền một ảnh mất khoảng 4,6 giây (đo riêng bước suy luận, 1024×1024).
+2. **GFPGAN đang được dùng nhưng license không sạch cho thương mại.** Repo ghi Apache-2.0, nhưng file LICENSE liệt kê thành phần StyleGAN2 (NVIDIA, chỉ phi thương mại) và DFDNet (CC BY-NC-SA 4.0). Dataset FFHQ là CC BY-NC-SA 4.0.
+
+### 1.3. Điều chỉnh so với bản nghiên cứu
+
+| Bản nghiên cứu | Kết quả kiểm tra | Quyết định |
+| --- | --- | --- |
+| OpenLight làm editor core | `roprgm/openlight` @ `f2a49ab`, MIT, 12 sao. Giao diện là React 19, chỉ chạy WebGPU, không có fallback. Lõi `src/core` khoảng 4.500 dòng, không dùng React nhưng phụ thuộc `vgpu`, `zustand`, `zod` | Không nhúng. Tham khảo thuật toán (LUT, HSL, curves, heal), giữ ghi công MIT nếu chép mã |
+| WebGPU + fallback WebGL | Phải viết và kiểm thử hai bộ shader cho cùng một kết quả | Chỉ dùng **WebGL2**: có texture 3D cho LUT, đủ cho mọi hiệu ứng P1–P4 |
+| Face parsing cần weights riêng | Model Selfie Multiclass của MediaPipe tách da mặt, da người, tóc, quần áo; model card ghi Apache-2.0. Face Landmarker cũng Apache-2.0 | Dùng cặp này. Môi, mắt, mày lấy từ đường viền landmark. Không dùng weights CelebAMask-HQ |
+| GFPGAN benchmark | Xem 1.2 | Không đưa vào Photo Studio nếu dùng thương mại |
+| OpenGPEX | GPL-3.0, 10 sao | Chỉ đọc tham khảo |
+| MODEL_LICENSE_REGISTRY mới | `model_store.py` đã có trường license | Mở rộng kho sẵn có, không tạo hệ thống thứ hai |
+| Lưu project trên database | `/Image` đang lưu tại trình duyệt, ảnh không rời máy khách | Giữ IndexedDB ở P1. Lưu trên máy chủ là quyết định riêng vì kéo theo quota và dữ liệu khuôn mặt |
+
+Chưa kiểm tra: chất lượng mask và landmark trên ảnh thật, tốc độ trên điện thoại, FLUX-Makeup, nguồn dữ liệu huấn luyện của LaMa và các model còn lại.
+
+## 2. Master Execution Prompt
+
+```text
+Bạn làm việc trong worktree D:\tools PM\aaap-dev (nhánh feature/accounting). Hãy xây module Photo Studio cho Sonxit.
+Đọc docs/photo-studio/master-prompt.md phần 1 trước; kiểm tra lại dữ kiện nào có thể đã đổi.
+
+MỤC TIÊU
+Trình chỉnh ảnh không phá huỷ tại /photo-studio: filter, chỉnh màu, làm đẹp, trang điểm chạy realtime trong trình duyệt;
+tác vụ AI nặng gọi API ảnh sẵn có.
+
+RÀNG BUỘC
+- JavaScript thuần theo quy ước module hiện có; không thêm React hay framework UI.
+- Một engine WebGL2 duy nhất. Không có WebGL2 thì báo rõ, không giả vờ chạy.
+- Kéo thanh trượt không được gửi ảnh lên máy chủ.
+- Ảnh gốc bất biến. Trạng thái chỉnh sửa là danh sách layer có phiên bản; preview và xuất file dùng chung một đường render.
+- Ảnh, landmark và mask khuôn mặt chỉ ở trình duyệt; chỉ gửi ảnh lên khi người dùng bấm công cụ AI máy chủ.
+- Dùng lại /api/image/*, model_store, core.gpu, hệ thống quyền (quyền "image"). Không nhân bản chúng.
+- /Image giữ nguyên hành vi.
+- Chỉ dùng model có license code, weights và dữ liệu huấn luyện đã ghi trong MODEL-LICENSES.md. Loại CodeFormer, SHMT,
+  weights CelebAMask-HQ, GFPGAN khỏi Photo Studio.
+- Không sao chép LUT, tên hay tài sản của SODA, B612, Xingtu. Preset tự thiết kế bằng tham số.
+- Làm thon mặt, mắt, mũi bằng biến dạng lưới theo landmark; son, má, mắt bằng mask và hoà màu. Không dùng diffusion.
+- File runtime MediaPipe và model phục vụ từ chính máy chủ, ghim phiên bản và SHA-256; không gọi CDN.
+
+CÁC MỐC (xong, test đạt và báo cáo từng mốc rồi mới sang mốc sau)
+P1 Editor core: mở ảnh (đúng hướng EXIF), exposure, contrast, highlights, shadows, nhiệt độ màu, tint, vibrance, saturation,
+   HSL, curves, crop/xoay, layer bật/tắt và opacity, undo/redo, before/after, zoom/pan, lưu và mở lại project, xuất JPEG/PNG/WebP.
+   Đạt khi: ảnh gốc giữ nguyên hash; tham số 0 cho ảnh ra trùng ảnh vào (sai số tối đa 1/255);
+   preview khớp file xuất; mở lại project cho kết quả giống hệt.
+P2 Filter: preset = LUT + tham số + grain/vignette/glow, cường độ 0–100%, thumbnail từ chính ảnh đang mở, preset cá nhân, có phiên bản.
+   Bắt đầu 24 preset chất lượng (Hàn, Nhật, chân dung, phim), rồi mới mở rộng.
+   Đạt khi: cường độ 0 trùng ảnh gốc; không preset nào giống nhau; da không ngả màu lạ trên bộ ảnh da sáng và da tối.
+P3 Beauty: landmark nhiều khuôn mặt, làm mịn giữ kết cấu, sáng da, xoá mụn, chỉnh mặt/hàm/cằm/mắt/mũi.
+   Đạt khi: pixel ngoài mask không đổi; nền sát mặt không cong thấy được ở mức tối đa; không có mặt thì báo rõ.
+P4 Makeup: son, má, mày, kẻ mắt, phấn mắt, nền; preset trang điểm.
+   Đạt khi: màu không lem quá đường viền trên ảnh chính diện; ghi rõ kết quả với mặt nghiêng, bị che, tóc che mặt.
+P5 AI máy chủ: nối tách nền, xoá vật thể, khử nhiễu, khử nhoè, tăng chi tiết; kết quả thành layer mới; có tiến độ, huỷ, thử lại.
+P6 Hoàn thiện: hiệu năng, bộ nhớ, dọn dữ liệu, tài liệu, rollback, test hồi quy toàn Hub.
+
+KIỂM THỬ
+- Bộ ảnh có quyền sử dụng: chính diện, nghiêng, nhiều mặt, da sáng/tối, thiếu sáng, có makeup sẵn, bị che, tóc che, 24 MP, phong cảnh, sản phẩm.
+- Đo rồi mới đặt mục tiêu tốc độ. Đo trên desktop và mức giả lập điện thoại yếu; ghi rõ cái nào là giả lập.
+- Test trình duyệt thật ở 390, 820, 1440 px, không lỗi JS.
+- Không bịa số liệu. Phân biệt: Đạt / Lỗi / Chưa chạy / Bị chặn.
+
+QUYỀN HẠN
+- Hỏi trước khi: đổi schema hay dữ liệu production, lưu ảnh khuôn mặt trên máy chủ, đổi chính sách quyền,
+  thêm model license chưa rõ, gỡ chức năng đang có.
+- Commit sau mỗi mốc đạt; build lại static/dist; deploy bằng scripts/deploy_accounting.ps1.
+- Trả lời bằng tiếng Việt, ngắn gọn.
+```
