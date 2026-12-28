@@ -159,20 +159,22 @@ def test_jobstore_roundtrip_and_migration(tmp_path, monkeypatch):
 
 def test_jobs_persist_only_changed_and_delete(tmp_path, monkeypatch):
     from core import jobs, jobstore
+    save = jobs._save_jobs
+    monkeypatch.setattr(jobs, "_save_jobs", lambda: None)  # luồng _persist_loop chạy nền không được chen vào
     monkeypatch.setattr(jobstore, "DB_PATH", str(tmp_path / "jobs.db"))
     monkeypatch.setattr(jobs, "jobs", {"a": {"id": "a", "status": "queued", "created_at": 1}})
     monkeypatch.setattr(jobs, "_saved", {})
     saved = []
     orig = jobstore.save_many
     monkeypatch.setattr(jobstore, "save_many", lambda d: (saved.append(set(d)), orig(d)))
-    jobs._save_jobs()
-    jobs._save_jobs()
+    save()
+    save()
     assert saved == [{"a"}]                      # lần 2 không đổi → không ghi
     jobs.jobs["a"]["status"] = "completed"
-    jobs._save_jobs()
+    save()
     assert saved[-1] == {"a"}
     jobs.jobs.pop("a")
-    jobs._save_jobs()
+    save()
     assert "a" not in jobstore.load_all()
 
 
