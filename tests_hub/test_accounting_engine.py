@@ -353,7 +353,7 @@ def test_backup_and_restore_verification(env, golden):
     assert r["files"] == 2 and r["audit_events"] >= 3
     victim = next((out / "objects").rglob("*"), None)
     victim = next(p for p in (out / "objects").rglob("*") if p.is_file())
-    os.chmod(victim, stat.S_IWRITE)
+    os.chmod(victim, stat.S_IREAD | stat.S_IWRITE)
     victim.write_bytes(b"tampered")
     bad = backup.verify(out)
     assert not bad["ok"] and any("không khớp" in p or "hỏng" in p for p in bad["problems"])

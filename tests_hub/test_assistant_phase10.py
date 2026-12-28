@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import os
 
 import pytest
 
@@ -113,7 +114,7 @@ def test_sandbox_runs_pandas_and_prints_vietnamese(tmp_path, monkeypatch):
     cp = py_sandbox.run_script(str(tmp_path / "run.py"), str(tmp_path), timeout=60)
     assert cp.returncode == 0, cp.stderr
     assert cp.stdout.strip() == "Bắc 3"
-    (tmp_path / "bad.py").write_text("import pandas\nopen(r'C:/Windows/win.ini').read()\n", encoding="utf-8")
+    (tmp_path / "bad.py").write_text(f"import pandas\nopen(r'{os.path.abspath(__file__)}').read()\n", encoding="utf-8")
     cp = py_sandbox.run_script(str(tmp_path / "bad.py"), str(tmp_path), timeout=60)
     assert cp.returncode != 0 and "Sandbox" in cp.stderr  # nạp sẵn thư viện không nới lỏng khoá cho mã người dùng
 

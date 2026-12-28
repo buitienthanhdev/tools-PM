@@ -109,8 +109,12 @@ def _preload(src):
     os.environ.setdefault("MPLBACKEND", "Agg")
     if "pandas" in src or "matplotlib" in src:
         try:
+            import mimetypes
+
             import numpy  # noqa: F401
             import pandas  # noqa: F401
+
+            mimetypes.init()  # openpyxl cần; trên Linux nó đọc /etc/mime.types, sau khi khoá sẽ bị chặn
             if "matplotlib" in src:
                 import matplotlib
 

@@ -453,8 +453,8 @@ def stream_message(conv_id):
             try:
                 def reg_art(orig, stored, source="ZEROXAI", extra=None):
                     return _register_workspace_artifact(
-                                    udir, user, orig, stored, project_id=proj["id"] if proj else None, source=source, extra=extra
-                                )
+                        udir, user, orig, stored, project_id=proj["id"] if proj else None, source=source, extra=extra
+                    )
                 agent_res = agent_orchestrator.run_agent(
                     prompt=turn["content"],
                     history=turn["history"],

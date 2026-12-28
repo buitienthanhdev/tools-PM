@@ -38,15 +38,16 @@ def _run(code, tmp):
 def test_runner_blocks_what_ast_misses():
     """Mã qua được bộ lọc AST nhưng audit hook phải chặn."""
     secret = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pyproject.toml")
+    root = os.path.abspath(os.sep).replace("\\", "/")  # gốc ổ đĩa (Windows) hoặc / (Linux)
     with tempfile.TemporaryDirectory() as tmp:
         for code in (f"print(open(r'{secret}').read())",
                      f"open(r'{secret}.x','w').write('1')",
-                     "import os\nos.mkdir(r'C:/zx_should_not_exist')",
-                     "import os\nprint(os.listdir('C:/'))"):
+                     f"import os\nos.mkdir(r'{root}zx_should_not_exist')",
+                     f"import os\nprint(os.listdir('{root}'))"):
             assert tr._is_python_code_safe(code), code
             r = _run(code, tmp)
             assert r.returncode != 0 and "Sandbox" in r.stderr, (code, r.stdout, r.stderr)
-    assert not os.path.exists("C:/zx_should_not_exist")
+    assert not os.path.exists(f"{root}zx_should_not_exist")
 
 
 def test_runner_allows_normal_analysis():

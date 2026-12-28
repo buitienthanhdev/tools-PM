@@ -249,6 +249,7 @@ def test_google_font_name(name):
     assert st.get("fontName") == name, st
 
 
+@pytest.mark.skipif(os.name != "nt", reason="cần phông Segoe UI/Georgia/Times của Windows")
 def test_render_uses_font_name_only_when_glyphs_exist():
     from modules.screen_translator import fonts, render
 
