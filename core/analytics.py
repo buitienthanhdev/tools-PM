@@ -80,7 +80,7 @@ MODULE_PREFIX = [
 ]
 PAGE_MODULE = {"/whisper": "whisper", "/voxcpm": "voxcpm", "/image": "image", "/genreport": "genreport", "/legal": "legal",
                "/spacet": "spacet", "/reviewingcv": "reviewingcv", "/accounting": "accounting", "/admin": "admin",
-               "/video": "video", "/trading": "trading", "/5-phut-chuyen-the-gioi": "worldview", "/web-designer": "webdesigner", "/ai-hub": "ai_hub", "/login": "auth", "/": "catalog"}
+               "/video": "video", "/trading": "trading", "/5-phut-chuyen-the-gioi": "worldview", "/web-designer": "webdesigner", "/photo-studio": "photo_studio", "/ai-hub": "ai_hub", "/login": "auth", "/": "catalog"}
 
 
 # ── Lưu trữ ──────────────────────────────────────────────────

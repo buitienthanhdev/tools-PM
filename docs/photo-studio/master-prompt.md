@@ -87,3 +87,11 @@ QUYỀN HẠN
 - Commit sau mỗi mốc đạt; build lại static/dist; deploy bằng scripts/deploy_accounting.ps1.
 - Trả lời bằng tiếng Việt, ngắn gọn.
 ```
+
+## 3. Trạng thái
+
+- **P1 xong (2026-12-28):** `static/modules/photo_studio/` (`model.js` dữ liệu và hình học, `engine.js` WebGL2, `store.js` IndexedDB, `photoStudioModule.js` giao diện). Test: `tests_hub/test_photo_studio.py`, chạy trong Chrome thật.
+- Đo trên RTX 5090, ảnh 24 MP: mở 0,35 giây; kéo thanh đến khi GPU vẽ xong khoảng 10 ms (gồm cả chờ khung hình); xuất JPEG đầy đủ 0,8 giây. Chưa đo trên điện thoại thật.
+- Chưa có trong P1: mask theo vùng cho từng lớp (làm cùng P3), đọc RAW, giữ EXIF và không gian màu rộng khi xuất (ảnh xuất là sRGB, không EXIF).
+- `onnxruntime-gpu`: DDColor (tô màu) trên CUDA cho màu sai nên ghim ở CPU. Cài lại `requirements.txt` sẽ kéo bản CPU về, xem ghi chú trong file đó.
+- **P2 tới P6:** chưa làm.

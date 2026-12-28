@@ -119,6 +119,10 @@ const worldviewModule = lazyModule(
   { id: 'worldview', name: '5 phút chuyện thế giới', route: '/5-phut-chuyen-the-gioi', icon: '🌏', category: 'Thinking AI', status: 'active',
     description: 'Có một vấn đề mà chưa có chính kiến? Đọc 5 phút: thế giới 30 ngày qua đang nói gì (Reddit, Hacker News, Polymarket, báo chí) và một góc nhìn nhân sinh quan mới, tiến bộ.' },
   () => import('../modules/worldview/worldviewModule.js').then((m) => m.worldviewModule));
+const photoStudioModule = lazyModule(
+  { id: 'photo_studio', name: 'Photo Studio', route: '/photo-studio', icon: '📷', category: 'Vision AI', status: 'active',
+    description: 'Chỉnh màu ảnh realtime, không phá huỷ ảnh gốc' },
+  () => import('../modules/photo_studio/photoStudioModule.js').then((m) => m.photoStudioModule));
 const webdesignerModule = lazyModule(
   { id: 'webdesigner', name: 'Web Designer', route: '/web-designer', icon: '🎨', category: 'Design AI', status: 'active',
     description: 'Đưa link một trang web, AI quan sát và dựng lại thành HTML có thể sửa: ảnh chụp, font, màu, tài sản thật, so sánh song song; xuất gói Next.js cho Claude Code.' },
@@ -266,6 +270,7 @@ async function boot() {
   moduleRegistry.register(whisperModule);
   moduleRegistry.register(voxcpmModule);
   moduleRegistry.register(imageModule);
+  moduleRegistry.register(photoStudioModule);
   moduleRegistry.register(genreportModule);
   moduleRegistry.register(legalModule);
   moduleRegistry.register(spacetModule);

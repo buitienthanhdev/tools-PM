@@ -1,0 +1,8 @@
+{
+ "id": "photo_studio",
+ "name": "Photo Studio",
+ "category": "image",
+ "route": "/photo-studio",
+ "description": "Chỉnh màu ảnh realtime, không phá huỷ ảnh gốc",
+ "builtin": true
+}

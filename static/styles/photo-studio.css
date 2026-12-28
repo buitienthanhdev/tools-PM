@@ -1,0 +1,83 @@
+/* Photo Studio — theo token theme của Hub. Vùng ảnh luôn xám trung tính để không đánh lừa mắt khi chỉnh màu. */
+.ps-dim { color: var(--text-secondary); font-size: 12.5px; margin: 0; }
+.ps-home h3 { margin: 26px 0 12px; font-size: 15px; }
+.ps-drop { display: grid; gap: 6px; justify-items: center; text-align: center; padding: 44px 16px; border: 1.5px dashed var(--border-strong); border-radius: var(--radius-lg); cursor: pointer; }
+.ps-drop:hover, .ps-drop.on, .ps-drop:focus-visible { border-color: var(--accent-primary); background: var(--accent-tint); outline: none; }
+.ps-drop span { font-size: 13px; color: var(--text-secondary); }
+.ps-projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 14px; }
+.ps-projects > p { grid-column: 1 / -1; }
+.ps-proj { position: relative; min-width: 0; }
+.ps-open { display: grid; gap: 3px; width: 100%; padding: 0; border: 0; background: none; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.ps-open img, .ps-open i { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-md); background: var(--bg-surface-tertiary); display: block; }
+.ps-open b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 4px; }
+.ps-open small { font-size: 11.5px; color: var(--text-secondary); }
+.ps-del { position: absolute; right: 8px; top: 8px; border: 0; border-radius: var(--radius-xs); background: rgba(0, 0, 0, .62); color: #fff; font-size: 12px; padding: 6px 10px; cursor: pointer; }
+
+.ps { display: flex; flex-direction: column; gap: 10px; height: calc(100dvh - var(--menubar-h) - var(--dock-h) - 40px); min-height: 480px; min-width: 0; outline: none; }
+.ps [hidden] { display: none !important; }
+.ps-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ps .btn, .ps-dlg .btn { padding: 7px 12px; font-size: 13px; }
+.ps .btn[aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); }
+.ps-name { font-weight: 600; font-size: 14px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-status { color: var(--text-secondary); font-size: 12px; }
+.ps-sp { flex: 1; }
+.ps [data-hold] { user-select: none; -webkit-user-select: none; touch-action: none; }
+.ps-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; }
+.ps-stage { position: relative; overflow: hidden; border-radius: var(--radius-md); background: #2b2b2d; touch-action: none; cursor: grab; min-height: 0; }
+.ps-stage:active { cursor: grabbing; }
+.ps-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.ps-zoom { position: absolute; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 2px; background: rgba(20, 20, 22, .78); color: #fff; border-radius: var(--radius-sm); padding: 3px; cursor: default; }
+.ps-zoom button { border: 0; background: none; color: inherit; font: inherit; font-size: 12.5px; min-width: 30px; height: 30px; padding: 0 8px; border-radius: 6px; cursor: pointer; }
+.ps-zoom button:hover { background: rgba(255, 255, 255, .16); }
+.ps-zoom output { font-size: 12px; min-width: 42px; text-align: center; font-variant-numeric: tabular-nums; }
+.ps-divider { position: absolute; top: 0; bottom: 0; width: 36px; margin-left: -18px; cursor: ew-resize; touch-action: none; }
+.ps-divider i { position: absolute; left: 17px; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+.ps-crop { position: absolute; border: 1.5px solid #fff; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .55); cursor: move;
+  background: linear-gradient(rgba(255,255,255,.35), rgba(255,255,255,.35)) 33.33% 0 / 1px 100% no-repeat, linear-gradient(rgba(255,255,255,.35), rgba(255,255,255,.35)) 66.66% 0 / 1px 100% no-repeat,
+    linear-gradient(rgba(255,255,255,.35), rgba(255,255,255,.35)) 0 33.33% / 100% 1px no-repeat, linear-gradient(rgba(255,255,255,.35), rgba(255,255,255,.35)) 0 66.66% / 100% 1px no-repeat; }
+.ps-crop i { position: absolute; width: 28px; height: 28px; margin: -14px; }
+.ps-crop i::after { content: ""; position: absolute; inset: 9px; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .4); }
+.ps-crop [data-h*="n"] { top: 0; } .ps-crop [data-h*="s"] { top: 100%; } .ps-crop [data-h="e"], .ps-crop [data-h="w"] { top: 50%; }
+.ps-crop [data-h*="w"] { left: 0; } .ps-crop [data-h*="e"] { left: 100%; } .ps-crop [data-h="n"], .ps-crop [data-h="s"] { left: 50%; }
+.ps-crop [data-h="n"], .ps-crop [data-h="s"] { cursor: ns-resize; } .ps-crop [data-h="e"], .ps-crop [data-h="w"] { cursor: ew-resize; }
+.ps-crop [data-h="nw"], .ps-crop [data-h="se"] { cursor: nwse-resize; } .ps-crop [data-h="ne"], .ps-crop [data-h="sw"] { cursor: nesw-resize; }
+
+.ps-side { overflow: auto; background: var(--bg-surface); border: 1px solid var(--border-primary); border-radius: var(--radius-md); padding: 12px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ps-tabs, .ps-seg, .ps-ratios { display: flex; flex-wrap: wrap; gap: 4px; }
+.ps-tabs button, .ps-seg button, .ps-ratios button { border: 1px solid transparent; background: var(--bg-surface-secondary); color: var(--text-primary); font: inherit; font-size: 12.5px; padding: 6px 10px; border-radius: var(--radius-xs); cursor: pointer; }
+.ps-tabs button[aria-selected="true"], .ps-seg button[aria-pressed="true"], .ps-ratios button[aria-pressed="true"] { background: var(--accent-tint); border-color: var(--border-accent); color: var(--accent-primary); font-weight: 600; }
+.ps-body { display: grid; gap: 12px; }
+.ps-sl { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 13px; }
+.ps-sl output { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.ps-sl input { grid-column: 1 / -1; width: 100%; accent-color: var(--accent-primary); height: 22px; margin: 0; }
+.ps-band .ps-sl span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; background: hsl(var(--h) 80% 52%); }
+.ps-curve { width: 100%; aspect-ratio: 1; background: var(--bg-surface-secondary); border-radius: var(--radius-sm); touch-action: none; cursor: crosshair; overflow: visible; }
+.ps-curve path { fill: none; vector-effect: non-scaling-stroke; }
+.ps-curve .g { stroke: var(--border-strong); stroke-width: 1; opacity: .7; }
+.ps-curve .c { stroke: var(--text-primary); stroke-width: 2; }
+.ps-curve[data-ch="r"] .c { stroke: #e5484d; } .ps-curve[data-ch="g"] .c { stroke: #2f9e57; } .ps-curve[data-ch="b"] .c { stroke: #3b7ff0; }
+.ps-curve circle { fill: var(--bg-surface); stroke: var(--accent-primary); stroke-width: 1.2; cursor: grab; }
+.ps-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ps-layers { display: grid; gap: 8px; border-top: 1px solid var(--border-primary); padding-top: 14px; }
+.ps-layers h4 { margin: 0; font-size: 13px; }
+.ps-layer { display: flex; align-items: center; gap: 4px; border: 1px solid var(--border-primary); border-radius: var(--radius-xs); padding: 0 8px 0 0; }
+.ps-layer.on { border-color: var(--accent-primary); background: var(--accent-tint); }
+.ps-layer button { border: 0; background: none; color: inherit; font: inherit; font-size: 13px; padding: 8px; cursor: pointer; }
+.ps-layer .ps-lname { flex: 1; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-layer small { color: var(--text-secondary); }
+
+.ps-dlg { border: 1px solid var(--border-primary); border-radius: var(--radius-lg); background: var(--bg-surface); color: var(--text-primary); padding: 20px; width: min(380px, calc(100vw - 32px)); margin: auto; }
+.ps-dlg::backdrop { background: rgba(0, 0, 0, .45); }
+.ps-dlg form { display: grid; gap: 14px; }
+.ps-dlg h3 { margin: 0; font-size: 17px; }
+.ps-dlg label { display: grid; gap: 6px; font-size: 13px; }
+.ps-dlg [hidden] { display: none; }
+.ps-dlg select { background: var(--bg-input); color: var(--text-primary); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 9px; font: inherit; font-size: 14px; }
+
+@media (max-width: 860px) {
+  .ps { height: auto; min-height: 0; }
+  .ps-main { display: flex; flex-direction: column; }
+  .ps-stage { height: 44dvh; flex: none; position: sticky; top: 0; z-index: 2; } /* vẫn thấy ảnh khi cuộn bảng chỉnh */
+  .ps-side { overflow: visible; }
+  .ps-name { max-width: 130px; }
+}
