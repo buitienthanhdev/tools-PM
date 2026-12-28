@@ -411,13 +411,13 @@ def api_gpu_release():
 
 @bp.route("/api/gpu/processes")
 def api_gpu_processes():
-    """Admin (chặn ở core.auth._ADMIN_PREFIX): mọi tiến trình đang giữ VRAM, kể cả ngoài ZEROXAI."""
+    """Admin (chặn ở core.auth._ADMIN_PREFIX): tiến trình của PM Tools (và Ollama) đang giữ VRAM."""
     return jsonify({"processes": gpu_procs.list_processes()})
 
 
 @bp.route("/api/gpu/processes/kill", methods=["POST"])
 def api_gpu_process_kill():
-    """Admin: buộc tắt ngay một tiến trình, không hỏi lại, kể cả khi đang có tác vụ chạy."""
+    """Admin: buộc tắt ngay một tiến trình của PM Tools, không hỏi lại, kể cả khi đang có tác vụ chạy."""
     data = request.get_json(silent=True) or {}
     try:
         pid, created = int(data["pid"]), float(data["created"])

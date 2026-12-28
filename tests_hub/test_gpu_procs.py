@@ -1,12 +1,13 @@
 """Bảng tiến trình chiếm GPU ở trang Tình trạng máy: chỉ admin, buộc tắt không hỏi lại."""
 
+import os
 import subprocess
 import sys
 
 import psutil
 import pytest
 
-from core import auth, gpu, gpu_procs
+from core import auth, config, gpu, gpu_procs
 
 URL = "/api/gpu/processes"
 
@@ -39,7 +40,7 @@ def test_admin_kills_even_while_gpu_is_busy(client, victim, monkeypatch):
     created = psutil.Process(victim.pid).create_time()
     monkeypatch.setattr(gpu_procs, "_vram_by_pid", lambda: {victim.pid: 5 * 1048576, 99999999: 1})
     rows = client.get(URL).get_json()["processes"]
-    assert [(r["pid"], r["vram_mb"], r["critical"]) for r in rows] == [(victim.pid, 5.0, False)]
+    assert [(r["pid"], r["vram_mb"]) for r in rows] == [(victim.pid, 5.0)]
     assert client.post(f"{URL}/kill", json={"pid": victim.pid}).status_code == 400
     assert client.post(f"{URL}/kill", json={"pid": victim.pid, "created": created - 100}).status_code == 404  # PID bị cấp lại
     assert victim.poll() is None
@@ -49,19 +50,37 @@ def test_admin_kills_even_while_gpu_is_busy(client, victim, monkeypatch):
     assert client.post(f"{URL}/kill", json={"pid": victim.pid, "created": created}).status_code == 404
 
 
-def test_windows_core_process_is_refused(monkeypatch):
-    class Fake:
-        def __init__(self, pid):
-            pass
+def test_only_pm_tools_processes(client, victim, monkeypatch):
+    """Chương trình khác trên Windows không hiện trong bảng và không tắt được, dù gọi thẳng API."""
+    monkeypatch.setattr(auth, "real_admin", lambda: True)
+    monkeypatch.setattr(gpu_procs, "_family", lambda: set())  # coi như không phải tiến trình con của Hub
+    monkeypatch.setattr(gpu_procs, "_HOMES", ("/khong-co/",))
+    monkeypatch.setattr(gpu_procs, "_vram_by_pid", lambda: {victim.pid: 1048576})
+    body = {"pid": victim.pid, "created": psutil.Process(victim.pid).create_time()}
+    assert client.get(URL).get_json()["processes"] == []
+    assert client.post(f"{URL}/kill", json=body).status_code == 403
+    assert victim.poll() is None
 
-        def create_time(self):
-            return 1.0
 
-        def name(self):
-            return "csrss.exe"
+@pytest.mark.parametrize("exe, args, expected", [
+    ("{hub}/.venv/python", [], True),
+    ("/usr/python", ["{hub}/core/gpu_worker_main.py", "ocr"], True),  # worker sót lại sau khi Hub khởi động lại
+    ("{hub}/../venvs/video/python", ["rve.py"], True),
+    ("/apps/Ollama/lib/ollama/llama-server", [], True),
+    ("/apps/ComfyUI/python", ["ComfyUI/main.py"], False),
+    ("{hub}-khac/python", [], False),
+    ("/apps/chrome", [], False),
+])
+def test_managed_rule(exe, args, expected):
+    fix = lambda s: os.path.normpath(s.replace("{hub}", config.BASE_DIR))  # noqa: E731
 
-        def kill(self):
-            raise AssertionError("không được tắt")
+    class P:
+        pid = -1
 
-    monkeypatch.setattr(gpu_procs.psutil, "Process", Fake)
-    assert gpu_procs.kill(1860, 1.0)[2] == 403
+        def exe(self):
+            return fix(exe)
+
+        def cmdline(self):
+            return [fix(exe), *map(fix, args)]
+
+    assert gpu_procs._managed(P(), set()) is expected
