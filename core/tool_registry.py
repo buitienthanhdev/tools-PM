@@ -9,7 +9,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import uuid
@@ -90,6 +89,7 @@ def _resolve_file_from_ctx(ctx: dict, file_id=None, kind=None):
 # ── Tool 1: Image AI (Upscale / Background / Denoise / Deblur / Colorize / Face Restore) ──
 def _tool_image_process(args: dict, ctx: dict):
     from PIL import Image
+
     from routes import image as img_route
 
     op = str(args.get("operation") or "upscale").lower().strip()
@@ -153,6 +153,7 @@ def _tool_image_process(args: dict, ctx: dict):
             elif op == "face_restore":
                 import cv2
                 import numpy as np
+
                 from modules.image_ai import face_restore
 
                 with Image.open(src_path) as s_im:
@@ -224,7 +225,13 @@ def _tool_whisper_transcribe(args: dict, ctx: dict):
 # ── Tool 3: Video Workspace GPU Enhance / FPS Interpolation ───
 def _tool_video_enhance(args: dict, ctx: dict):
     import shutil
-    from modules.video_workspace import db as vdb, models as vmodels, pipeline as vpipe, probe as vprobe, settings as vsettings, worker as vworker
+
+    from modules.video_workspace import db as vdb
+    from modules.video_workspace import models as vmodels
+    from modules.video_workspace import pipeline as vpipe
+    from modules.video_workspace import probe as vprobe
+    from modules.video_workspace import settings as vsettings
+    from modules.video_workspace import worker as vworker
 
     fid_arg = str(args.get("file_id") or "").strip()
     if fid_arg and not fid_arg.startswith("$") and fid_arg not in {f.get("id") for f in (ctx.get("all_files") or [])}:
@@ -565,6 +572,7 @@ def _tool_image_inspect(args: dict, ctx: dict):
 def _tool_voxcpm_speak(args: dict, ctx: dict):
     import numpy as np
     import soundfile as sf
+
     from routes import speech as speech_route
 
     raw_speech = _resolve_text_from_ctx(ctx, args.get("text"))
@@ -1031,7 +1039,7 @@ def _tool_memory_recall_chats(args: dict, ctx: dict):
 
 # ── Tool 21c: Hẹn lịch tác vụ tự động từ khung chat (giai đoạn 2) ──
 def _tool_automation_schedule(args: dict, ctx: dict):
-    from core import automation_runner, memory_store
+    from core import automation_runner
 
     udir, user = ctx.get("user_dir"), ctx.get("user") or {}
     if not udir or not auth.is_account(user):  # khách/bot ẩn danh không được giữ GPU chạy định kỳ
@@ -1107,7 +1115,9 @@ def _tool_webdesigner_inspect_url(args: dict, ctx: dict):
     if not _is_safe_public_url(url):
         return {"ok": False, "error": "URL không hợp lệ hoặc thuộc mạng nội bộ không được phép truy cập."}
     try:
-        from core import netguard  # theo dõi redirect + chặn DNS rebinding (requests.get thẳng sẽ đi theo redirect vào mạng nội bộ)
+        from core import (
+            netguard,  # theo dõi redirect + chặn DNS rebinding (requests.get thẳng sẽ đi theo redirect vào mạng nội bộ)
+        )
 
         body, _ctype, _final = netguard.fetch(url, timeout=15, max_bytes=5 * 1024 * 1024,
                                               headers={"User-Agent": "Mozilla/5.0 (ZEROXAI WebDesigner Inspector/2.0)"})
@@ -1364,14 +1374,13 @@ def catalog_for_llm(user: dict) -> list:
     return out
 
 
+from core import briefing as _briefing  # noqa: E402
+from core import browser_tools as _browser_tools  # noqa: E402
+from core import data_analyst as _data_analyst  # noqa: E402
 from core import doc_tools as _doc_tools  # noqa: E402
 from core import excel_tools as _excel_tools  # noqa: E402
-
-from core import briefing as _briefing  # noqa: E402
-from core import data_analyst as _data_analyst  # noqa: E402
 from core import goals as _goals  # noqa: E402
 from core import knowledge as _knowledge  # noqa: E402
-from core import browser_tools as _browser_tools  # noqa: E402
 from core import mcp_client as _mcp_client  # noqa: E402
 from core import reach as _reach  # noqa: E402
 from core import recipes as _recipes  # noqa: E402

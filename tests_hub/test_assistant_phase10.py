@@ -59,8 +59,9 @@ def env(tmp_path, monkeypatch):
 # ── 1. Tiến trình hiện trực tiếp ──
 def test_analytics_does_not_buffer_streamed_responses():
     """after_request đo dung lượng phản hồi từng biến luồng SSE thành list → mọi bước dồn tới cuối mới hiện."""
-    import app as app_mod
     from flask import Response
+
+    import app as app_mod
 
     def gen():
         yield "event: step\ndata: {}\n\n"

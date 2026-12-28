@@ -3,8 +3,8 @@
 import uuid
 from pathlib import Path
 
-from core import pdf_toolkit, subtitles
 from core import jobs as _jobs
+from core import pdf_toolkit, subtitles
 
 
 def _file(ctx, fid, kind=None):
@@ -131,9 +131,7 @@ def _tool_doc_ask(args: dict, ctx: dict):
     ctx_txt = "\n\n".join(f"[{i + 1}] ({h['file_name']} · đoạn {h['chunk_idx'] + 1})\n{h['text']}" for i, h in enumerate(hits))
     if not args.get("retrieve_only"):
         try:
-            from core import llm
-
-            from core import config
+            from core import config, llm
 
             model = ctx.get("model") or config.get().get("models", {}).get("genreport")
             if model:

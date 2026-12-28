@@ -9,8 +9,8 @@ import time
 import traceback
 from pathlib import Path
 
-from werkzeug.exceptions import HTTPException
 from flask import Blueprint, Response, current_app, jsonify, request, send_from_directory
+from werkzeug.exceptions import HTTPException
 
 from core import analytics, assets, gpu
 from core import config as hubcfg
@@ -262,6 +262,7 @@ def _monitor_payload():
             return _monitor_cache["data"]
 
     import psutil
+
     from core.jobs import jobs as all_jobs
 
     if not _psutil_primed:
@@ -441,7 +442,6 @@ def api_health():
         import torch
 
         import whisper as wh
-
         from core import auth
 
         uptime = time.time() - SERVER_START_TIME

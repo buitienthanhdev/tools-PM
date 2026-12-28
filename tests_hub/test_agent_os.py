@@ -16,15 +16,16 @@ Verifies REAL execution (no mocks):
 
 import threading
 import time
+
 import pytest
 
 from core.agent_runtime import AgentRun
-from core.hybrid_workspaces import CodeWorkspaceEngine, FileLeaseConflictError, _is_safe_public_url
 from core.event_bus import RunEventBus
+from core.hybrid_workspaces import CodeWorkspaceEngine, FileLeaseConflictError, _is_safe_public_url
 from tests_hub.test_workspace_api import authed_client, flask_app  # noqa: F401  (shared fixtures)
 
 
-def test_at01_to_at06_and_at13_full_hybrid_build_run(tmp_path, flask_app):
+def test_at01_to_at06_and_at13_full_hybrid_build_run(tmp_path, flask_app):  # noqa: F811
     """AT-01..AT-06 + AT-13: Full multi-agent build run across Canvas, Code & Real Playwright Browser."""
     updated_projects = []
     created_artifacts = []
@@ -109,7 +110,7 @@ def test_at09_concurrent_file_lease_conflict_control(tmp_path):
     assert rec["operation"] == "updated" and "-<h1>A</h1>" in rec["diff"] and "+<h1>B</h1>" in rec["diff"]
 
 
-def test_at10_failure_recovery_and_human_approval(tmp_path, flask_app):
+def test_at10_failure_recovery_and_human_approval(tmp_path, flask_app):  # noqa: F811
     """AT-10 + Governance Approval: Forced task failure retries and recovers; approval gate pauses until approved."""
     run = AgentRun(
         run_id="run_at_recover",
@@ -150,7 +151,7 @@ def test_at10_failure_recovery_and_human_approval(tmp_path, flask_app):
     assert audit_task["retryCount"] == 1 and audit_task["status"] == "completed"
 
 
-def test_at12_api_open_access_cross_project_and_ssrf(flask_app, authed_client):
+def test_at12_api_open_access_cross_project_and_ssrf(flask_app, authed_client):  # noqa: F811
     """AT-12: Anonymous AI/bot access allowed without login, cross-project rejected, SSRF URLs blocked."""
     anon = flask_app.test_client()
     assert anon.get("/api/agent-os/runs").status_code == 200

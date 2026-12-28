@@ -7,10 +7,10 @@ Nạp văn bản → làm sạch + tách theo Chương/Mục/Điều/Khoản →
 Dưới ngưỡng tương đồng thì nói thẳng "chưa có căn cứ" thay vì để AI đoán.
 """
 
+import datetime
 import hashlib
 import json
 import os
-import datetime
 import re
 import threading
 import time

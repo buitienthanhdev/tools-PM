@@ -136,10 +136,10 @@ for _bp in (
 
 # Accounting AI (/accounting): chỉ gắn khi được bật (data/config.json "accounting.enabled" hoặc PM_ACCOUNTING=1)
 from modules.accounting import settings as accounting_settings  # noqa: E402
-from modules.video_workspace import settings as video_settings  # noqa: E402
 from modules.trading import settings as trading_settings  # noqa: E402
-from modules.worldview import settings as worldview_settings  # noqa: E402
+from modules.video_workspace import settings as video_settings  # noqa: E402
 from modules.webdesigner import settings as webdesigner_settings  # noqa: E402
+from modules.worldview import settings as worldview_settings  # noqa: E402
 
 app.config["FEATURES"] = {"accounting": bool(accounting_settings.get()["enabled"]),
                           "video": bool(video_settings.get()["enabled"]),

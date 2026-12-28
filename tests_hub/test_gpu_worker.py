@@ -29,7 +29,8 @@ def test_worker_timeout(monkeypatch):
         with pytest.raises(gpu_worker.WorkerError, match="quá"):
             gpu_worker.run("whisper", {}, timeout=1)
     finally:
-        import os; os.remove(gpu_worker._MAIN)
+        import os
+        os.remove(gpu_worker._MAIN)
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="cần ffmpeg")
@@ -60,6 +61,7 @@ def test_idle_release_default_30s():
 
 def test_gpu_queue_cap(monkeypatch):
     import threading
+
     from core import config, gpu
     monkeypatch.setattr(config, "get", lambda: {**config.DEFAULTS, "gpu_max_waiting": 1} if hasattr(config, "DEFAULTS") else {"gpu_max_waiting": 1})
     started, stop = threading.Event(), threading.Event()
@@ -69,7 +71,9 @@ def test_gpu_queue_cap(monkeypatch):
             started.set()
             stop.wait(10)
 
-    t = threading.Thread(target=hold); t.start(); started.wait(5)
+    t = threading.Thread(target=hold)
+    t.start()
+    started.wait(5)
     try:
         # một tác vụ đang chờ → tác vụ thứ hai bị từ chối
         with gpu._meta:
@@ -80,7 +84,8 @@ def test_gpu_queue_cap(monkeypatch):
     finally:
         with gpu._meta:
             gpu._state["waiting"].remove("w1")
-        stop.set(); t.join()
+        stop.set()
+        t.join()
 
 
 def test_upload_quota(monkeypatch):

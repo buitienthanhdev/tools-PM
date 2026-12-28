@@ -6,7 +6,6 @@ không đọc được từ ảnh. Ngưỡng đã chỉnh trên Arial/Arial Bold
 Chữ nghiêng nhận họ phông bằng cách vẽ lại chính dòng chữ OCR bằng Times Italic / Arial Italic rồi so hình.
 """
 
-import os
 import re
 
 import numpy as np

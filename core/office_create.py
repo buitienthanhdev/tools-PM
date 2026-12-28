@@ -8,7 +8,9 @@ from pathlib import Path
 
 
 def _upload_dir():
-    from core import tool_registry  # nạp muộn (tránh import vòng); giữ một nguồn UPLOAD_DIR duy nhất với registry
+    from core import (
+        tool_registry,  # nạp muộn (tránh import vòng); giữ một nguồn UPLOAD_DIR duy nhất với registry
+    )
 
     return tool_registry.UPLOAD_DIR
 

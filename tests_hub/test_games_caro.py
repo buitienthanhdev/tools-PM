@@ -158,7 +158,8 @@ def test_undo_and_draw(client):
     code, t = make_room(client)
     play(client, code, t["X"], 7, 7)
     play(client, code, t["O"], 8, 8)
-    act = lambda who, **k: client.post(f"/api/games/caro/rooms/{code}/action", json={"token": t[who], **k})
+    def act(who, **k):
+        return client.post(f"/api/games/caro/rooms/{code}/action", json={"token": t[who], **k})
     act("X", action="undo")
     assert state(client, code)["pending"] == {"undo": "X"}
     act("O", action="undo_reply", accept=True)
@@ -302,7 +303,8 @@ def test_play_against_ai(client):
     x, y = s["moves"][0]
     assert play(client, code, tok, x + 1, y).status_code == 200
     s = wait_for(lambda: len((st := state(client, code, tok))["moves"]) == 3 and st)
-    act = lambda **k: client.post(f"/api/games/caro/rooms/{code}/action", json={"token": tok, **k}).get_json()
+    def act(**k):
+        return client.post(f"/api/games/caro/rooms/{code}/action", json={"token": tok, **k}).get_json()
     assert act(action="draw")["note"]  # máy từ chối hoà
     act(action="undo")  # máy cho đi lại ngay: bỏ nước của máy và của mình
     s = state(client, code, tok)

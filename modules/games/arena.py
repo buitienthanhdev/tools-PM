@@ -32,7 +32,7 @@ from flask import jsonify, request
 
 from core import config as hubcfg
 
-from . import api, caro
+from . import api
 
 PATH = os.path.join(hubcfg.DATA_DIR, "games", "arena.json")
 RULE, SIZE, OPENING, TIMER = "blocked", 15, "free", 30

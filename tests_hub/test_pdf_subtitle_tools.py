@@ -27,7 +27,8 @@ def test_parse_pages():
 
 def test_pdf_ops(tmp_path):
     a, b = str(tmp_path / "a.pdf"), str(tmp_path / "b.pdf")
-    _pdf(a, 3); _pdf(b, 2)
+    _pdf(a, 3)
+    _pdf(b, 2)
     assert pdf_toolkit.info(a)["pages"] == 3
     m = str(tmp_path / "m.pdf")
     assert pdf_toolkit.merge([a, b], m) == 5
@@ -85,7 +86,8 @@ def _id(up):
 
 def test_pdf_tool_end_to_end(client, tmp_path):
     a, b = str(tmp_path / "a.pdf"), str(tmp_path / "b.pdf")
-    _pdf(a, 3); _pdf(b, 2)
+    _pdf(a, 3)
+    _pdf(b, 2)
     ia, ib = _id(_upload(client, a, "a.pdf")), _id(_upload(client, b, "b.pdf"))
     r = client.post("/api/ai/invoke", json={"tool": "pdf.toolkit", "arguments": {"operation": "merge", "file_ids": [ia, ib]}}).get_json()
     assert r["ok"], r
@@ -119,7 +121,8 @@ def test_doc_ask_retrieval(client, tmp_path):
 def test_excel_analyze(client, tmp_path):
     import openpyxl
     p = str(tmp_path / "ban.xlsx")
-    wb = openpyxl.Workbook(); ws = wb.active
+    wb = openpyxl.Workbook()
+    ws = wb.active
     ws.append(["Khu vực", "Sản phẩm", "Doanh thu"])
     for r in [("Bắc", "A", 100), ("Bắc", "B", 50), ("Nam", "A", 300), ("Nam", "B", "20")]:
         ws.append(r)

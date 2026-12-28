@@ -222,7 +222,7 @@ def suite_catalog():
 
 
 def suite_quality():
-    from core import llm, gateway
+    from core import gateway, llm
 
     model = llm.resolve_model(config.get()["models"].get("legal"))
     used = gateway.route(model, [])

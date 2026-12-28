@@ -16,7 +16,22 @@ from pathlib import Path
 
 from flask import current_app
 
-from core import auth, brain, context_bus, data_analyst, experts, goals, knowledge, llm, memory_store, project_rag, reach, recipes, skills_loader, tool_registry
+from core import (
+    auth,
+    brain,
+    context_bus,
+    data_analyst,
+    experts,
+    goals,
+    knowledge,
+    llm,
+    memory_store,
+    project_rag,
+    reach,
+    recipes,
+    skills_loader,
+    tool_registry,
+)
 from core.jobs import UPLOAD_DIR
 
 LEGAL_KEYWORDS = (

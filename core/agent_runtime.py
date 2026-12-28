@@ -8,13 +8,13 @@ Executes real multi-agent project workflows with:
 - Failure detection, automatic retry/reassignment, Pause/Resume/Cancel, and Human Approvals
 """
 
-from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import json
-from pathlib import Path
 import re
 import threading
 import time
 import uuid
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from pathlib import Path
 
 from core import context_bus, llm, memory_store, project_rag, tool_registry
 from core.event_bus import RunEventBus

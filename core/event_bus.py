@@ -10,14 +10,14 @@ Every event has:
 - provenance ("live")
 """
 
-from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import queue
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
+from pathlib import Path
 
 SCHEMA_VERSION = "1.0"
 
