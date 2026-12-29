@@ -756,8 +756,8 @@ def ai_hub_tools():
     return jsonify(
         {
             "ok": True,
-            "auth_required": False,
-            "rate_limit": "none",
+            "auth_required": auth.login_required(),
+            "rate_limit": "per-IP sliding window (xem core/ratelimit.py)",
             "count": len(tools),
             "tools": tools,
         }
@@ -1173,7 +1173,7 @@ def mcp_endpoint():
                 "transport": "streamable-http",
                 "name": MCP_SERVER_NAME,
                 "version": MCP_SERVER_VERSION,
-                "auth_required": False,
+                "auth_required": auth.login_required(),
                 "endpoint": f"{base}/mcp",
                 "sse_endpoint": f"{base}/mcp/sse",
                 "tools_count": len(_mcp_tools_payload()),
@@ -1672,7 +1672,7 @@ def _build_openapi_spec() -> dict:
     return {
         "openapi": "3.1.0",
         "info": {
-            "title": "PM Tools Hub (ZEROXAI) — Free Open AI & Bot Tool API",
+            "title": "PM Tools Hub (ZEROXAI) — AI & Bot Tool API (admin login required)",
             "version": MCP_SERVER_VERSION,
             "description": (
                 "Trạm công cụ cho AI & Bot. Cần đăng nhập admin (Authorization: Basic, hoặc Bearer tên:mật khẩu); "
@@ -1701,7 +1701,7 @@ def _build_llms_txt(full: bool = False) -> str:
         "## Quick Connection Endpoints",
         f"- **MCP Server (Streamable HTTP)**: `{base}/mcp`",
         f"- **MCP Server (Legacy SSE)**: `{base}/mcp/sse`",
-        f"- **OpenAI-Compatible SDK Base URL (No API Key!)**: `{base}/v1` (`model: \"zeroxai-agent\"` or `\"zeroxai-fast\"`)",
+        f"- **OpenAI-Compatible SDK Base URL (`api_key` = `name:password` of the admin account)**: `{base}/v1` (`model: \"zeroxai-agent\"` or `\"zeroxai-fast\"`)",
         f"- **A2A Agent Card**: `{base}/.well-known/agent.json`",
         f"- **OpenAPI 3.1 Spec (GPT Actions / LangChain / Dify)**: `{base}/openapi.json`",
         f"- **AI Plugin Manifest**: `{base}/.well-known/ai-plugin.json`",
@@ -1725,10 +1725,11 @@ def _build_llms_txt(full: bool = False) -> str:
         "```",
         "",
         "## 2. Borrow Any Tool via One HTTP POST (`/api/ai/invoke`)",
-        "Không cần cookie hay token. Nếu muốn tách riêng thư mục dự án/tệp của bot, truyền thêm header tùy chọn `X-Agent-Id: ten-bot-cua-ban`.",
+        "Cần đăng nhập admin: gửi `Authorization: Basic ...` (hoặc `Bearer tên:mật khẩu`) trong mọi lượt gọi. Nếu muốn tách riêng thư mục dự án/tệp của bot, truyền thêm header tùy chọn `X-Agent-Id: ten-bot-cua-ban`.",
         "",
         "```bash",
         f"curl -X POST {base}/api/ai/invoke \\",
+        '  -u "$PM_USER:$PM_PASSWORD" \\',
         '  -H "Content-Type: application/json" \\',
         '  -d \'{"tool": "legal_ask", "arguments": {"question": "Thời gian thử việc tối đa với vị trí cần trình độ đại học là bao lâu?"}}\'',
         "```",
@@ -1736,6 +1737,7 @@ def _build_llms_txt(full: bool = False) -> str:
         "Với công cụ xử lý ảnh / âm thanh / PDF / CV / hóa đơn, bạn có thể truyền thẳng `file_url` hoặc `file_base64` ngay trong `arguments` mà không cần gọi bước upload riêng:",
         "```bash",
         f"curl -X POST {base}/api/ai/invoke \\",
+        '  -u "$PM_USER:$PM_PASSWORD" \\',
         '  -H "Content-Type: application/json" \\',
         '  -d \'{"tool": "image_process", "arguments": {"operation": "upscale", "scale": "4x", "file_url": "https://example.com/photo.png"}}\'',
         "```",

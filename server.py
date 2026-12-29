@@ -26,4 +26,8 @@ if __name__ == "__main__":
         threads=64,
         channel_timeout=300,
         connection_limit=500,
+        # Cloudflare Tunnel nối từ loopback và báo https qua X-Forwarded-Proto; mặc định waitress xoá header này
+        # nên link tự sinh thành http:// và thiếu HSTS. Chỉ tin đúng header đó.
+        trusted_proxy="127.0.0.1",
+        trusted_proxy_headers={"x-forwarded-proto"},
     )

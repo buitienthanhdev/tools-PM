@@ -66,7 +66,6 @@ export const photoStudioModule = {
   icon: '📷',
   category: 'Vision AI',
   description: 'Chỉnh màu, làm đẹp và trang điểm ảnh realtime, không phá huỷ ảnh gốc',
-  status: 'active',
 
   ...aiPanel,
 

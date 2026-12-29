@@ -32,6 +32,10 @@ def hub(tmp_path):
     analytics.init_app(app)
     app.register_blueprint(admin_analytics.bp)
 
+    @app.route("/api/ping")
+    def ping():
+        return jsonify({"ok": True})
+
     @app.route("/api/image/boom", methods=["POST"])
     def boom():
         raise RuntimeError("hỏng có chủ đích")
@@ -82,6 +86,7 @@ def test_tracking_end_to_end(hub):
     assert u.post("/api/image/boom", json={"secret_field": "NOI-DUNG-NHAY-CAM"}, headers=hdr).status_code == 500
     assert anon.get("/api/admin/analytics/overview").status_code == 403  # audit 2026-12-23: cần admin thật
     assert u.get("/api/admin/analytics/overview").status_code == 403
+    anon.get("/api/ping")  # watchdog gọi vài giây một lần: không ghi
     anon.get("/wp-login.php", headers={"CF-Connecting-IP": "198.51.100.66"})  # máy quét: SPA trả 200 nhưng vẫn phải ghi
     analytics.flush()
 
@@ -107,6 +112,8 @@ def test_tracking_end_to_end(hub):
     assert {"page", "fail", "event", "error"} <= types and d["stats"]["pageviews"] == 1
     # Nhật ký thô có lọc + CSV
     lg = admin.get("/api/admin/analytics/log?kind=requests&range=24h&status=5xx").json
+    paths = {r["path"] for r in admin.get("/api/admin/analytics/log?kind=requests&range=24h").json["rows"]}
+    assert "/api/image/boom" in paths and "/api/ping" not in paths
     assert len(lg["rows"]) == 1 and lg["rows"][0]["path"] == "/api/image/boom" and lg["rows"][0]["error"] == "RuntimeError"
     csv_ = admin.get("/api/admin/analytics/export.csv?kind=events&range=24h")
     assert csv_.status_code == 200 and "login_fail" in csv_.get_data(as_text=True)

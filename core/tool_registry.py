@@ -120,7 +120,7 @@ def _tool_image_process(args: dict, ctx: dict):
         tmp_out = Path(UPLOAD_DIR) / f"ws_tmp_{fid}.png"
         cmd = [str(exe), "-i", str(src_path), "-o", str(tmp_out), "-n", "realesrgan-x4plus", "-s", "4", "-f", "png", "-m", str(models_dir)]
         with gpu.task(f"image:zeroxai:{fid}", "esrgan"):
-            proc = subprocess.run(cmd, cwd=str(exe.parent), capture_output=True, text=True, timeout=600,
+            proc = subprocess.run(cmd, cwd=str(exe.parent), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if proc.returncode != 0 or not tmp_out.is_file():
             return {"ok": False, "error": f"Real-ESRGAN lỗi: {(proc.stderr or proc.stdout or '')[:220]}"}

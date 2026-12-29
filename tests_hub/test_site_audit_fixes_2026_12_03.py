@@ -104,6 +104,35 @@ def test_security_headers(clients):
     assert https.headers["Strict-Transport-Security"] == "max-age=15552000"
 
 
+def test_waitress_keeps_https_from_the_tunnel(clients, monkeypatch):
+    """The test client skips waitress, which drops X-Forwarded-Proto unless server.py trusts the tunnel."""
+    import http.client
+    import runpy
+    import threading
+
+    import waitress
+
+    kw = {}
+    monkeypatch.setattr(waitress, "serve", lambda app, **k: kw.update(k, app=app))
+    runpy.run_path(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server.py"), run_name="__main__")
+    srv = waitress.create_server(kw.pop("app"), **{**kw, "listen": "127.0.0.1:0", "threads": 2})
+    threading.Thread(target=srv.run, daemon=True).start()
+
+    def get(headers):
+        c = http.client.HTTPConnection("127.0.0.1", srv.effective_port, timeout=20)
+        c.request("GET", "/llms.txt", headers={"Host": "sonxit.io.vn", **headers})
+        r = c.getresponse()
+        return r, r.read().decode()
+
+    try:
+        r, body = get({"X-Forwarded-Proto": "https"})
+        assert r.getheader("Strict-Transport-Security") and "https://sonxit.io.vn/mcp" in body and "http://sonxit" not in body
+        r, body = get({})
+        assert r.getheader("Strict-Transport-Security") is None and "http://sonxit.io.vn/mcp" in body
+    finally:
+        srv.close()
+
+
 # ── E-1 / E-2 ───────────────────────────────────────────────────────────────────────────────────────────────
 def test_robots_and_sitemap_are_real_files(clients):
     robots = clients["guest"].get("/robots.txt")

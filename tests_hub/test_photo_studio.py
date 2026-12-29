@@ -47,7 +47,10 @@ def browser():
         def log_message(self, *a):
             pass
 
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(H, directory=str(STATIC)))
+    class Srv(http.server.ThreadingHTTPServer):
+        request_queue_size = 128  # mặc định 5: máy bận thì trình duyệt bị từ chối kết nối ("Failed to fetch")
+
+    srv = Srv(("127.0.0.1", 0), functools.partial(H, directory=str(STATIC)))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     with sync_api.sync_playwright() as p:
         try:

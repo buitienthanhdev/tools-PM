@@ -60,6 +60,7 @@ def test_discovery_endpoints_llms_openapi_wellknown_robots(client):
     assert llms.status_code == 200
     txt = llms.get_data(as_text=True)
     assert "/mcp" in txt and "/api/ai/invoke" in txt and "legal_ask" in txt
+    assert "No API Key" not in txt and "Không cần cookie" not in txt and txt.count("curl -X POST") == txt.count('-u "$PM_USER')
 
     llms_full = client.get("/llms-full.txt")
     assert llms_full.status_code == 200 and "inputSchema" in llms_full.get_data(as_text=True)
