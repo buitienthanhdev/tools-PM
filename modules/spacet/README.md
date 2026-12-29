@@ -37,6 +37,13 @@ Trình duyệt ─► sonxit.io.vn/SpaceT   (Flask hub :5000, static/modules/spa
 - Muốn xem bản gốc: thêm `?lang=en` vào URL.
 - Không dịch: logo "GOD'S EYE VIEW", tên icon Material Symbols, lệnh giọng nói (trợ lý chỉ nghe tiếng Anh).
 
+## Đăng nhập
+
+Chỉ admin đã đăng nhập ở hub mới vào được, không có form đăng nhập riêng. Khách chưa có phép vào được `gateway.mjs` chuyển tới
+`sonxit.io.vn/api/spacet/open`; hub kiểm phiên của mình rồi trả lại vé ký 1 phút, gateway đổi vé lấy cookie 12 giờ.
+Đăng xuất ở hub thì cookie này còn hiệu lực tới khi hết 12 giờ. Khoá ký dẫn xuất từ `secret.key` của hub; không đọc được khoá thì đóng cửa.
+Yêu cầu từ chính máy này (Host loopback, không có header Cloudflare) được miễn, để watchdog kiểm tra sức khoẻ.
+
 ## Chạy thủ công
 
 ```powershell

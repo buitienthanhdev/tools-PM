@@ -42,7 +42,7 @@ def test_every_service_route_is_closed_without_login(client):
             if res.status_code != 401 or (res.get_json(silent=True) or {}).get("code") != "login_required":
                 opened.add(str(r))
     services = {p for p in opened if not p.startswith(("/api/auth/", "/api/track/", "/.well-known/"))}
-    assert services == {"/", "/<path:path>", "/uploads/<path:filename>", "/wd-preview/<token>/<path:name>", "/openapi.json",
+    assert services == {"/", "/<path:path>", "/uploads/<path:filename>", "/api/spacet/open", "/wd-preview/<token>/<path:name>", "/openapi.json",
                         "/llms.txt", "/llms-full.txt", "/api/ping", "/api/health"} & {str(r) for r in app.url_map.iter_rules()}
 
 

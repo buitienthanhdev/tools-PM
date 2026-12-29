@@ -9,12 +9,17 @@
  * files long cache lifetimes so repeat visits load from disk, and adds the
  * Vietnamese UI layer (i18n/) to every HTML page.
  *
+ * Only the hub's signed-in admin gets in. A visitor without a pass is sent to
+ * the hub, which (using its own session) sends them back with a one-minute
+ * signed ticket; the ticket is exchanged here for a 12-hour cookie.
+ *
  *   cloudflared -> 127.0.0.1:4174 (this file) -> 127.0.0.1:4173 (vite preview)
  */
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const I18N_DIR = fileURLToPath(new URL('./i18n/', import.meta.url));
@@ -69,17 +74,86 @@ function isBlocked(rawUrl) {
   );
 }
 
+// ── Admin gate ────────────────────────────────────────────────────────────
+const HUB_OPEN_URL = process.env.SPACET_HUB_OPEN_URL || 'https://sonxit.io.vn/api/spacet/open';
+// The hub's signing key (core/auth.py); both processes run on this machine.
+const SECRET_PATH = process.env.PM_SECRET_PATH || path.join(process.env.LOCALAPPDATA || '', 'ZEROXAI', 'secret.key');
+const PASS_COOKIE = '__Host-spacet';
+const PASS_SECONDS = 12 * 3600;
+
+/** "<expiry>.<hmac>", the same format as routes/system.py spacet_open. */
+function sign(kind, expires) {
+  const secret = fs.readFileSync(SECRET_PATH, 'utf8').trim();
+  if (!secret) throw new Error('empty hub secret');
+  const key = crypto.createHmac('sha256', secret).update('spacet-gate').digest();
+  return `${expires}.${crypto.createHmac('sha256', key).update(`${kind}|${expires}`).digest('hex')}`;
+}
+
+function isValid(kind, value) {
+  const expires = Number(String(value || '').split('.')[0]);
+  if (!Number.isInteger(expires) || expires * 1000 < Date.now()) return false;
+  try {
+    const given = Buffer.from(String(value));
+    const wanted = Buffer.from(sign(kind, expires));
+    return given.length === wanted.length && crypto.timingSafeEqual(given, wanted);
+  } catch {
+    return false; // no readable key: stay closed
+  }
+}
+
+/** The watchdog and hub health checks on this machine; tunnel traffic always carries Cloudflare headers. */
+function isLocal(req) {
+  return /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '') &&
+    !Object.keys(req.headers).some((name) => name.startsWith('cf-') || name.startsWith('x-forwarded-'));
+}
+
+function passCookie(req) {
+  const found = String(req.headers.cookie || '').split(';').map((c) => c.trim()).find((c) => c.startsWith(`${PASS_COOKIE}=`));
+  return found ? found.slice(PASS_COOKIE.length + 1) : '';
+}
+
+/** Answers requests that may not go further. Returns true when it did. */
+function gate(req, res) {
+  const url = new URL(req.url, 'http://gateway');
+  if (req.method === 'GET' && url.pathname === '/hub-login') {
+    if (!isValid('ticket', url.searchParams.get('t'))) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+      res.end('Liên kết đăng nhập đã hết hạn. Hãy mở lại SpaceT từ sonxit.io.vn.');
+      return true;
+    }
+    const pass = sign('pass', Math.floor(Date.now() / 1000) + PASS_SECONDS);
+    res.writeHead(302, {
+      location: '/',
+      'set-cookie': `${PASS_COOKIE}=${pass}; Path=/; Max-Age=${PASS_SECONDS}; Secure; HttpOnly; SameSite=Lax`,
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+    });
+    res.end();
+    return true;
+  }
+  if (isLocal(req) || isValid('pass', passCookie(req))) return false;
+  if (req.method === 'GET' && /text\/html/i.test(req.headers.accept || '')) {
+    res.writeHead(302, { location: HUB_OPEN_URL, 'cache-control': 'no-store' });
+    res.end();
+  } else {
+    res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+    res.end('Login required');
+  }
+  return true;
+}
+
 // Only the hub may frame the app (the app itself sends frame-ancestors 'none').
 const FRAME_ANCESTORS = process.env.SPACET_FRAME_ANCESTORS || 'https://sonxit.io.vn';
 const STATIC_EXTENSIONS = /\.(?:js|css|wasm|glb|gltf|svg|png|jpe?g|webp|gif|ico|woff2?|json|xml)$/;
-const ONE_DAY = 'public, max-age=86400';
-const ONE_WEEK = 'public, max-age=604800';
-const ONE_YEAR = 'public, max-age=31536000, immutable';
+// private: Cloudflare's edge must not hand these to visitors who did not pass the gate
+const ONE_DAY = 'private, max-age=86400';
+const ONE_WEEK = 'private, max-age=604800';
+const ONE_YEAR = 'private, max-age=31536000, immutable';
 
 // Reuse sockets to the preview server instead of reconnecting for every asset.
 const upstreamAgent = new http.Agent({ keepAlive: true, maxSockets: 128 });
 
-/** How long the browser and Cloudflare's edge may keep a static response. */
+/** How long the browser may keep a static response. */
 function cacheControlFor(rawUrl) {
   const path = normalizePath(rawUrl);
   if (path === null || path.startsWith('/api/')) return null;
@@ -177,6 +251,7 @@ const isHtmlResponse = (upstreamRes) =>
   upstreamRes.statusCode === 200 && /text\/html/i.test(upstreamRes.headers['content-type'] || '');
 
 const server = http.createServer((req, res) => {
+  if (gate(req, res)) return;
   if (!ALLOWED_METHODS.has(req.method) || isBlocked(req.url)) {
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
@@ -190,6 +265,7 @@ const server = http.createServer((req, res) => {
   // Uncompressed upstream bodies, so HTML can be rewritten; Cloudflare compresses at the edge.
   const headers = { ...req.headers };
   delete headers['accept-encoding'];
+  delete headers.cookie; // only the gate's own pass, the app has no use for it
   if (requestPath === '/' || (requestPath || '').endsWith('.html')) {
     delete headers['if-none-match'];
     delete headers['if-modified-since'];
