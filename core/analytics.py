@@ -79,7 +79,7 @@ MODULE_PREFIX = [
     ("/api/admin", "admin"), ("/api/job", "jobs"), ("/api/export", "export"), ("/uploads", "uploads"),
 ]
 PAGE_MODULE = {"/whisper": "whisper", "/voxcpm": "voxcpm", "/image": "image", "/genreport": "genreport", "/legal": "legal",
-               "/spacet": "spacet", "/reviewingcv": "reviewingcv", "/accounting": "accounting", "/admin": "admin",
+               "/reviewingcv": "reviewingcv", "/accounting": "accounting", "/admin": "admin",
                "/video": "video", "/trading": "trading", "/5-phut-chuyen-the-gioi": "worldview", "/web-designer": "webdesigner", "/photo-studio": "photo_studio", "/ai-hub": "ai_hub", "/login": "auth", "/": "catalog"}
 
 

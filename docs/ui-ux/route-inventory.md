@@ -11,7 +11,6 @@
 | `/Image` | `image` | Active + Perm | Project-based AI image upscale, restore & bg remove |
 | `/genreport` | `genreport` | Active + Perm | Technical progress report generator (.docx) |
 | `/legal` | `legal` | Active + Perm | Vietnamese legal RAG assistant |
-| `/SpaceT` | `spacet` | Active + Perm | Real-time 3D globe (God's Eye View iframe/gateway) |
 | `/reviewingCV` | `reviewingcv` | Active + Perm | CV/JD matching & ATS line-by-line review |
 | `/accounting` | `accounting` | Active + Perm + Flag | Vietnamese AI accounting & document reconciliation |
 | `/video` | `video` | Active + Perm + Flag | GPU video enhancement & FPS interpolation |

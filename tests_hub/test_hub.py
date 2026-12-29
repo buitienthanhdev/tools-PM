@@ -195,7 +195,6 @@ def test_tools_health_shape(app):
         "genreport",
         "legal",
         "reviewingcv",
-        "spacet",
     } <= set(h["tools"])
     from routes import image
 

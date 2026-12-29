@@ -24,7 +24,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import analytics, config, gpu_switch
 
-MODULES = ["whisper", "voxcpm", "image", "genreport", "legal", "spacet", "reviewingcv", "accounting", "video", "trading", "worldview", "webdesigner"]
+MODULES = ["whisper", "voxcpm", "image", "genreport", "legal", "reviewingcv", "accounting", "video", "trading", "worldview", "webdesigner"]
 # Công cụ xử lý dữ liệu nhạy cảm: không tự cấp khi auto_approve, admin phải cấp riêng
 SENSITIVE_MODULES = {"accounting", "video", "webdesigner"}  # không tự cấp khi đăng ký (video chiếm GPU; webdesigner mở URL bất kỳ bằng trình duyệt máy chủ)
 USERS_PATH = os.path.join(config.DATA_DIR, "users.json")
@@ -308,8 +308,7 @@ _PREFIX_MODULE = [
 # it exposed the server's hardware, loaded models, job queue and uptime to anyone)
 _PUBLIC = ("/api/auth/", "/api/track/")
 # Vỏ trang web (HTML/JS/CSS, gồm trang đăng nhập), tài liệu mô tả API, và link tệp/bản xem trước đã có chữ ký hoặc token riêng
-_PUBLIC_ENDPOINTS = {"system.spacet_open",  # tự kiểm admin, chưa đăng nhập thì chuyển tới trang đăng nhập
-                     "system.serve_spa", "system.serve_uploads", "webdesigner_preview.preview", "ai_hub.openapi_spec",
+_PUBLIC_ENDPOINTS = {"system.serve_spa", "system.serve_uploads", "webdesigner_preview.preview", "ai_hub.openapi_spec",
                      "ai_hub.llms_txt", "ai_hub.llms_full_txt", "ai_hub.well_known_a2a_agent", "ai_hub.well_known_ai_plugin",
                      "ai_hub.well_known_mcp"}
 LOGIN_HINT = ("Cần đăng nhập tài khoản admin. Trên web: mở /login. Bot/API: gửi header 'Authorization: Basic base64(tên:mật khẩu)' "

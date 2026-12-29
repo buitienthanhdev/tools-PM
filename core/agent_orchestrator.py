@@ -343,7 +343,6 @@ def _detect_fast_plan(prompt: str, attachments: list, ctx: dict):
             (("voxcpm", "giọng nói", "tts"), "voxcpm", "VoxCPM Voice AI", "/VoxCPM"),
             (("genreport", "báo cáo tiến độ"), "genreport", "Báo Cáo Tiến Độ (GenReport)", "/genreport"),
             (("pháp luật", "legal"), "legal", "AI Tư vấn pháp luật", "/legal"),
-            (("spacet", "địa cầu"), "spacet", "SpaceT", "/SpaceT"),
             (("reviewing cv", "chấm cv"), "reviewingcv", "Reviewing CV", "/reviewingCV"),
             (("kế toán", "accounting"), "accounting", "Kế toán AI", "/accounting"),
             (("video workspace", "nâng cấp video"), "video", "Video Workspace", "/video"),

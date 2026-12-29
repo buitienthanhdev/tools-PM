@@ -677,12 +677,10 @@
   gap: 16px;
 }
 
-/* Full-bleed modules (SpaceT, Chat) */
-.route-spacet .workspace-container,
+/* Full-bleed modules (Chat) */
 .route-chat .workspace-container {
   padding: 0;
 }
-.route-spacet .workspace-content,
 .route-chat .workspace-content {
   max-width: none;
   height: 100%;

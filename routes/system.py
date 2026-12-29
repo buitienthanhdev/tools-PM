@@ -48,16 +48,6 @@ def _tools_health():
             "ok": st["ok"],
             "detail": st.get("error") or f"AI local: {st['model']}",
         }
-    try:
-        import urllib.request
-
-        urllib.request.urlopen("http://127.0.0.1:4174/", timeout=3)
-        out["spacet"] = {"ok": True, "detail": "cổng SpaceT đang chạy"}
-    except Exception as e:
-        out["spacet"] = {
-            "ok": False,
-            "detail": f"cổng SpaceT không phản hồi ({type(e).__name__})",
-        }
     if current_app.config.get("FEATURES", {}).get("accounting"):
         from modules.accounting import health as accounting_health
 
@@ -98,7 +88,6 @@ def _infer_module_id(text: str):
         ("image", "image"),
         ("genreport", "genreport"),
         ("legal", "legal"),
-        ("spacet", "spacet"),
         ("cv", "reviewingcv"),
         ("reviewingcv", "reviewingcv"),
         ("accounting", "accounting"),
@@ -397,25 +386,6 @@ def _monitor_payload():
     return payload
 
 
-@bp.route("/api/spacet/open")
-def spacet_open():
-    """SpaceT chạy ở tên miền phụ, không thấy phiên của hub: admin đã đăng nhập được cấp vé ký 1 phút để vào
-    (modules/spacet/gateway.mjs kiểm vé); chưa đăng nhập thì về /SpaceT, trang này tự hiện form đăng nhập."""
-    import hashlib
-    import hmac
-
-    from flask import redirect
-
-    from core import auth
-
-    if not auth.real_admin():
-        return redirect("/SpaceT")
-    key = hmac.new(auth.secret_key().encode(), b"spacet-gate", hashlib.sha256).digest()
-    exp = int(time.time()) + 60
-    sig = hmac.new(key, f"ticket|{exp}".encode(), hashlib.sha256).hexdigest()
-    return redirect(f"https://spacet.sonxit.io.vn/hub-login?t={exp}.{sig}")
-
-
 @bp.route("/api/gpu/release", methods=["POST"])
 def api_gpu_release():
     """Admin: nhả mọi model khỏi VRAM ngay (không chờ hết thời gian rảnh)."""
@@ -505,7 +475,6 @@ def api_health():
                     "image",
                     "genreport",
                     "legal",
-                    "spacet",
                     "reviewingcv",
                 ]
                 + (["accounting"] if current_app.config.get("FEATURES", {}).get("accounting") else [])

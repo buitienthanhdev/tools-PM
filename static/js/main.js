@@ -96,10 +96,6 @@ const legalModule = lazyModule(
   { id: 'legal', name: 'AI Tư vấn pháp luật', route: '/legal', icon: '⚖️', category: 'Legal AI', status: 'active',
     description: 'Hỏi đáp pháp luật bằng AI — trả lời có căn cứ điều luật, thân thiện và đầy đủ.' },
   () => import('../modules/legal/legalModule.js').then((m) => m.legalModule));
-const spacetModule = lazyModule(
-  { id: 'spacet', name: 'SpaceT', route: '/SpaceT', icon: '🌐', category: 'Geospatial', status: 'active',
-    description: "Quả địa cầu 3D thời gian thực: máy bay, vệ tinh, động đất, thời tiết (God's Eye View)." },
-  () => import('../modules/spacet/spacetModule.js').then((m) => m.spacetModule));
 const reviewingcvModule = lazyModule(
   { id: 'reviewingcv', name: 'Reviewing CV', route: '/reviewingCV', icon: '📄', category: 'Career AI', status: 'active',
     description: 'Chấm CV theo tin tuyển dụng: điểm phù hợp, ATS, đề xuất sửa từng dòng (bộ quy tắc ai-job-search).' },
@@ -274,7 +270,6 @@ async function boot() {
   moduleRegistry.register(photoStudioModule);
   moduleRegistry.register(genreportModule);
   moduleRegistry.register(legalModule);
-  moduleRegistry.register(spacetModule);
   moduleRegistry.register(reviewingcvModule);
   moduleRegistry.register(aiHubModule);
   moduleRegistry.register(adminModule);

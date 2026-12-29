@@ -9,7 +9,6 @@ Bộ công cụ AI chạy trên máy chủ GPU riêng, phục vụ tại `https:
 | Nét Ảnh AI | `/Image` | Real-ESRGAN ncnn-vulkan (`modules/image_enhancer/bin`) |
 | Báo cáo tiến độ | `/genreport` | Ollama (`models.genreport`) + mẫu Word |
 | AI Tư vấn pháp luật | `/legal` | RAG lai: BM25 + vector (Ollama) → AI local trả lời có đánh số căn cứ |
-| SpaceT | `/SpaceT` | God's Eye View (cổng riêng + tunnel riêng, xem `modules/spacet/README.md`) |
 | Reviewing CV | `/reviewingCV` | Ollama (`models.cv`) + quy tắc ai-job-search |
 
 ## Cấu trúc
@@ -17,12 +16,12 @@ Bộ công cụ AI chạy trên máy chủ GPU riêng, phục vụ tại `https:
 ```
 app.py            khởi tạo Flask, gắn blueprint
 server.py         chạy production (waitress, 127.0.0.1:5000)
-watchdog.py       giám sát server + tunnel + SpaceT
+watchdog.py       giám sát server + tunnel
 core/             config, auth (tài khoản/phân quyền), gpu (hàng đợi GPU), jobs, llm (Ollama), voxengine
 routes/           speech (whisper+vox), image, genreport, jobs, system (health, uploads, SPA)
 whisper/          mã Whisper (từ openai/whisper, MIT) đã tích hợp vào dự án
 voxcpm/           mã VoxCPM (từ openbmb/VoxCPM, Apache-2.0) đã tích hợp vào dự án
-modules/          legal_rag, reviewingcv, spacet, image_ai, image_enhancer
+modules/          legal_rag, reviewingcv, image_ai, image_enhancer
 static/           giao diện (Webfolio style): index.html, js/, layouts/, modules/, styles/
 tests_hub/        kiểm thử Hub:  pytest -q
 scripts/          crawl/ingest luật, bảo trì (maintenance.py: xoay log + sao lưu)

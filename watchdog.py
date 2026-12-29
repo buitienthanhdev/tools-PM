@@ -6,7 +6,6 @@ Automatically recovers from crashes, hangs, network drops, or process kills.
 
 import logging
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -55,20 +54,9 @@ CHECK_TIMEOUT = 10
 MAX_FAILURES = 6
 STARTUP_TASK = "PM Tools Hub Watchdog"
 
-# SpaceT (God's Eye View): vite preview on 4173, public gateway on 4174.
-SPACET_DIR = BASE_DIR / "modules" / "spacet"
-SPACET_APP_DIR = SPACET_DIR / "gods-eye-view"
-SPACET_HEALTH_URL = "http://127.0.0.1:4174/"
-SPACET_TUNNEL_CONFIG = str(SPACET_DIR / "cloudflared-spacet.yml")
-SPACET_TUNNEL_ID = "5e661490-f1f6-4283-ada6-5a64194be715"
-NODE_EXE = shutil.which("node") or r"C:\Program Files\nodejs\node.exe"
-
 server_proc = None
 tunnel_proc = None
-spacet_procs = []
-spacet_tunnel_proc = None
 fail_count = 0
-spacet_fail_count = 0
 
 
 def kill_port(port):
@@ -179,76 +167,6 @@ def start_tunnel():
     logger.info(f"Cloudflare Tunnel started with PID: {tunnel_proc.pid}")
 
 
-def start_spacet():
-    """Start SpaceT: the God's Eye View preview server and its public gateway."""
-    global spacet_procs
-    logger.info("Starting SpaceT (God's Eye View)...")
-    for proc in spacet_procs:
-        if proc.poll() is None:
-            proc.terminate()
-    spacet_procs = []
-    kill_port(4173)
-    kill_port(4174)
-    time.sleep(1)
-
-    if not (SPACET_APP_DIR / "dist" / "index.html").exists():
-        logger.error("SpaceT build missing: run 'npm run build' in %s", SPACET_APP_DIR)
-        return
-
-    spacet_log = open(LOG_DIR / "spacet.log", "a", encoding="utf-8")
-    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    commands = [
-        (
-            [
-                NODE_EXE,
-                str(SPACET_APP_DIR / "node_modules" / "vite" / "bin" / "vite.js"),
-                "preview",
-                "--host",
-                "127.0.0.1",
-                "--port",
-                "4173",
-                "--strictPort",
-            ],
-            SPACET_APP_DIR,
-        ),
-        ([NODE_EXE, str(SPACET_DIR / "gateway.mjs")], SPACET_DIR),
-    ]
-    for cmd, cwd in commands:
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(cwd),
-            stdout=spacet_log,
-            stderr=spacet_log,
-            creationflags=flags,
-        )
-        spacet_procs.append(proc)
-        logger.info(f"SpaceT process started with PID: {proc.pid}")
-
-
-def start_spacet_tunnel():
-    """Start the dedicated Cloudflare Tunnel for spacet.sonxit.io.vn."""
-    global spacet_tunnel_proc
-    logger.info("Starting SpaceT Cloudflare Tunnel...")
-    tunnel_log = open(LOG_DIR / "spacet-tunnel.log", "a", encoding="utf-8")
-    spacet_tunnel_proc = subprocess.Popen(
-        [
-            CF_CMD,
-            "--config",
-            SPACET_TUNNEL_CONFIG,
-            "tunnel",
-            "--protocol",
-            "http2",
-            "run",
-            SPACET_TUNNEL_ID,
-        ],
-        cwd=str(BASE_DIR),
-        stdout=tunnel_log,
-        stderr=tunnel_log,
-        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-    )
-    logger.info(f"SpaceT Tunnel started with PID: {spacet_tunnel_proc.pid}")
-
-
 def check_url(url, timeout=4):
     """Return True when the URL answers 200."""
     try:
@@ -264,13 +182,8 @@ def check_health():
     return check_url(HEALTH_URL, CHECK_TIMEOUT)
 
 
-def check_spacet():
-    """Ping the SpaceT gateway (answers 502 while the preview server is down)."""
-    return check_url(SPACET_HEALTH_URL)
-
-
 def main():
-    global fail_count, spacet_fail_count
+    global fail_count
     logger.info("=" * 60)
     logger.info("  PM Tools Hub — Watchdog Supervisor Initialized")
     logger.info("  Target Domain: https://sonxit.io.vn")
@@ -283,10 +196,6 @@ def main():
     if not check_health():
         start_server()
         time.sleep(3)
-
-    if not check_spacet():
-        start_spacet()
-    start_spacet_tunnel()
 
     if not is_cloudflared_running():
         start_tunnel()
@@ -314,24 +223,7 @@ def main():
                     fail_count = 0
                     time.sleep(5)
 
-            # 2. Check SpaceT (a SpaceT fault never takes the hub down)
-            if check_spacet():
-                spacet_fail_count = 0
-            else:
-                spacet_fail_count += 1
-                if spacet_fail_count >= MAX_FAILURES:
-                    logger.error("SpaceT unresponsive! Restarting SpaceT...")
-                    try:
-                        start_spacet()
-                    except Exception as e:
-                        logger.error(f"SpaceT restart failed: {e}")
-                    spacet_fail_count = 0
-
-            if spacet_tunnel_proc is not None and spacet_tunnel_proc.poll() is not None:
-                logger.warning("SpaceT tunnel process missing! Restarting...")
-                start_spacet_tunnel()
-
-            # 3. Check Cloudflare Tunnel
+            # 2. Check Cloudflare Tunnel
             if not is_cloudflared_running():
                 logger.warning(
                     "Cloudflare tunnel process missing! Restarting tunnel..."

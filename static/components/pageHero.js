@@ -7,7 +7,7 @@ import { moduleRegistry } from '../js/moduleRegistry.js';
 import { svgIcon } from './icons.js';
 
 const APP_ORDER = [
-  'whisper', 'voxcpm', 'image', 'genreport', 'legal', 'spacet',
+  'whisper', 'voxcpm', 'image', 'genreport', 'legal',
   'reviewingcv', 'accounting', 'video', 'trading', 'worldview', 'webdesigner', 'photo_studio',
 ];
 

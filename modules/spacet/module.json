@@ -1,8 +1,0 @@
-{
- "id": "spacet",
- "name": "SpaceT",
- "category": "geo",
- "route": "/spacet",
- "description": "Dữ liệu không gian",
- "builtin": true
-}

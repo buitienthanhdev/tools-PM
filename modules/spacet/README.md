@@ -1,5 +1,8 @@
 # SpaceT — God's Eye View trong PM Tools Hub
 
+> **Đã gỡ khỏi web ngày 2026-12-29.** Hub, watchdog và tunnel không còn chạy SpaceT; thư mục này chỉ giữ mã nguồn.
+> Phần nối vào hub nằm ở commit `6dcb969`. Tài liệu bên dưới mô tả lúc còn chạy.
+
 Địa chỉ: **https://sonxit.io.vn/SpaceT**
 
 ```
