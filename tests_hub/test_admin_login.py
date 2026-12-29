@@ -78,6 +78,21 @@ def test_registration_is_closed(client):
     assert r.status_code == 403 and r.json["code"] == "closed"
 
 
+def test_screen_translator_app_signs_in_once(client):
+    """Ứng dụng Windows: chưa đăng nhập phải nhận mã login_required (để hiện hộp đăng nhập), sau đó chỉ cần gửi lại cookie phiên."""
+    url = "/api/screen-translator/pair"
+    r = client.post(url)
+    assert r.status_code == 401 and r.json["code"] == "login_required"
+    r = client.post("/api/auth/login", json={"email": "sep", "password": PW})
+    assert r.json["user"]["role"] == "admin"
+    from app import app
+
+    cookie = r.headers["Set-Cookie"].split(";")[0]
+    r = app.test_client(use_cookies=False).post(url, headers={"Cookie": cookie})
+    assert r.status_code == 200 and r.json["token"]
+    assert r.headers["Set-Cookie"].startswith("session="), "phiên được gia hạn mỗi lần dùng"
+
+
 def test_one_login_opens_everything_in_the_browser(client):
     """Một lần đăng nhập: mọi trang mở được, tab khác tự mở theo, mất mạng thoáng qua không bị coi là đăng xuất."""
     import threading

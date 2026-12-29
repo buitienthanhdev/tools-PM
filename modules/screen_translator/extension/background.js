@@ -9,7 +9,7 @@ async function getToken(force = false) {
     const { stToken, stTokenServer } = await chrome.storage.local.get(['stToken', 'stTokenServer']);
     if (stToken && stTokenServer === srv) return stToken;
   }
-  const r = await fetch(`${srv}/api/screen-translator/pair`, { method: 'POST' });
+  const r = await fetch(`${srv}/api/screen-translator/pair`, { method: 'POST', credentials: 'include' });
   const d = await r.json().catch(() => ({}));
   if (!r.ok || !d.token) throw Object.assign(new Error(d.error || `Không ghép nối được ZEROXAI (HTTP ${r.status})`), { code: d.code || 'pair_failed' });
   await chrome.storage.local.set({ stToken: d.token, stTokenServer: srv });
@@ -19,8 +19,10 @@ async function getToken(force = false) {
 async function api(path, opts = {}, retry = true) {
   let r;
   const srv = await server();
+  const tk = await getToken().catch((e) => { if (e.code) throw e; return null; }); // lỗi có mã (chưa đăng nhập…) báo đúng nguyên nhân
   try {
-    r = await fetch(`${srv}/api/screen-translator${path}`, { ...opts, headers: { ...(opts.headers || {}), 'X-ST-Token': await getToken() } });
+    if (!tk) throw new Error('offline');
+    r = await fetch(`${srv}/api/screen-translator${path}`, { ...opts, credentials: 'include', headers: { ...(opts.headers || {}), 'X-ST-Token': tk } });
   } catch (e) {
     throw Object.assign(new Error(`Không kết nối được ZEROXAI (${srv}). Kiểm tra mạng hoặc đổi máy chủ trong tuỳ chọn tiện ích.`), { code: 'offline' });
   }
@@ -47,6 +49,9 @@ async function cropVisible(tabId, windowId, rect, viewportW) {
   bmp.close();
   return { blob: await canvas.convertToBlob({ type: 'image/png' }), scale };
 }
+
+// Trang đăng nhập của máy chủ đang chọn: đăng nhập web một lần, tiện ích dùng chung phiên đó
+const openLogin = async () => chrome.tabs.create({ url: `${await server()}/login` });
 
 const running = new Map(); // tabId -> jobId
 
@@ -101,6 +106,8 @@ chrome.runtime.onConnect.addListener((port) => {
     } else if (msg.type === 'cancel') {
       const jid = running.get(tab.id);
       if (jid) api(`/jobs/${jid}/cancel`, { method: 'POST' }).catch(() => {});
+    } else if (msg.type === 'login') {
+      openLogin();
     } else if (msg.type === 'capabilities') {
       try { send({ type: 'capabilities', data: await api('/capabilities') }); } catch (e) { send({ type: 'capabilities', error: e.message, code: e.code }); }
     }

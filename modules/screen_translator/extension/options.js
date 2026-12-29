@@ -16,10 +16,16 @@ const DEFAULT_SERVER = 'https://sonxit.io.vn';
     const API = `${$('server').value}/api/screen-translator`;
     st.className = 'st muted'; st.textContent = 'Đang kiểm tra…';
     try {
-      const p = await (await fetch(`${API}/pair`, { method: 'POST' })).json();
+      const p = await (await fetch(`${API}/pair`, { method: 'POST', credentials: 'include' })).json();
+      if (p.code === 'login_required') {
+        st.className = 'st bad';
+        st.innerHTML = 'Chưa đăng nhập. <a target="_blank">Đăng nhập admin</a> trên trình duyệt này rồi kiểm tra lại.';
+        st.querySelector('a').href = `${$('server').value}/login`;
+        return;
+      }
       if (!p.token) throw new Error(p.error || 'Không ghép nối được');
       await chrome.storage.local.set({ stToken: p.token, stTokenServer: $('server').value });
-      const c = await (await fetch(`${API}/capabilities`, { headers: { 'X-ST-Token': p.token } })).json();
+      const c = await (await fetch(`${API}/capabilities`, { credentials: 'include', headers: { 'X-ST-Token': p.token } })).json();
       const tl = c.targets.find((t) => t.id === $('target').value);
       st.className = c.translation.ok ? 'st ok' : 'st bad';
       st.textContent = c.translation.ok

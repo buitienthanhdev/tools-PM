@@ -224,8 +224,8 @@
       foot = '<button class="btn" data-a="cancel">Huỷ</button>';
     } else if (st.error) {
       const unavailable = ['model_unavailable', 'not_local', 'offline'].includes(st.code);
-      body = `<div class="err">${esc(st.error)}</div>${unavailable ? '<div class="muted" style="margin-top:6px">Mở ZEROXAI → Screen Translator → Cài đặt để kiểm tra model dịch cục bộ.</div>' : ''}`;
-      foot = '<button class="btn pri" data-a="again">Thử lại</button><button class="btn" data-a="close">Đóng</button>';
+      body = `<div class="err">${st.code === 'login_required' ? 'Cần đăng nhập admin ZEROXAI trên trình duyệt này (một lần), rồi bấm Thử lại.' : esc(st.error)}</div>${unavailable ? '<div class="muted" style="margin-top:6px">Mở ZEROXAI → Screen Translator → Cài đặt để kiểm tra model dịch cục bộ.</div>' : ''}`;
+      foot = `${st.code === 'login_required' ? '<button class="btn pri" data-a="login">Đăng nhập</button>' : ''}<button class="btn pri" data-a="again">Thử lại</button><button class="btn" data-a="close">Đóng</button>`;
     } else {
       const res = st.result;
       const orig = !!st.showOriginal;
@@ -251,6 +251,7 @@
     const text = (orig) => res.paragraphs.map((p) => (orig || !p.translatedText ? p.text : p.translatedText)).join('\n\n');
     if (a === 'close') { closeCard(); }
     else if (a === 'cancel') { connect().postMessage({ type: 'cancel' }); }
+    else if (a === 'login') { connect().postMessage({ type: 'login' }); }
     else if (a === 'pin') { pinned = !pinned; renderCard(st); }
     else if (a === 'copy' || a === 'copyo') {
       copyRich(text(a === 'copyo'), richHtml(res.paragraphs, a === 'copyo')).then(() => flash(a === 'copy' ? 'Đã sao chép bản dịch' : 'Đã sao chép bản gốc'),

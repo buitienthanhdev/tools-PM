@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -179,6 +180,45 @@ class AppState
     }
 }
 
+/// <summary>Phiên đăng nhập ZEROXAI: chỉ giữ cookie phiên (không giữ mật khẩu), mã hoá DPAPI theo tài khoản Windows, gắn với một máy chủ.</summary>
+class Login
+{
+    static readonly string PathBin = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ZEROXAI", "screen_translator.login");
+    readonly string server;
+    DateTime saved;
+    public string Cookie { get; private set; }
+
+    public Login(string server)
+    {
+        this.server = server;
+        try
+        {
+            var p = Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(PathBin), null, DataProtectionScope.CurrentUser)).Split('\n');
+            if (p.Length == 2 && p[0] == server) Cookie = p[1];
+        }
+        catch { }
+    }
+
+    /// <summary>Máy chủ gia hạn phiên ở mỗi phản hồi: dùng ngay bản mới, ghi xuống đĩa tối đa mỗi giờ một lần.</summary>
+    public void Take(HttpResponseMessage r, bool force = false)
+    {
+        if (!r.Headers.TryGetValues("Set-Cookie", out var all)) return;
+        var c = all.Select(x => x.Split(';')[0]).FirstOrDefault(x => x.StartsWith("session=") && x.Length > 8);
+        if (c == null || !force && Cookie == null) return;
+        Cookie = c;
+        if (!force && DateTime.UtcNow - saved < TimeSpan.FromHours(1)) return;
+        saved = DateTime.UtcNow;
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(PathBin));
+            File.WriteAllBytes(PathBin, ProtectedData.Protect(Encoding.UTF8.GetBytes(server + "\n" + c), null, DataProtectionScope.CurrentUser));
+        }
+        catch { }
+    }
+
+    public void Clear() { Cookie = null; try { File.Delete(PathBin); } catch { } }
+}
+
 class ApiError : Exception { public string Code; public ApiError(string m, string code = null) : base(m) { Code = code; } }
 
 /// <summary>Máy khách API Screen Translator của ZEROXAI: ghép nối lấy token, gửi ảnh, theo dõi job.</summary>
@@ -197,13 +237,45 @@ class Api
     };
     public readonly string Base;
     readonly HttpClient http;
+    readonly Login login;
     string token;
+    public bool SignedIn => login.Cookie != null;
 
     public Api()
     {
-        http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(40) };
+        // Cookie tự gắn tay: phiên có cờ Secure nên CookieContainer không gửi qua http://127.0.0.1
+        http = new HttpClient(new HttpClientHandler { UseProxy = false, UseCookies = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(40) };
         Base = PickBase();
+        login = new Login(Base);
     }
+
+    async Task<HttpResponseMessage> Send(HttpRequestMessage req, CancellationToken ct = default)
+    {
+        if (login.Cookie is { } c) req.Headers.Add("Cookie", c);
+        var res = await http.SendAsync(req, ct);
+        if (res.IsSuccessStatusCode) login.Take(res);
+        return res;
+    }
+
+    /// <summary>Đăng nhập một lần; ném ApiError (sai mật khẩu, bị khoá tạm, không phải admin, mất mạng).</summary>
+    public async Task SignIn(string name, string password)
+    {
+        try
+        {
+            var body = new StringContent(new JsonObject { ["email"] = name, ["password"] = password }.ToJsonString(), Encoding.UTF8, "application/json");
+            var res = await http.PostAsync($"{Base}/api/auth/login", body);
+            JsonNode d;
+            try { d = JsonNode.Parse(await res.Content.ReadAsStringAsync()); } catch (JsonException) { d = null; }
+            if (!res.IsSuccessStatusCode) throw new ApiError((string)d?["error"] ?? $"HTTP {(int)res.StatusCode}", (string)d?["code"]);
+            if ((string)d?["user"]?["role"] != "admin") throw new ApiError("Tài khoản này không phải admin nên không dùng được dịch vụ.", "not_admin");
+            token = null;
+            login.Take(res, true);
+        }
+        catch (HttpRequestException) { throw new ApiError($"Không kết nối được ZEROXAI ({new Uri(Base).Host}). Kiểm tra mạng rồi thử lại.", "offline"); }
+        catch (TaskCanceledException) { throw new ApiError("ZEROXAI phản hồi quá chậm, thử lại sau.", "offline"); }
+    }
+
+    public void SignOut() { login.Clear(); token = null; }
 
     string PickBase()
     {
@@ -213,7 +285,7 @@ class Api
         {   // Máy chủ ZEROXAI trên chính máy này thì dùng thẳng (nhanh, không qua Internet)
             using var cts = new CancellationTokenSource(1200);
             var r = http.GetAsync("http://127.0.0.1:5000/api/screen-translator/health", cts.Token).Result;
-            if (r.IsSuccessStatusCode) return "http://127.0.0.1:5000";
+            if (r.IsSuccessStatusCode || (int)r.StatusCode == 401) return "http://127.0.0.1:5000";
         }
         catch { }
         return "https://sonxit.io.vn";
@@ -229,13 +301,13 @@ class Api
             if (token == null)
             {
                 JsonNode p;
-                try { p = JsonNode.Parse(await (await http.PostAsync(Url("/pair"), null, ct)).Content.ReadAsStringAsync(ct)); }
+                try { p = JsonNode.Parse(await (await Send(new HttpRequestMessage(HttpMethod.Post, Url("/pair")), ct)).Content.ReadAsStringAsync(ct)); }
                 catch (JsonException) { throw new ApiError("ZEROXAI trả lời không hợp lệ khi ghép nối, thử lại sau.", "bad_reply"); }
                 token = (string)p?["token"] ?? throw new ApiError((string)p?["error"] ?? "Không ghép nối được ZEROXAI", (string)p?["code"]);
             }
             var req = new HttpRequestMessage(m, Url(path)) { Content = body };
             req.Headers.Add("X-ST-Token", token);
-            res = await http.SendAsync(req, ct);
+            res = await Send(req, ct);
         }
         catch (HttpRequestException) { throw new ApiError($"Không kết nối được ZEROXAI ({new Uri(Base).Host}). Kiểm tra mạng rồi thử lại.", "offline"); }
         // HttpClient hết giờ cũng ném TaskCanceledException: phải báo lỗi, không coi là người dùng huỷ

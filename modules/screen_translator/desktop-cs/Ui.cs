@@ -494,3 +494,51 @@ class CardForm : Floating
         Body.AppendText(text);
     }
 }
+
+/// <summary>Hộp đăng nhập admin ZEROXAI. Mật khẩu chỉ gửi tới máy chủ một lần, không lưu lại.</summary>
+class LoginForm : Form
+{
+    static LoginForm open;
+
+    /// <returns>true khi đã đăng nhập xong</returns>
+    public static bool Ask(Api api)
+    {
+        if (open != null) { open.Activate(); return false; }
+        using var f = open = new LoginForm(api);
+        try { return f.ShowDialog() == DialogResult.OK; } finally { open = null; }
+    }
+
+    LoginForm(Api api)
+    {
+        var at = Cursor.Position;
+        float s = Native.ScaleAt(at.X, at.Y);
+        int P(int v) => (int)(v * s);
+        Text = $"Đăng nhập {new Uri(api.Base).Host}";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = MinimizeBox = false;
+        TopMost = true;
+        AutoScaleMode = AutoScaleMode.None;
+        BackColor = Theme.Bg; ForeColor = Theme.Ink; Font = Theme.F(10f);
+        ClientSize = new Size(P(340), P(262));
+        StartPosition = FormStartPosition.Manual;
+        var wa = Screen.FromPoint(at).WorkingArea;
+        Location = new Point(wa.Left + (wa.Width - Width) / 2, wa.Top + (wa.Height - Height) / 2);
+
+        Label L(string t, int y, int h, Color c) => new() { Text = t, ForeColor = c, Bounds = new Rectangle(P(20), P(y), P(300), P(h)) };
+        var name = new TextBox { Bounds = new Rectangle(P(20), P(66), P(300), P(28)), AccessibleName = "Tên đăng nhập" };
+        var pass = new TextBox { Bounds = new Rectangle(P(20), P(126), P(300), P(28)), UseSystemPasswordChar = true, AccessibleName = "Mật khẩu" };
+        var err = L("", 160, 44, Theme.Err);
+        var ok = new Button { Text = "Đăng nhập", Bounds = new Rectangle(P(20), P(212), P(300), P(34)), FlatStyle = FlatStyle.Flat, BackColor = Theme.Ink, ForeColor = Theme.Bg };
+        var esc = new Button { DialogResult = DialogResult.Cancel, Bounds = new Rectangle(-100, -100, 10, 10), TabStop = false };
+        ok.Click += async (_, _) =>
+        {
+            ok.Enabled = false; err.Text = "";
+            try { await api.SignIn(name.Text.Trim(), pass.Text); DialogResult = DialogResult.OK; }
+            catch (Exception e) { if (!IsDisposed) { err.Text = e.Message; ok.Enabled = true; pass.Focus(); pass.SelectAll(); } }
+        };
+        Controls.AddRange(new Control[] { L("Tài khoản admin, chỉ cần nhập một lần.", 12, 22, Theme.Muted), L("Tên đăng nhập", 42, 22, Theme.Ink), name,
+            L("Mật khẩu", 102, 22, Theme.Ink), pass, err, ok, esc });
+        AcceptButton = ok; CancelButton = esc;
+        Shown += (_, _) => { Activate(); name.Focus(); };
+    }
+}

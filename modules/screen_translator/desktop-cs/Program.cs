@@ -141,6 +141,12 @@ class App
         };
         if (langs.DropDown is ToolStripDropDownMenu dd) dd.Renderer = new MenuLook();
         m.Items.Add("Mở trang Screen Translator…", null, async (_, _) => Open((await api).Base + "/screen-translator"));
+        var sign = m.Items.Add("Đăng nhập…", null, async (_, _) =>
+        {
+            var a = await api;
+            if (a.SignedIn) a.SignOut(); else LoginForm.Ask(a);
+        });
+        m.Opening += (_, _) => sign.Text = api.IsCompletedSuccessfully && api.Result.SignedIn ? "Đăng xuất" : "Đăng nhập…";
         m.Items.Add(new ToolStripSeparator());
         m.Items.Add("Thoát", null, (_, _) => Application.Exit());
         Fab.RightMenu = m;
@@ -206,7 +212,16 @@ class App
         {
             if (my != seq) return;
             busy = false;
-            ShowError(e.Message, (e as ApiError)?.Code);
+            var code = (e as ApiError)?.Code;
+            if (code == "login_required")
+            {   // đăng nhập xong thì dịch tiếp đúng vùng vừa chọn
+                CloseCard();
+                if (LoginForm.Ask(await api)) { if (my == seq) Translate(r, image); return; }
+                if (my != seq) return;
+                ShowError("Cần đăng nhập tài khoản admin ZEROXAI để dịch.", code);
+                return;
+            }
+            ShowError(e.Message, code);
         }
     }
 
@@ -296,7 +311,7 @@ class App
         c.Body.Clear();
         c.Write(Api.Stages.GetValueOrDefault(stage, "Đang xử lý…") + "\n\n", Theme.Ink, 12f, FontStyle.Bold);
         var host = api.IsCompletedSuccessfully ? new Uri(api.Result.Base).Host : "ZEROXAI";
-        c.Write($"Đang gửi tới ZEROXAI ({host}) — không qua dịch vụ đám mây.", Theme.Muted, 9f);
+        c.Write($"Đọc chữ trên ZEROXAI ({host}); phần chữ có thể gửi tới dịch vụ dịch ngoài.", Theme.Muted, 9f);
     }
 
     string Elapsed() => $"{(DateTime.Now - started).TotalSeconds:0} giây";
