@@ -210,10 +210,13 @@ def test_editor_saves_reopens_and_keeps_original(page):
     # preview trên màn hình ở 100% trùng file xuất
     page.click('[data-act="full"]')
     page.wait_for_timeout(100)
-    x, y, shot = page.evaluate("""() => { const e = T.P.e, c = document.createElement('canvas'); c.width = c.height = 200;
-      const v = e.view; const x = Math.round(v.x * e.dpr), y = Math.round(v.y * e.dpr); c.getContext('2d').drawImage(e.canvas, -x, -y); return [v.x * e.dpr, v.y * e.dpr, c.toDataURL().split(',')[1]]; }""")
-    a, b = (rgba(Image.open(io.BytesIO(base64.b64decode(s)))) for s in (first, shot))
-    assert np.abs(a - b).max() <= 1, f"lệch preview/xuất tại {x},{y}"
+    for half in (0, 0.5):  # khung xem lẻ pixel: ảnh vẫn phải nằm đúng ô pixel, không nhoè nửa pixel
+        page.evaluate("h => { const v = T.P.e.view; v.x = Math.floor(v.x) + h; v.y = Math.floor(v.y) + h; T.P.draw(); }", half)
+        page.wait_for_timeout(100)
+        x, y, shot = page.evaluate("""() => { const e = T.P.e, c = document.createElement('canvas'); c.width = c.height = 200;
+          const v = e.view; const x = Math.round(v.x * e.dpr), y = Math.round(v.y * e.dpr); c.getContext('2d').drawImage(e.canvas, -x, -y); return [v.x * e.dpr, v.y * e.dpr, c.toDataURL().split(',')[1]]; }""")
+        a, b = (rgba(Image.open(io.BytesIO(base64.b64decode(s)))) for s in (first, shot))
+        assert np.abs(a - b).max() <= 1, f"lệch preview/xuất tại {x},{y}"
     # hoàn tác hết → ảnh gốc; làm lại hết → như cũ
     for _ in range(3):
         page.keyboard.press("Control+z")

@@ -451,7 +451,7 @@ export const photoStudioModule = {
     const o = cropPixels(e.engine.src, doc.geom);
     const v = e.view;
     const split = e.split != null && !e.crop;
-    e.engine.draw(e.hold ? { ...doc, layers: [], face: null, heals: [], ai: [] } : doc, { x: v.x * e.dpr, y: v.y * e.dpr, w: o.w * v.s * e.dpr, h: o.h * v.s * e.dpr }, split ? e.split : 0);
+    e.engine.draw(e.hold ? { ...doc, layers: [], face: null, heals: [], ai: [] } : doc, { x: Math.round(v.x * e.dpr), y: Math.round(v.y * e.dpr), w: o.w * v.s * e.dpr, h: o.h * v.s * e.dpr }, split ? e.split : 0);
     e.stage.querySelector('.ps-zoom output').textContent = `${Math.round(v.s * e.dpr * 100)}%`;
     const div = e.stage.querySelector('.ps-divider');
     div.hidden = !split;
