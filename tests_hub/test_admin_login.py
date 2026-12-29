@@ -76,3 +76,58 @@ def test_wrong_header_password_is_throttled(client):
 def test_registration_is_closed(client):
     r = client.post("/api/auth/register", json={"email": "moi@x.vn", "password": "12345678"})
     assert r.status_code == 403 and r.json["code"] == "closed"
+
+
+def test_one_login_opens_everything_in_the_browser(client):
+    """Một lần đăng nhập: mọi trang mở được, tab khác tự mở theo, mất mạng thoáng qua không bị coi là đăng xuất."""
+    import threading
+
+    from werkzeug.serving import make_server
+
+    from app import app
+
+    sync = pytest.importorskip("playwright.sync_api")
+    srv = make_server("127.0.0.1", 0, app, threaded=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://localhost:{srv.server_port}"
+    try:
+        with sync.sync_playwright() as p:
+            try:
+                b = p.chromium.launch(channel="chrome")
+            except Exception as e:
+                pytest.skip(f"không có Chrome: {e}")
+            ctx = b.new_context(service_workers="block")
+            one, two = ctx.new_page(), ctx.new_page()
+            two.goto(url + "/legal")
+            two.wait_for_selector("#au-form")
+            one.goto(url + "/login")
+            one.fill("[name=email]", "sep")
+            one.fill("#au-password", PW)
+            one.click("#au-form button[type=submit]")
+            one.wait_for_function("location.pathname !== '/login' && window.authStore?.realAdmin")
+
+            with two.expect_navigation():
+                two.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            two.wait_for_function("window.authStore?.realAdmin")
+            two.goto(url + "/legal")
+            two.click("#lg-lock")
+            two.wait_for_selector("#lg-add", state="visible")
+            assert two.locator("#lg-admin input[type=password]").count() == 0
+
+            refused = []
+            one.on("response", lambda r: r.status in (401, 403) and refused.append((r.status, r.url)))
+            routes = one.evaluate("window.moduleRegistry.getAllModules().map((m) => m.route).filter((r) => r && r !== '/login')")
+            assert len(routes) > 10
+            for r in routes:
+                one.goto(url + r)
+                one.wait_for_function("window.authStore?.loaded")
+                one.wait_for_timeout(400)
+                assert one.locator("#au-form").count() == 0, r
+            assert not refused, refused
+
+            one.route("**/api/auth/me", lambda r: r.abort())
+            one.evaluate("window.authStore.refresh()")
+            assert one.evaluate("window.authStore.locked()") is False
+            b.close()
+    finally:
+        srv.shutdown()

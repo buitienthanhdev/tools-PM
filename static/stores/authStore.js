@@ -26,7 +26,9 @@ class AuthStore {
 
   async refresh() {
     try {
-      const d = await (await fetch('/api/auth/me')).json();
+      const res = await fetch('/api/auth/me');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const d = await res.json();
       this.user = d.user;
       this.modules = d.modules || [];
       this.needsAdminSetup = !!d.needs_admin_setup;
@@ -36,9 +38,7 @@ class AuthStore {
       this.loginRequired = d.login_required !== false;
       setGpuState(d.gpu);
     } catch {
-      this.user = null;
-      this.signedIn = false;
-      this.realAdmin = false;
+      // Mất mạng hoặc máy chủ đang khởi động lại không phải là đăng xuất: giữ trạng thái đang có
     }
     this.loaded = true;
     eventBus.emit('auth:changed', this.user);
@@ -102,6 +102,13 @@ function _detectModuleFromRequest(url, init) {
   }
   return null;
 }
+
+// Đăng nhập ở một tab là đủ: tab khác đang bị khoá sẽ tự mở khi quay lại
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !authStore.loaded || !authStore.locked()) return;
+  await authStore.refresh();
+  if (!authStore.locked()) location.reload();
+});
 
 const _OPEN_API = /^\/api\/(auth\/|health|ping|track\/)/;
 const _fetch = window.fetch.bind(window);

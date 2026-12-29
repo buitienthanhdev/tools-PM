@@ -74,7 +74,7 @@ export const legalModule = {
   description: 'Hỏi đáp pháp luật bằng AI — trả lời có căn cứ điều luật, thân thiện và đầy đủ.',
   status: 'active',
 
-  _s: { history: [], busy: false, adminKey: '', taps: 0, tapTimer: null, attachedFile: null },
+  _s: { history: [], busy: false, taps: 0, tapTimer: null, attachedFile: null },
 
   unmount() {
     this._viewport?.classList.remove('lg-full');
@@ -85,7 +85,6 @@ export const legalModule = {
     const s = this._s;
     s.history = [];
     s.busy = false;
-    try { s.adminKey = sessionStorage.getItem('legalAdminKey') || ''; } catch { s.adminKey = ''; }
 
     loadLibs(); // tải trước
 
@@ -123,11 +122,7 @@ export const legalModule = {
     <div id="lg-admin" class="lg-modal" style="display:none;">
      <div class="mp-panel" style="width:min(720px,100%);max-height:90vh;overflow-y:auto;">
       ${panelHead('', 'Nạp', 'văn bản luật', '<button class="btn btn-secondary btn-sm" id="lg-close" type="button">Đóng</button>')}
-      <div id="lg-admin-login" style="display:flex;gap:10px;">
-        <input type="password" class="form-input" id="lg-key" placeholder="Khóa admin" style="flex:1" />
-        <button class="btn btn-primary" id="lg-login">Mở khóa</button>
-      </div>
-      <div id="lg-admin-body" style="display:none;">
+      <div id="lg-admin-body">
         <div class="form-group">
           <label class="form-label">Tên luật / văn bản (VD: Bộ luật Lao động 2019)</label>
           <input class="form-input" id="lg-name" />
@@ -383,10 +378,7 @@ export const legalModule = {
 
     // ── Admin (ẩn) ──
     const adminFetch = async (path, opts = {}) => {
-      const res = await fetch('/api/legal/admin' + path, {
-        ...opts,
-        headers: { ...(opts.headers || {}), 'X-Admin-Key': s.adminKey },
-      });
+      const res = await fetch('/api/legal/admin' + path, opts);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       return data;
@@ -402,18 +394,9 @@ export const legalModule = {
       $('lg-list').insertAdjacentHTML('beforeend', laws.length ? '<div style="margin-top:12px"><button class="btn btn-secondary btn-sm" id="lg-reindex">Tạo lại chỉ mục vector</button></div>' : '');
     };
 
-    const unlock = async () => {
-      await adminFetch('/login', { method: 'POST' });
-      try { sessionStorage.setItem('legalAdminKey', s.adminKey); } catch { /* ignore */ }
-      $('lg-admin-login').style.display = 'none';
-      $('lg-admin-body').style.display = 'block';
-      await refreshList();
-    };
-
     const openAdmin = () => {
       $('lg-admin').style.display = 'flex';
-      $('lg-admin-login').style.display = 'none';
-      unlock().catch((err) => toast('❌ ' + err.message, 'error'));
+      refreshList().catch((err) => toast('❌ ' + err.message, 'error'));
     };
     $('lg-lock').addEventListener('click', openAdmin);
     $('lg-close').addEventListener('click', () => { $('lg-admin').style.display = 'none'; });
@@ -422,19 +405,12 @@ export const legalModule = {
       s.tapTimer = setTimeout(() => { s.taps = 0; }, 1500);
       if (++s.taps >= 5) { s.taps = 0; openAdmin(); }
     });
-    $('lg-key').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('lg-login').click(); });
     if (this._onKey) document.removeEventListener('keydown', this._onKey);
     this._onKey = (e) => {
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a' && el.isConnected) { e.preventDefault(); openAdmin(); }
     };
     document.addEventListener('keydown', this._onKey);
     if (new URLSearchParams(location.search).has('admin')) openAdmin();
-
-    $('lg-login').addEventListener('click', async () => {
-      s.adminKey = $('lg-key').value;
-      try { await unlock(); toast('🔓 Đã mở khóa admin', 'success'); }
-      catch (err) { s.adminKey = ''; toast('❌ ' + err.message, 'error'); }
-    });
 
     $('lg-add').addEventListener('click', async () => {
       const fd = new FormData();
