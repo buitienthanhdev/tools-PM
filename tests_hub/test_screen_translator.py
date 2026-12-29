@@ -485,6 +485,56 @@ def test_desktop_rect_normalization():
     assert normalize_rect(-2500, -50, 4000, 2000, vs) == (-1920, 0, 1920, 1080)
 
 
+@pytest.mark.skipif(os.name != "nt", reason="ứng dụng Windows")
+def test_desktop_python_signs_in_once(tmp_path, monkeypatch):
+    """Chưa đăng nhập → login_required; đăng nhập một lần → mở lại app vẫn dùng được; tệp lưu không lộ cookie/mật khẩu."""
+    import threading
+
+    from werkzeug.security import generate_password_hash
+    from werkzeug.serving import make_server
+
+    from app import app
+    from core import auth
+    from modules.screen_translator.desktop import zx_screen_translator as zx
+
+    users = tmp_path / "users.json"
+    users.write_text(json.dumps({"users": {u: {"pw_hash": generate_password_hash("mat-khau-1"), "role": r, "status": "active"}
+                                           for u, r in (("sep", "admin"), ("khach", "user"))}}), encoding="utf-8")
+    monkeypatch.setattr(auth, "USERS_PATH", str(users))
+    monkeypatch.setenv("PM_REQUIRE_LOGIN", "1")
+    auth._fails.clear()
+    srv = make_server("127.0.0.1", 0, app, threaded=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}"
+    monkeypatch.setattr(zx, "BASE", base)
+    monkeypatch.setattr(zx, "API", base + "/api/screen-translator")
+    monkeypatch.setattr(zx, "LOGIN_PATH", str(tmp_path / "st.login"))
+    try:
+        rt = zx.Runtime()
+        with pytest.raises(RuntimeError) as e:
+            rt.call("GET", "/jobs/khong-co")
+        assert e.value.code == "login_required"
+        for who, pw in (("sep", "sai"), ("khach", "mat-khau-1")):
+            with pytest.raises(RuntimeError):
+                rt.sign_in(who, pw)
+            assert rt.cookie is None and not os.path.exists(zx.LOGIN_PATH)
+        rt.sign_in("sep", "mat-khau-1")
+        raw = open(zx.LOGIN_PATH, "rb").read()
+        assert b"session=" not in raw and b"mat-khau-1" not in raw
+
+        again = zx.Runtime()
+        with pytest.raises(RuntimeError) as e:
+            again.call("GET", "/jobs/khong-co")
+        assert e.value.code != "login_required", "đã qua được bước đăng nhập"
+        again.sign_out()
+        assert zx.Runtime().cookie is None
+        with pytest.raises(RuntimeError) as e:
+            again.call("GET", "/jobs/khong-co")
+        assert e.value.code == "login_required"
+    finally:
+        srv.shutdown()
+
+
 @pytest.mark.skipif(os.environ.get("ZX_ST_E2E") != "1", reason="cần GPU + Ollama thật: ZX_ST_E2E=1")
 def test_real_ocr_and_local_translation():
     from PIL import ImageDraw, ImageFont

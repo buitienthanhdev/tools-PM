@@ -20,6 +20,7 @@ import time
 import tkinter as tk
 import webbrowser
 from ctypes import wintypes
+from http.cookiejar import DefaultCookiePolicy
 from tkinter import ttk
 
 import requests
@@ -33,8 +34,8 @@ def _pick_base():
     if os.environ.get("ZX_ST_API"):
         return os.environ["ZX_ST_API"].rstrip("/")
     try:
-        if requests.get("http://127.0.0.1:5000/api/screen-translator/health", timeout=1,
-                        proxies={"http": None, "https": None}).ok:
+        r = requests.get("http://127.0.0.1:5000/api/screen-translator/health", timeout=1, proxies={"http": None, "https": None})
+        if r.ok or r.status_code == 401:  # 401: đúng máy chủ ZEROXAI, chỉ là chưa đăng nhập
             return "http://127.0.0.1:5000"
     except requests.RequestException:
         pass
@@ -45,6 +46,7 @@ BASE = _pick_base()
 API = BASE + "/api/screen-translator"
 HUB_PAGE = BASE + "/screen-translator"
 STATE_PATH = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "ZEROXAI", "screen_translator_desktop.json")
+LOGIN_PATH = os.path.join(os.path.dirname(STATE_PATH), "screen_translator.login")  # dùng chung với bản C#
 LANGS = {"vi": "Tiếng Việt", "en": "English", "zh": "中文", "ja": "日本語", "ko": "한국어", "fr": "Français",
          "de": "Deutsch", "es": "Español", "th": "ไทย"}
 STAGES = {"CREATED": "Đang chuẩn bị…", "PREPROCESSING": "Đang xử lý ảnh…", "OCR_PROCESSING": "Đang đọc chữ…",
@@ -119,31 +121,101 @@ def save_state(st):
         json.dump(st, f, ensure_ascii=False)
 
 
+# ── Phiên đăng nhập (chỉ cookie phiên, mã hoá theo tài khoản Windows; không lưu mật khẩu) ──
+def _dpapi(name, data):
+    """name = CryptProtectData | CryptUnprotectData (crypt32)."""
+    class Blob(ctypes.Structure):
+        _fields_ = [("n", wintypes.DWORD), ("p", ctypes.POINTER(ctypes.c_char))]
+
+    src, out = Blob(len(data), ctypes.cast(ctypes.create_string_buffer(data, len(data)), ctypes.POINTER(ctypes.c_char))), Blob()
+    if not getattr(ctypes.windll.crypt32, name)(ctypes.byref(src), None, None, None, None, 1, ctypes.byref(out)):  # 1 = không hiện hộp thoại
+        raise OSError(f"{name} lỗi")
+    try:
+        return ctypes.string_at(out.p, out.n)
+    finally:
+        free = ctypes.windll.kernel32.LocalFree
+        free.argtypes = [ctypes.c_void_p]
+        free(out.p)
+
+
+def load_login():
+    """Cookie phiên đã lưu cho đúng máy chủ BASE, hoặc None."""
+    try:
+        with open(LOGIN_PATH, "rb") as f:
+            server, cookie = _dpapi("CryptUnprotectData", f.read()).decode("utf-8").split("\n")
+        return cookie if server == BASE else None
+    except (OSError, ValueError):
+        return None
+
+
+def save_login(cookie):
+    os.makedirs(os.path.dirname(LOGIN_PATH), exist_ok=True)
+    with open(LOGIN_PATH, "wb") as f:
+        f.write(_dpapi("CryptProtectData", f"{BASE}\n{cookie}".encode()))
+
+
 # ── Runtime cục bộ ───────────────────────────────────────────
 class Runtime:
     def __init__(self):
         self.token = None
+        self.cookie = load_login()
+        self.saved = 0.0
         self.s = requests.Session()
         self.s.trust_env = False  # không đi qua proxy hệ thống: chỉ nói chuyện với 127.0.0.1
+        # Cookie tự gắn tay: phiên có cờ Secure nên requests không gửi qua http://127.0.0.1
+        self.s.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
+
+    def _send(self, method, url, headers=None, **kw):
+        try:
+            r = self.s.request(method, url, headers={**(headers or {}), **({"Cookie": self.cookie} if self.cookie else {})}, **kw)
+        except requests.RequestException:
+            raise RuntimeError(f"Không kết nối được ZEROXAI ({BASE}). Kiểm tra mạng rồi thử lại.") from None
+        if self.cookie and r.ok:
+            self._take(r)
+        return r
+
+    def _take(self, r, force=False):
+        """Máy chủ gia hạn phiên ở mỗi phản hồi: dùng ngay, ghi xuống đĩa tối đa mỗi giờ một lần."""
+        c = r.cookies.get("session")
+        if not c:
+            return
+        self.cookie = f"session={c}"
+        if force or time.time() - self.saved > 3600:
+            self.saved = time.time()
+            save_login(self.cookie)
+
+    def sign_in(self, name, password):
+        r = self._send("POST", f"{BASE}/api/auth/login", json={"email": name, "password": password}, timeout=30)
+        d = _json(r)
+        if not r.ok:
+            raise RuntimeError(d.get("error") or f"HTTP {r.status_code}")
+        if (d.get("user") or {}).get("role") != "admin":
+            raise RuntimeError("Tài khoản này không phải admin nên không dùng được dịch vụ.")
+        self.token = None
+        self._take(r, force=True)
+
+    def sign_out(self):
+        self.token = self.cookie = None
+        if os.path.exists(LOGIN_PATH):
+            os.remove(LOGIN_PATH)
 
     def _pair(self):
-        r = self.s.post(f"{API}/pair", timeout=10)
-        d = r.json()
+        r = self._send("POST", f"{API}/pair", timeout=10)
+        d = _json(r)
         if not d.get("token"):
-            raise RuntimeError(d.get("error") or f"Không ghép nối được (HTTP {r.status_code})")
+            err = RuntimeError(d.get("error") or f"Không ghép nối được (HTTP {r.status_code})")
+            err.code = d.get("code")
+            raise err
         self.token = d["token"]
 
     def call(self, method, path, retry=True, **kw):
         if not self.token:
             self._pair()
-        try:
-            r = self.s.request(method, f"{API}{path}", headers={"X-ST-Token": self.token}, timeout=30, **kw)
-        except requests.ConnectionError:
-            raise RuntimeError(f"Không kết nối được ZEROXAI ({BASE}). Kiểm tra mạng rồi thử lại.") from None
+        r = self._send(method, f"{API}{path}", headers={"X-ST-Token": self.token}, timeout=30, **kw)
         if r.status_code == 401 and retry:
             self.token = None
             return self.call(method, path, retry=False, **kw)
-        d = r.json()
+        d = _json(r)
         if not r.ok or d.get("ok") is False:
             err = RuntimeError(d.get("error") or f"HTTP {r.status_code}")
             err.code = d.get("code")
@@ -168,6 +240,13 @@ class Runtime:
                 err.code = j.get("code") or j["state"].lower()
                 raise err
         raise RuntimeError("Quá thời gian chờ kết quả.")
+
+
+def _json(r):
+    try:
+        return r.json()
+    except ValueError:  # trang lỗi HTML của tunnel
+        return {}
 
 
 def capture_png(rect):
@@ -384,7 +463,7 @@ class App:
         self.mode = self.state.get("mode", "overlay")  # kết quả chính là ảnh dịch phủ tại chỗ
         self.rt = Runtime()
         self.ui_q = queue.Queue()
-        self.sel = self.popup = self.overlay = None
+        self.sel = self.popup = self.overlay = self.login = None
         self.pinned = False
         self.last = None  # {"rect": (l,t,r,b), "result": {...}}
         self.cancel_flag = False
@@ -460,6 +539,8 @@ class App:
         menu = tk.Menu(self.fab, tearoff=0)
         menu.add_command(label="Dịch vùng màn hình (Ctrl+Alt+T)", command=self.start_select)
         menu.add_command(label="Cài đặt & model…", command=lambda: webbrowser.open(HUB_PAGE))
+        menu.add_command(label="Đăng nhập…", command=lambda: self.rt.sign_out() if self.rt.cookie else self.ask_login())
+        menu.configure(postcommand=lambda: menu.entryconfigure(2, label="Đăng xuất" if self.rt.cookie else "Đăng nhập…"))
         menu.add_separator()
         menu.add_command(label="Thoát", command=self.root.destroy)
         c.bind("<Button-3>", lambda e: menu.tk_popup(e.x_root, e.y_root))
@@ -637,8 +718,78 @@ class App:
         else:
             self.show_popup(result=res)
 
+    def ask_login(self, done=None):
+        """Hộp đăng nhập admin; xong thì gọi done(). Mật khẩu chỉ gửi đi một lần, không lưu."""
+        if self.login and self.login.winfo_exists():
+            self.login.destroy()
+        w = self.login = tk.Toplevel(self.root)
+        w.title(f"Đăng nhập {BASE.split('//')[-1]}")
+        w.configure(bg=BG, padx=self.px(20), pady=self.px(14))
+        w.resizable(False, False)
+        w.attributes("-topmost", True)
+        w.bind("<Escape>", lambda _e: w.destroy())
+
+        def label(text, fg=INK):
+            lab = tk.Label(w, text=text, bg=BG, fg=fg, font=(FONT, 10), anchor="w", justify="left", wraplength=self.px(300))
+            lab.pack(fill="x", pady=(self.px(6), 0))
+            return lab
+
+        def entry(**kw):
+            e = tk.Entry(w, font=(FONT, 11), width=34, relief="solid", bd=1, **kw)
+            e.pack(fill="x", ipady=self.px(3))
+            return e
+
+        label("Tài khoản admin, chỉ cần nhập một lần.", MUTED)
+        label("Tên đăng nhập")
+        name = entry()
+        label("Mật khẩu")
+        pw = entry(show="●")
+        err = label("", "#b91c1c")
+
+        def finish(e):
+            if not w.winfo_exists():
+                return
+            if e is None:
+                w.destroy()
+                if done:
+                    done()
+                return
+            err.configure(text=str(e))
+            ok.configure(state="normal")
+            pw.focus_set()
+            pw.selection_range(0, "end")
+
+        def submit(_e=None):
+            if str(ok["state"]) == "disabled":
+                return
+            ok.configure(state="disabled")
+            err.configure(text="")
+            who, secret = name.get().strip(), pw.get()
+
+            def work():
+                e = None
+                try:
+                    self.rt.sign_in(who, secret)
+                except Exception as ex:  # noqa: BLE001 — mọi lỗi đều hiện trong hộp
+                    e = ex
+                self.later(lambda: finish(e))
+
+            threading.Thread(target=work, daemon=True).start()
+
+        ok = tk.Button(w, text="Đăng nhập", command=submit, relief="flat", bg=INK, fg="white", activebackground="#1f2937",
+                       activeforeground="white", font=(FONT, 10), cursor="hand2")
+        ok.pack(fill="x", pady=(self.px(8), 0), ipady=self.px(4))
+        w.bind("<Return>", submit)
+        w.update_idletasks()
+        w.geometry(f"+{(w.winfo_screenwidth() - w.winfo_reqwidth()) // 2}+{(w.winfo_screenheight() - w.winfo_reqheight()) // 2}")
+        w.after(30, lambda: (w.focus_force(), name.focus_set()))
+
     def _fail(self, msg, code):
         self.busy = False
+        if code == "login_required":
+            seq = self.seq
+            msg = "Cần đăng nhập tài khoản admin ZEROXAI để dịch."
+            self.ask_login(lambda: self.translate(self.last["rect"]) if self.seq == seq else None)  # dịch tiếp đúng ảnh vùng vừa chọn
         self.show_popup(error=msg, code=code)
 
     # Popup
@@ -699,7 +850,7 @@ class App:
         body.pack(fill="both", expand=True)
         if loading:
             body.insert("end", STAGES.get(loading, "Đang xử lý…") + "\n\n")
-            body.insert("end", f"Đang gửi tới ZEROXAI ({BASE.split('//')[-1]}), không qua dịch vụ đám mây.", "muted")
+            body.insert("end", f"Đọc chữ trên ZEROXAI ({BASE.split('//')[-1]}); phần chữ có thể gửi tới dịch vụ dịch ngoài.", "muted")
             btn("Huỷ", self._cancel)
             self.elapsed_lab = tk.Label(ft, text=f"{time.monotonic() - self.started:.0f} giây", bg=BG, fg=MUTED,
                                         font=(FONT, 9))

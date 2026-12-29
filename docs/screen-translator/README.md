@@ -61,7 +61,7 @@ Mọi API đều cần tài khoản admin, kể cả `pair`. Đăng nhập một
 - Ứng dụng Windows: tự hiện hộp đăng nhập khi máy chủ trả `login_required`, xong thì dịch tiếp vùng vừa chọn. Chỉ lưu cookie phiên,
   mã hoá DPAPI ở `%LOCALAPPDATA%\ZEROXAI\screen_translator.login`; không lưu mật khẩu. Đăng xuất ở menu chuột phải.
 - Tiện ích: dùng chung phiên web của trình duyệt (`credentials: include` + `host_permissions`).
-- Bản Python/tkinter cũ chưa hỗ trợ đăng nhập.
+- Bản Python/tkinter cũ: như ứng dụng Windows, dùng chung tệp phiên nên đăng nhập ở một bản là đủ.
 
 ### Dịch qua API ngoài (2026-12-26, `providers.py`)
 Thay cho quy tắc "không có đường dịch nào ra ngoài" ở trên. Thứ tự: Gemini → Groq → Cloudflare → OpenRouter → Azure → DeepL →
