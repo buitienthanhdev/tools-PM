@@ -124,7 +124,7 @@ export function renderTopNav(containerEl) {
 
         <button type="button" class="mac-user-chip" id="macAiHubBtn" title="Cổng cho AI & Bot mượn công cụ miễn phí 100% (MCP / OpenAPI / llms.txt)">
           <span class="mac-user-ava" style="background:rgba(16,185,129,0.16);color:var(--status-success);font-weight:700;">AI</span>
-          <span class="mac-user-name">MCP &amp; API · Free</span>
+          <span class="mac-user-name">MCP &amp; API</span>
         </button>
       </div>
     </header>
@@ -180,7 +180,7 @@ export function renderTopNav(containerEl) {
     } else if (act === 'about') {
       const h = globalStore.getState().systemHealth;
       eventBus.emit('toast:show', {
-        message: `ZEROXAI · Open AI Tool Hub (100% Free) · Engine: ${h.status === 'ok' ? 'Sẵn sàng' : 'Đang kết nối'} (${(h.device || 'CPU').toUpperCase()})`,
+        message: `ZEROXAI · AI Tool Hub · Engine: ${h.status === 'ok' ? 'Sẵn sàng' : 'Đang kết nối'} (${(h.device || 'CPU').toUpperCase()})`,
         type: 'info',
         duration: 5000,
       });

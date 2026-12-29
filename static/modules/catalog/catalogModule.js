@@ -60,7 +60,7 @@ export const catalogModule = {
       containerEl.innerHTML = `
         <div class="sx-home">
           <header class="sx-home-hero">
-            <span class="sx-home-eyebrow">OPEN AI &amp; BOT TOOL HUB · FREE 100% · NO LOGIN</span>
+            <span class="sx-home-eyebrow">AI &amp; BOT TOOL HUB</span>
             <h1 class="sx-home-title">${greeting()}${nameSuffix}.</h1>
             <p class="sx-home-sub">Toàn bộ công cụ AI mở miễn phí 100% — dùng trực tiếp trên Web hoặc cho AI Agent &amp; Bot mượn tự do qua MCP / OpenAPI.</p>
           </header>
@@ -103,7 +103,7 @@ export const catalogModule = {
               <span class="sx-cap-ic" style="flex-shrink:0;">${svgIcon('ai_hub', 20, 1.9)}</span>
               <div style="min-width:0;">
                 <div style="font-weight:700;font-size:14px;">Cổng cho AI &amp; Bot mượn công cụ (MCP · OpenAPI 3.1 · llms.txt)</div>
-                <div style="font-size:12.5px;color:var(--text-secondary);">Không cần đăng nhập · Không chặn bot · Không giới hạn tốc độ · MCP: <code>${esc(location.origin)}/mcp</code> · Invoke: <code>POST /api/ai/invoke</code></div>
+                <div style="font-size:12.5px;color:var(--text-secondary);">Cần đăng nhập admin · MCP: <code>${esc(location.origin)}/mcp</code> · Invoke: <code>POST /api/ai/invoke</code></div>
               </div>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;">

@@ -47,7 +47,7 @@ try:
 except Exception as e:
     print(f"[FFmpeg] Warning: {e}")
 
-# ── Flask App (100% Open AI & Bot Tool Hub — No Auth / No Origin Blocks) ──
+# ── Flask App (dịch vụ cần đăng nhập admin, xem core/auth._guard) ──
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 600 * 1024 * 1024
 # Audit 2026-12-23 S-5: chỉ API dành cho bot/AI công khai mới mở CORS "*"; phần còn lại (cookie phiên, quản trị) chỉ same-origin.

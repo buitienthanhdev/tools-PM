@@ -35,13 +35,13 @@ export const authModule = {
     el.innerHTML = `
       ${pageHero(this, {
         title: 'Đăng nhập <span class="thin">quản trị</span>',
-        sub: 'Mọi công cụ dùng được ngay, không cần đăng nhập. Đăng nhập chỉ để vào trang quản trị.',
+        sub: authStore.loginRequired ? 'Cần đăng nhập tài khoản quản trị để dùng các công cụ.' : 'Mọi công cụ dùng được ngay. Đăng nhập chỉ để vào trang quản trị.',
         word: 'Login',
-        meta: ['Không bắt buộc', 'Dành cho quản trị viên'],
+        meta: ['Dành cho quản trị viên'],
       })}
       <div class="mp-body" style="max-width:560px;">
         <div class="mp-panel">
-          <div class="au-tabs">
+          <div class="au-tabs" ${authStore.loginRequired ? 'style="display:none"' : ''}>
             <button type="button" data-tab="login" class="${this._tab === 'login' ? 'on' : ''}">Đăng nhập</button>
             <button type="button" data-tab="register" class="${this._tab === 'register' ? 'on' : ''}">Đăng ký</button>
           </div>
@@ -86,7 +86,8 @@ export const authModule = {
         sessionStorage.removeItem('pm_next');
         await authStore.refresh();
         toast('Đăng nhập thành công', 'success');
-        router.navigate(next || (authStore.realAdmin ? '/admin' : '/login'));
+        if (authStore.realAdmin) location.assign(next || '/'); // tải lại để nạp đủ công cụ và dữ liệu
+        else router.navigate('/login');
       } catch (ex) {
         err.textContent = ex.message;
         err.style.display = 'flex';
@@ -135,7 +136,7 @@ export const authModule = {
     el.querySelector('#au-admin')?.addEventListener('click', () => router.navigate('/admin'));
     el.querySelector('#au-out').onclick = async () => {
       await authStore.logout();
-      router.navigate('/');
+      location.assign('/login');
     };
     el.querySelector('#au-pw').onsubmit = async (e) => {
       e.preventDefault();

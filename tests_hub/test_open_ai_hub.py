@@ -37,7 +37,7 @@ def test_zero_auth_and_open_cors_for_any_origin(client):
     assert r.status_code == 200
     assert r.headers.get("Access-Control-Allow-Origin") in ("*", "https://external-ai-bot.example")
     body = r.get_json()
-    assert body["free_100_percent"] is True
+    assert body["free_100_percent"] is False
     assert body["auth_required"] is False
     assert body["rate_limit"].startswith("per-IP")
 
@@ -71,10 +71,10 @@ def test_discovery_endpoints_llms_openapi_wellknown_robots(client):
     assert "/api/ai/invoke" in spec["paths"]
 
     wk_mcp = client.get("/.well-known/mcp.json")
-    assert wk_mcp.status_code == 200 and wk_mcp.get_json()["auth"]["type"] == "none"
+    assert wk_mcp.status_code == 200 and wk_mcp.get_json()["auth"]["type"] == "user_http"
 
     wk_plugin = client.get("/.well-known/ai-plugin.json")
-    assert wk_plugin.status_code == 200 and wk_plugin.get_json()["auth"]["type"] == "none"
+    assert wk_plugin.status_code == 200 and wk_plugin.get_json()["auth"]["type"] == "user_http"
 
     robots = client.get("/robots.txt").get_data(as_text=True)
     assert "Disallow: /api/" not in robots
@@ -338,7 +338,7 @@ def test_openai_v1_compatible_api_a2a_card_and_standalone_bridge(client):
     a2a = client.get("/.well-known/agent.json")
     assert a2a.status_code == 200
     card = a2a.get_json()
-    assert card["authentication"]["schemes"] == []
+    assert card["authentication"]["schemes"] == ["Basic", "Bearer"]
     assert any(s["id"] == "project_manage" for s in card["skills"])
 
     # 2. OpenAI /v1/models + unknown /v1/* JSON 404

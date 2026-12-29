@@ -1,4 +1,4 @@
-"""Open AI & Bot Tool Hub Gateway — 100% Free, Zero Login, Zero Rate Limits.
+"""Open AI & Bot Tool Hub Gateway — cần đăng nhập admin (xem core.auth).
 
 Turns PM Tools Hub (ZEROXAI) into an open tool-lending station for external AI agents,
 MCP clients (Claude Code, Cursor, Antigravity, Windsurf, Cline), GPT Actions, LangChain,
@@ -712,8 +712,8 @@ def ai_hub_status():
         {
             "ok": True,
             "name": "PM Tools Hub — Open AI & Bot Tool Station",
-            "free_100_percent": True,
-            "auth_required": False,
+            "free_100_percent": False,
+            "auth_required": auth.login_required(),
             "registration_required": False,
             "rate_limit": "per-IP sliding window (xem core/ratelimit.py)",
             "bot_access": "open",
@@ -1011,7 +1011,7 @@ def _handle_mcp_rpc(msg: dict) -> dict | None:
                     "version": MCP_SERVER_VERSION,
                 },
                 "instructions": (
-                    "PM Tools Hub (ZEROXAI) là trạm công cụ AI miễn phí 100%, không cần đăng nhập, "
+                    "PM Tools Hub (ZEROXAI) là trạm công cụ AI, cần đăng nhập admin (Authorization: Basic, hoặc Bearer tên:mật khẩu), "
                     "không giới hạn cứng nhưng có giới hạn tốc độ theo IP (HTTP 429 + Retry-After khi vượt). Mọi công cụ xử lý tệp đều nhận trực tiếp `file_url` hoặc `file_base64`."
                 ),
             },
@@ -1293,7 +1293,7 @@ def _extract_text_content(content) -> str:
 
 @bp.route("/v1/chat/completions", methods=["POST"])
 def openai_chat_completions():
-    """100% Free OpenAI SDK compatible chat/agent endpoint (no API key required, supports JSON & SSE stream)."""
+    """OpenAI SDK compatible chat/agent endpoint (api_key = "tên:mật khẩu" admin, supports JSON & SSE stream)."""
     body = request.get_json(force=True, silent=True) or {}
     req_model = str(body.get("model") or "zeroxai-agent").strip()
     raw_msgs = body.get("messages")
@@ -1433,7 +1433,7 @@ def well_known_a2a_agent():
         {
             "name": "ZEROXAI — PM Tools Hub",
             "description": (
-                "100% Free, Zero-Auth Multi-Tool AI Station on dedicated GPU. Provides Vietnamese Legal RAG, "
+                "Multi-Tool AI Station (admin login required) on dedicated GPU. Provides Vietnamese Legal RAG, "
                 "Whisper STT, VoxCPM TTS, Real-ESRGAN/BiRefNet Image AI, GenReport Word/Excel Studio, Accounting AI, "
                 "CV Review, Trading AI, and Sandboxed Python Analysis."
             ),
@@ -1445,7 +1445,7 @@ def well_known_a2a_agent():
                 "pushNotifications": False,
                 "stateTransitionHistory": True,
             },
-            "authentication": {"schemes": []},
+            "authentication": {"schemes": ["Basic", "Bearer"]},
             "defaultInputModes": ["text/plain", "application/json"],
             "defaultOutputModes": ["text/plain", "application/json"],
             "endpoints": {
@@ -1471,8 +1471,8 @@ def well_known_mcp():
             "mcpVersion": SUPPORTED_MCP_PROTOCOLS[0],
             "name": MCP_SERVER_NAME,
             "version": MCP_SERVER_VERSION,
-            "description": "PM Tools Hub (ZEROXAI) — Trạm cho AI & Bot mượn công cụ miễn phí 100%, không cần đăng nhập, không giới hạn.",
-            "auth": {"type": "none"},
+            "description": "PM Tools Hub (ZEROXAI) — Trạm công cụ cho AI & Bot, cần đăng nhập admin (Authorization: Basic, hoặc Bearer tên:mật khẩu).",
+            "auth": {"type": "user_http", "authorization_type": "basic"},
             "transports": [
                 {"type": "streamable-http", "url": f"{base}/mcp"},
                 {"type": "sse", "url": f"{base}/mcp/sse"},
@@ -1489,15 +1489,15 @@ def well_known_ai_plugin():
             "schema_version": "v1",
             "name_for_human": "PM Tools Hub (ZEROXAI)",
             "name_for_model": "pm_tools_hub",
-            "description_for_human": "Kho công cụ AI miễn phí 100% không cần đăng nhập: Whisper STT, VoxCPM TTS, Nét ảnh Real-ESRGAN/BiRefNet, Pháp luật Việt Nam RAG, Báo cáo Word, Kế toán AI, Chấm CV.",
+            "description_for_human": "Kho công cụ AI (cần đăng nhập admin): Whisper STT, VoxCPM TTS, Nét ảnh Real-ESRGAN/BiRefNet, Pháp luật Việt Nam RAG, Báo cáo Word, Kế toán AI, Chấm CV.",
             "description_for_model": (
-                "Free, unauthenticated AI tool station providing Vietnamese Legal RAG (legal_ask), GPU Whisper Speech-to-Text "
+                "AI tool station (admin login required) providing Vietnamese Legal RAG (legal_ask), GPU Whisper Speech-to-Text "
                 "(whisper_transcribe), VoxCPM Text-to-Speech 48kHz WAV (voxcpm_speak), Real-ESRGAN 4x Upscale & BiRefNet Background "
                 "Removal (image_process), Vision OCR (image_inspect), Word/Excel Generation (doc_create_word, doc_create_excel, "
                 "genreport_generate), Resume Review (cv_review), Invoice Extraction (accounting_extract), Web Search & Python Sandbox. "
-                "No login, no API key, no rate limits."
+                "Send Authorization: Basic base64(user:password), or Bearer user:password."
             ),
-            "auth": {"type": "none"},
+            "auth": {"type": "user_http", "authorization_type": "basic"},
             "api": {"type": "openapi", "url": f"{base}/openapi.json"},
             "logo_url": f"{base}/assets/icon-192.png",
             "contact_email": "open@sonxit.io.vn",
@@ -1551,7 +1551,7 @@ def _build_openapi_spec() -> dict:
         "/api/ai/invoke": {
             "post": {
                 "operationId": "invokeAiTool",
-                "summary": "Gọi thực thi trực tiếp bất kỳ công cụ AI nào (không cần đăng nhập, trả kết quả JSON ngay)",
+                "summary": "Gọi thực thi trực tiếp bất kỳ công cụ AI nào (cần đăng nhập admin, trả kết quả JSON ngay)",
                 "requestBody": {
                     "required": True,
                     "content": {
@@ -1675,8 +1675,8 @@ def _build_openapi_spec() -> dict:
             "title": "PM Tools Hub (ZEROXAI) — Free Open AI & Bot Tool API",
             "version": MCP_SERVER_VERSION,
             "description": (
-                "Trạm cho AI & Bot mượn công cụ miễn phí 100%. Không cần đăng nhập, không cần đăng ký, "
-                "không cần API key, CORS mở (*) cho các đường API của bot/AI, có giới hạn tốc độ theo IP (429)."
+                "Trạm công cụ cho AI & Bot. Cần đăng nhập admin (Authorization: Basic, hoặc Bearer tên:mật khẩu); "
+                "CORS mở (*) cho các đường API của bot/AI, có giới hạn tốc độ theo IP (429)."
             ),
         },
         "servers": [{"url": base, "description": "PM Tools Hub Open Server"}],
@@ -1694,9 +1694,9 @@ def _build_llms_txt(full: bool = False) -> str:
     base = _base_url()
     tools = _public_tool_list()
     lines = [
-        "# PM Tools Hub (ZEROXAI) — Free 100% Open AI & Bot Tool Station",
+        "# PM Tools Hub (ZEROXAI) — AI & Bot Tool Station",
         "",
-        "> Nền tảng mở cho phép mọi AI Agent, MCP Client, Bot và người dùng mượn toàn bộ công cụ AI trên GPU hoàn toàn miễn phí (100% Free). Không cần đăng nhập, không cần đăng ký, không cần API Key, không chặn bot, CORS `*` cho API bot/AI, giới hạn tốc độ theo IP (HTTP 429 + Retry-After).",
+        "> Nền tảng mở cho phép mọi AI Agent, MCP Client, Bot và người dùng dùng toàn bộ công cụ AI trên GPU. Cần đăng nhập admin (Authorization: Basic, hoặc Bearer tên:mật khẩu). CORS `*` cho API bot/AI, giới hạn tốc độ theo IP (HTTP 429 + Retry-After).",
         "",
         "## Quick Connection Endpoints",
         f"- **MCP Server (Streamable HTTP)**: `{base}/mcp`",
@@ -1754,7 +1754,7 @@ def _build_llms_txt(full: bool = False) -> str:
         lines.extend(
             [
                 "",
-                "## 4. Direct Native Module Endpoints (Also 100% Open, No Auth)",
+                "## 4. Direct Native Module Endpoints (same admin login)",
                 f"- `POST {base}/api/legal/chat` — Hỏi đáp RAG Pháp luật Việt Nam (`{{\"question\": \"...\"}}`)",
                 f"- `POST {base}/api/transcribe` — Bóc băng âm thanh Whisper GPU (`multipart/form-data`: `audio`, `model`, `language`)",
                 f"- `POST {base}/api/voxcpm/generate` — Tổng hợp giọng nói VoxCPM 48kHz WAV",

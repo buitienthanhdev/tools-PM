@@ -249,7 +249,7 @@ def api_system_monitor():
     for admins only (audit 2026-12-03 S-1: they used to be public); other users get the active module ids that
     drive the sidebar activity dots."""
 
-    # Chủ ý mở cho mọi người (chế độ Open Access); chỉ route quản trị mới cần admin thật.
+    # Quyền vào do core.auth._guard kiểm tra (chỉ admin đã đăng nhập).
     return jsonify(_monitor_payload())
 
 

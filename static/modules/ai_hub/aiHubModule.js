@@ -1,7 +1,7 @@
 /* ============================================================
    SONXIT / PM Tools Hub — AI & Bot Access (MCP / OpenAPI / Tools)
    Route: "/ai-hub"
-   100% Free · No Login · No Registration · Unlimited Bot & AI Access
+   Cần đăng nhập admin (Basic hoặc Bearer tên:mật khẩu)
    ============================================================ */
 
 import { eventBus } from '../../stores/eventBus.js';
@@ -21,7 +21,7 @@ export const aiHubModule = {
   route: '/ai-hub',
   icon: '🤖',
   category: 'AI Protocol',
-  description: 'Cổng cho AI Agent & Bot mượn toàn bộ công cụ miễn phí 100% qua MCP, OpenAPI 3.1, llms.txt và REST API — không cần đăng nhập, không giới hạn.',
+  description: 'Cổng cho AI Agent & Bot dùng toàn bộ công cụ qua MCP, OpenAPI 3.1, llms.txt và REST API — cần đăng nhập admin.',
   status: 'active',
 
   _tools: [],
@@ -169,8 +169,8 @@ print(res.json())`;
 
     const openaiSdkExample = `from openai import OpenAI
 
-# Không cần đăng ký hay API Key thật — dùng model "zeroxai-agent" để AI tự gọi 25 công cụ GPU/RAG!
-client = OpenAI(base_url="${base}/v1", api_key="free")
+# api_key = "tên đăng nhập:mật khẩu" admin — dùng model "zeroxai-agent" để AI tự gọi 25 công cụ GPU/RAG!
+client = OpenAI(base_url="${base}/v1", api_key="TEN_DANG_NHAP:MAT_KHAU")
 resp = client.chat.completions.create(
     model="zeroxai-agent",
     messages=[{"role": "user", "content": "Tra cứu luật lao động về làm thêm giờ và tóm tắt ngắn gọn"}],
@@ -183,12 +183,12 @@ print(resp.choices[0].message.content)`;
       <div class="sx-page-header">
         <div>
           <div style="display:inline-flex;align-items:center;gap:8px;margin-bottom:6px;">
-            <span class="mac-nav-badge" style="background:rgba(16,185,129,0.14);color:var(--status-success);font-weight:700;">100% FREE · NO LOGIN · UNLIMITED</span>
+            <span class="mac-nav-badge" style="background:rgba(16,185,129,0.14);color:var(--status-success);font-weight:700;">CẦN ĐĂNG NHẬP ADMIN</span>
             <span class="mac-nav-badge">CORS *</span>
             <span class="mac-nav-badge">MCP + OpenAPI 3.1 + llms.txt</span>
           </div>
           <h1>Trạm cho AI &amp; Bot mượn công cụ</h1>
-          <p>PM Tools không chỉ dành cho người dùng web — mọi AI Agent (Claude, ChatGPT, Gemini, Cursor, Antigravity, LangChain, OpenClaw, custom bot…) đều có thể tự do ra vào mượn toàn bộ công cụ GPU hoàn toàn miễn phí, không cần tài khoản hay API key.</p>
+          <p>PM Tools không chỉ dành cho người dùng web — mọi AI Agent (Claude, ChatGPT, Gemini, Cursor, Antigravity, LangChain, OpenClaw, custom bot…) đều dùng được toàn bộ công cụ GPU khi gửi kèm tài khoản admin: header Authorization dạng Basic, hoặc Bearer tên:mật khẩu.</p>
         </div>
       </div>
 
@@ -213,7 +213,7 @@ print(resp.choices[0].message.content)`;
           <p style="font-size:13px;color:var(--text-secondary);margin:0;">Đưa một trong các đường dẫn dưới đây cho bất kỳ LLM, GPT Actions, Dify, n8n hoặc Web Crawler Bot nào để AI tự đọc schema và gọi thẳng:</p>
           <div style="display:flex;flex-direction:column;gap:8px;">
             ${[
-              { label: 'OpenAI SDK Compatible (/v1)', path: '/v1/models', desc: `Base URL: ${base}/v1 · api_key="free" · model="zeroxai-agent"` },
+              { label: 'OpenAI SDK Compatible (/v1)', path: '/v1/models', desc: `Base URL: ${base}/v1 · api_key="tên:mật khẩu" · model="zeroxai-agent"` },
               { label: 'Google A2A Agent Card', path: '/.well-known/agent.json', desc: 'Chuẩn Agent-to-Agent khám phá tự động kỹ năng & streaming' },
               { label: 'Autonomous ReAct Smart Agent', path: '/api/ai/agent', desc: 'POST {"goal": "..."} — AI tự lập kế hoạch đa vòng, nối công cụ & tổng hợp' },
               { label: 'Multi-Tool Linked Pipeline', path: '/api/ai/pipeline', desc: 'POST {"steps": [...]} — Nối chuỗi công cụ ($last_output, $last_artifact)' },

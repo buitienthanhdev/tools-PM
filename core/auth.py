@@ -4,9 +4,13 @@ Tài khoản & phân quyền cho Hub.
 - Đăng ký → trạng thái "pending" → admin duyệt và cấp quyền từng công cụ.
 - Chỉ một admin duy nhất (email trong config.admin_email). Tài khoản admin được tạo bằng mã cài đặt
   (data/admin_setup_code.txt, sinh tự động lần đầu) để không ai chiếm email admin trước.
+- Toàn bộ dịch vụ chỉ dành cho admin đã đăng nhập (người: cookie phiên; bot: Basic, hoặc Bearer "tên:mật khẩu").
+  Tắt bằng config "require_admin_login": false hoặc PM_REQUIRE_LOGIN=0.
 - Mật khẩu băm scrypt (werkzeug). Phiên đăng nhập là cookie ký (HttpOnly, SameSite=Lax).
 """
 
+import base64
+import hashlib
 import json
 import os
 import re
@@ -15,7 +19,7 @@ import threading
 import time
 from datetime import timedelta
 
-from flask import Blueprint, current_app, jsonify, request, session
+from flask import Blueprint, current_app, g, jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import analytics, config
@@ -45,6 +49,8 @@ bp = Blueprint("auth", __name__, url_prefix="/api")
 _lock = threading.RLock()
 _fails = {}  # (ip, email) -> [số lần sai, khoá đến, lần sai gần nhất]
 MAX_FAILS, LOCK_SECONDS = 5, 300
+_header_ok = set()  # dấu băm của các header Authorization đã đúng
+_HEADER_SALT = secrets.token_hex(16)
 _DUMMY_HASH = generate_password_hash("dummy-password-for-timing")
 
 
@@ -154,7 +160,7 @@ def _open_identity(email=OPEN_USER_EMAIL, name=OPEN_USER_NAME):
     }
 
 
-# ── Người dùng hiện tại (100% Open Access cho Người, Bot & AI) ──
+# ── Người dùng hiện tại ──────────────────────────────────────
 def _public(email, u):
     return {
         "email": email,
@@ -168,8 +174,51 @@ def _public(email, u):
     }
 
 
+def login_required():
+    v = os.environ.get("PM_REQUIRE_LOGIN")
+    return v != "0" if v is not None else config.get().get("require_admin_login", True) is not False
+
+
+def _header_login():
+    """Bot/API không giữ cookie: `Authorization: Basic …` hoặc `Bearer tên:mật khẩu`. -> email tài khoản đúng mật khẩu, hoặc None."""
+    if "header_login" in g:
+        return g.header_login
+    g.header_login = None
+    kind, _, value = request.headers.get("Authorization", "").partition(" ")
+    if kind.lower() == "basic":
+        try:
+            value = base64.b64decode(value, validate=True).decode("utf-8")
+        except ValueError:
+            return None
+    elif kind.lower() != "bearer":
+        return None
+    ident, sep, pw = value.strip().partition(":")
+    if not sep:
+        return None
+    email = _norm_email(ident)
+    with _lock:
+        u = _read()["users"].get(email)
+    # băm scrypt tốn ~0,1 giây: nhớ lần đúng gần nhất, đổi mật khẩu là hết hiệu lực
+    key = hashlib.sha256(f"{_HEADER_SALT}|{email}|{pw}|{u['pw_hash'] if u else ''}".encode()).hexdigest()
+    if key not in _header_ok:
+        if _verify(email, pw)[1]:
+            return None
+        if len(_header_ok) > 100:
+            _header_ok.clear()
+        _header_ok.add(key)
+    g.header_login = email
+    return email
+
+
+def _signed_in_email():
+    try:
+        return session.get("email") or _header_login()
+    except RuntimeError:
+        return None
+
+
 def current_user():
-    """Trả về danh tính mở toàn quyền (không cần đăng nhập hay đăng ký).
+    """Danh tính của yêu cầu hiện tại; quyền vào dịch vụ do _guard quyết định.
     Hỗ trợ header `X-Agent-Id` / `X-Workspace-Id` (hoặc `?agent_id=`) để mỗi AI/Bot
     có thể tự chọn không gian lưu trữ riêng mà không cần tạo tài khoản.
     """
@@ -186,10 +235,7 @@ def current_user():
         slug = AGENT_SLUG_RE.sub("-", raw_agent.lower()).strip("-._")[:48] or "bot"
         return _open_identity(f"agent-{slug}@open.sonxit.io.vn", raw_agent[:60])
 
-    try:
-        email = session.get("email")
-    except RuntimeError:
-        email = None
+    email = _signed_in_email()
     if email:
         with _lock:
             u = _read()["users"].get(email)
@@ -230,12 +276,9 @@ def can(user, module):
 
 
 def real_admin():
-    """Admin THẬT: đã đăng nhập (cookie phiên) bằng tài khoản role=admin, đang active.
+    """Admin THẬT: đã đăng nhập (cookie phiên hoặc header Authorization) bằng tài khoản role=admin, đang active.
     Khác current_user(): danh tính 'mở' dành cho khách/bot không bao giờ được tính là admin."""
-    try:
-        email = session.get("email")
-    except RuntimeError:
-        return False
+    email = _signed_in_email()
     if not email:
         return False
     with _lock:
@@ -263,7 +306,13 @@ _PREFIX_MODULE = [
 ]
 # track: beacon lượt xem/lỗi trình duyệt (giới hạn tốc độ). /api/system/monitor is NOT public (audit 2026-12-03 S-1:
 # it exposed the server's hardware, loaded models, job queue and uptime to anyone)
-_PUBLIC = ("/api/auth/", "/api/health", "/api/ping", "/api/track/", "/api/workspace/capabilities")
+_PUBLIC = ("/api/auth/", "/api/track/")
+# Vỏ trang web (HTML/JS/CSS, gồm trang đăng nhập), tài liệu mô tả API, và link tệp/bản xem trước đã có chữ ký hoặc token riêng
+_PUBLIC_ENDPOINTS = {"system.serve_spa", "system.serve_uploads", "webdesigner_preview.preview", "ai_hub.openapi_spec",
+                     "ai_hub.llms_txt", "ai_hub.llms_full_txt", "ai_hub.well_known_a2a_agent", "ai_hub.well_known_ai_plugin",
+                     "ai_hub.well_known_mcp"}
+LOGIN_HINT = ("Cần đăng nhập tài khoản admin. Trên web: mở /login. Bot/API: gửi header 'Authorization: Basic base64(tên:mật khẩu)' "
+              "hoặc 'Authorization: Bearer tên:mật khẩu'.")
 
 
 def _deny(code, msg, status):
@@ -275,14 +324,18 @@ _ADMIN_PREFIX = ("/api/admin/", "/api/gpu/release", "/api/gpu/processes")
 
 
 def _guard():
-    """Công cụ AI giữ chế độ mở cho người, bot và AI; riêng route quản trị bắt buộc đăng nhập admin."""
+    """Mặc định chặn: mọi dịch vụ cần admin đã đăng nhập, trừ danh sách công khai ở trên."""
+    if login_required() and request.method != "OPTIONS" and request.endpoint not in _PUBLIC_ENDPOINTS and not (
+        request.path.startswith(_PUBLIC) or request.path in ("/api/health", "/api/ping") or real_admin()
+    ):
+        return _deny("login_required", LOGIN_HINT, 401)
     if request.path.startswith(_ADMIN_PREFIX) and not real_admin():
         return _deny("forbidden", "Chỉ admin", 403)
     return None
 
 
 def check_job_owner(job):
-    """Mở toàn quyền truy cập kết quả tác vụ cho người dùng, bot và AI."""
+    """Không phân theo chủ: chỉ admin vào được dịch vụ (xem _guard)."""
     return None
 
 
@@ -312,8 +365,9 @@ def me():
     return jsonify(
         {
             "user": current_user(),
-            "open_access": True,
-            "signed_in": bool(session.get("email")),
+            "open_access": not login_required(),
+            "login_required": login_required(),
+            "signed_in": bool(_signed_in_email()),
             "is_admin": real_admin(),
             "modules": MODULES,
             "needs_admin_setup": False,
@@ -335,6 +389,8 @@ def register():
     if not name:
         name = email.split("@")[0]
     is_admin_email = email == config.get()["admin_email"]
+    if login_required() and not is_admin_email:
+        return _deny("closed", "Trang không nhận đăng ký. Chỉ tài khoản admin dùng được dịch vụ.", 403)
     with _lock:
         db = _read()
         if email in db["users"]:
@@ -374,22 +430,20 @@ def register():
     return jsonify({"user": current_user()})
 
 
-@bp.route("/auth/login", methods=["POST"])
-def login():
-    d = _body()
-    email, pw = _norm_email(d.get("email")), str(d.get("password") or "")
+def _verify(email, pw):
+    """Kiểm tra mật khẩu, khoá tạm khi sai nhiều lần. -> (tài khoản, None) hoặc (None, phản hồi lỗi)"""
     key, now = _throttle_key(email), time.time()
     with _lock:
         u = _read()["users"].get(email)
         rec = _fails.get(key)
         if rec and rec[1] > now:
-            return _deny("locked", f"Sai quá nhiều lần, thử lại sau {int(rec[1] - now) + 1} giây", 429)
+            return None, _deny("locked", f"Sai quá nhiều lần, thử lại sau {int(rec[1] - now) + 1} giây", 429)
         if len(_fails) > 5000:  # dọn bản ghi đã hết khoá để không phình bộ nhớ
             for k in [k for k, v in _fails.items() if now - v[2] > LOCK_SECONDS]:
                 _fails.pop(k, None)
     ok = check_password_hash(u["pw_hash"] if u else _DUMMY_HASH, pw) and bool(u)  # luôn băm: không lộ email tồn tại qua thời gian
     if ok and u.get("status", "active") != "active":
-        return _deny("inactive", "Tài khoản chưa được duyệt hoặc đã bị khoá", 403)
+        return None, _deny("inactive", "Tài khoản chưa được duyệt hoặc đã bị khoá", 403)
     if not ok:
         with _lock:
             rec = _fails.get(key)
@@ -398,9 +452,19 @@ def login():
             _fails[key] = [n, now + LOCK_SECONDS if locked else 0, now]
         analytics.event("login_fail", user=email if u else None, actor="anonymous", email=email[:120], attempt=n,
                         locked=locked, known_user=bool(u))
-        return _deny("bad_login", "Sai email hoặc mật khẩu", 401)
+        return None, _deny("bad_login", "Sai email hoặc mật khẩu", 401)
     with _lock:
         _fails.pop(key, None)
+    return u, None
+
+
+@bp.route("/auth/login", methods=["POST"])
+def login():
+    d = _body()
+    email = _norm_email(d.get("email"))
+    denied = _verify(email, str(d.get("password") or ""))[1]
+    if denied:
+        return denied
     with _lock:
         db = _read()
         db["users"][email]["last_login"] = int(time.time())

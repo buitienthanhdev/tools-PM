@@ -49,10 +49,10 @@ NextGenUp đã được
 BiRefNet, LaMa, SCUNet, NAFNet, DDColor và GFPGAN của nguồn cần ONNX Runtime,
 OpenCV và các model riêng; chưa được tích hợp vào Hub.
 
-## Trạm mở 100% cho Người, Bot & AI (MCP · OpenAPI · llms.txt)
+## Trạm công cụ cho Người, Bot & AI (MCP · OpenAPI · llms.txt)
 
-- **Miễn phí 100% — Không cần đăng nhập, không cần đăng ký, không cần API key.**
-- **Không chặn người hay bot, truy cập không giới hạn:** CORS mở toàn bộ (`*`), không chặn Origin/CSRF, không giới hạn tốc độ theo IP/người dùng (`robots.txt` mở cho mọi bot và AI crawler).
+- **Cần đăng nhập admin.** Web: `/login`. Bot/API: header `Authorization: Basic base64(tên:mật khẩu)` hoặc `Bearer tên:mật khẩu`. Tắt bằng `"require_admin_login": false` trong `data/config.json`.
+- CORS mở (`*`) cho API dành cho bot; có giới hạn tốc độ theo IP (HTTP 429).
 - **Cổng kết nối cho AI Agent & Bot:**
   - Giao diện hướng dẫn & thử nghiệm trực tiếp: `/ai-hub`
   - **MCP Server (Streamable HTTP & SSE):** `POST /mcp`, `GET /mcp`, `GET /mcp/sse`

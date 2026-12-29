@@ -20,6 +20,7 @@ class AuthStore {
     this.modules = [];
     this.needsAdminSetup = false;
     this.features = {};
+    this.loginRequired = true;
   }
 
   async refresh() {
@@ -31,6 +32,7 @@ class AuthStore {
       this.features = d.features || {};
       this.signedIn = !!d.signed_in;
       this.realAdmin = !!d.is_admin;
+      this.loginRequired = d.login_required !== false;
     } catch {
       this.user = null;
       this.signedIn = false;
@@ -41,6 +43,8 @@ class AuthStore {
     return this.user;
   }
 
+  /** Chưa đăng nhập admin → chỉ xem được trang đăng nhập. */
+  locked() { return this.loginRequired && !this.realAdmin; }
   isActive() { return true; }
   isAdmin() { return true; }
   can(_moduleId) { return true; }
@@ -69,7 +73,7 @@ class AuthStore {
 export const authStore = new AuthStore();
 window.authStore = authStore;
 
-// Mọi API trả 401 (hết phiên) → làm mới trạng thái và đưa về trang đăng nhập.
+// Chưa đăng nhập thì không gửi API dịch vụ lên máy chủ; đang dùng mà bị 401 (hết phiên) → làm mới trạng thái và hiện trang đăng nhập.
 // Đồng thời theo dõi các request POST đang chạy để hiện 3 chấm động tức thì trên thanh bên.
 const _MODULE_API_PREFIXES = [
   ['/api/ai/', 'ai_hub'],
@@ -97,13 +101,22 @@ function _detectModuleFromRequest(url, init) {
   return null;
 }
 
+const _OPEN_API = /^\/api\/(auth\/|health|ping|track\/)/;
 const _fetch = window.fetch.bind(window);
 window.fetch = async (...args) => {
   const url = String(typeof args[0] === 'string' ? args[0] : args[0]?.url || '');
+  const service = url.startsWith('/api/') && !_OPEN_API.test(url);
+  if (service && authStore.loaded && authStore.locked()) {
+    return new Response(JSON.stringify({ error: 'Cần đăng nhập tài khoản admin', code: 'login_required' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+  }
   const modId = _detectModuleFromRequest(url, args[1]);
   if (modId && window.globalStore?.beginModuleWork) window.globalStore.beginModuleWork(modId);
   try {
-    return await _fetch(...args);
+    const res = await _fetch(...args);
+    if (service && res.status === 401 && authStore.realAdmin) {
+      authStore.refresh().then(() => { if (authStore.locked()) window.router?.handleRouteResolution(location.pathname); });
+    }
+    return res;
   } finally {
     if (modId && window.globalStore?.endModuleWork) window.globalStore.endModuleWork(modId);
   }

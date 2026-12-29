@@ -78,6 +78,11 @@ class Router {
       return;
     }
 
+    if (window.authStore?.locked() && moduleObj.id !== 'login') {
+      sessionStorage.setItem('pm_next', path);
+      moduleObj = moduleRegistry.getModuleById('login');
+    }
+
     // Unmount previous active module if any
     if (this.currentModule && this.currentModule.unmount && this.workspaceEl) {
       try {

