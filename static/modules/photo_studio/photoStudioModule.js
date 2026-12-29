@@ -7,7 +7,8 @@ import { eventBus } from '../../stores/eventBus.js';
 import { Engine } from './engine.js';
 import { MAX_FACES, findFaces } from './face.js';
 import { FILTERS } from './filters.js';
-import { BANDS, COLOR, FX, LIGHT, SHAPE, SKIN, activeSteps, cropPixels, curveSampler, faceOn, faceParams, flip, frameSize, isFilter, newDoc, newFilterLayer, newLayer, outToSource, rotateRight, setFace, upgradeDoc, withFilter } from './model.js';
+import { LOOKS, SWATCHES } from './looks.js';
+import { BANDS, BASE, COLOR, FX, LIGHT, MAKEUP, MAKEUP_ALL, SHAPE, SKIN, activeSteps, cropPixels, curveSampler, faceOn, faceParams, flip, frameSize, isFilter, newDoc, newFilterLayer, newLayer, outToSource, rotateRight, setFace, upgradeDoc, withFilter } from './model.js';
 import * as store from './store.js';
 
 const MAX_BYTES = 100 * 1024 * 1024;
@@ -62,7 +63,7 @@ export const photoStudioModule = {
   route: '/photo-studio',
   icon: '📷',
   category: 'Vision AI',
-  description: 'Chỉnh màu và làm đẹp ảnh realtime, không phá huỷ ảnh gốc',
+  description: 'Chỉnh màu, làm đẹp và trang điểm ảnh realtime, không phá huỷ ảnh gốc',
   status: 'active',
 
   async render(el) {
@@ -88,7 +89,7 @@ export const photoStudioModule = {
     const el = this.el;
     el.innerHTML = `${pageHero(this, {
       title: 'Photo <span class="thin">Studio</span>',
-      sub: 'Bộ lọc màu, làm đẹp khuôn mặt, chỉnh sáng, đường cong, cắt xoay ngay trên máy của bạn. Ảnh gốc luôn được giữ nguyên.',
+      sub: 'Bộ lọc màu, làm đẹp, trang điểm, chỉnh sáng, đường cong, cắt xoay ngay trên máy của bạn. Ảnh gốc luôn được giữ nguyên.',
       meta: ['Xử lý trong trình duyệt', 'Không tải ảnh lên máy chủ', 'Lưu dự án để sửa tiếp'],
     })}
       <section class="mp-panel ps-home">
@@ -235,7 +236,7 @@ export const photoStudioModule = {
     on(e.side, 'dblclick', (ev) => {
       const r = ev.target.closest('.ps-sl')?.querySelector('input[type=range]');
       if (!r) return;
-      r.value = r.dataset.opacity ? 100 : 0;
+      r.value = r.dataset.opacity || r.dataset.face === 'mk' ? 100 : 0;
       this.input(r);
       this.commit();
     });
@@ -564,6 +565,8 @@ export const photoStudioModule = {
       case 'face': e.face = btn.dataset.v === '' ? null : Number(btn.dataset.v); this.panel(); this.draw(); break;
       case 'face-retry': e.faceError = ''; this.panel(); break;
       case 'face-reset': for (const [k] of [...SKIN, ...SHAPE]) setFace(e.doc.face, e.face, k, 0); refresh(); break;
+      case 'look': { const p = { ...this.noMakeup(), ...LOOKS.find((x) => x.id === btn.dataset.id)?.p }; for (const k of Object.keys(p)) setFace(e.doc.face, e.face, k, p[k]); refresh(); break; }
+      case 'swatch': setFace(e.doc.face, e.face, btn.dataset.key, btn.dataset.v); refresh(); break;
       case 'heal': e.heal = !e.heal; this.panel(); break;
       case 'heal-clear': e.doc.heals = []; refresh(); break;
       case 'c-rot': e.crop = rotateRight(e.crop); this.fitView(); this.panel(); this.draw(); break;
@@ -594,6 +597,7 @@ export const photoStudioModule = {
     else if (t.dataset.hsl) this.layer.p.hsl[Number(t.dataset.hsl)][e.axis] = v;
     else if (t.dataset.opacity) (t.dataset.opacity === 'filter' ? this.filter : this.layer).opacity = v;
     else if (t.dataset.face) setFace(e.doc.face, e.face, t.dataset.face, v);
+    else if (t.dataset.color) setFace(e.doc.face, e.face, t.dataset.color, t.value);
     else if (t.dataset.brush) e.brush = v;
     else if (t.dataset.angle != null) e.crop.angle = v;
     else return;
@@ -626,7 +630,7 @@ export const photoStudioModule = {
     })());
   },
 
-  get faceTab() { return this.e.tab === 'beauty'; },
+  get faceTab() { return this.e.tab === 'beauty' || this.e.tab === 'makeup'; },
 
   /** Số thứ tự trên ảnh khi có nhiều mặt; bấm để chỉnh riêng. */
   markers(doc, o) {
@@ -701,6 +705,24 @@ export const photoStudioModule = {
       ${n ? `<p class="ps-dim">Đã xoá ${n} đốm.</p><button type="button" class="btn btn-secondary" data-act="heal-clear">Bỏ hết đốm đã xoá</button>` : ''}`;
   },
 
+  noMakeup() { return { ...Object.fromEntries([...MAKEUP, ...BASE].map(([k]) => [k, 0])), mk: 100 }; },
+
+  makeupPanel() {
+    const e = this.e;
+    const { ok, html } = this.faceHead();
+    const p = e.face == null ? e.doc.face.p : faceParams(e.doc.face, e.face);
+    const none = this.noMakeup();
+    const n = e.faces?.faces.length;
+    const steep = (e.faces?.faces || []).map((f, i) => (f.steep ? i + 1 : 0)).filter((i) => i && (e.face == null || e.face === i - 1));
+    const same = (l) => { const q = { ...none, ...l.p }; return Object.keys(q).every((k) => k === 'mk' || p[k] === q[k]); };
+    const looks = [{ id: '', name: 'Không trang điểm', p: {} }, ...LOOKS].map((l) => `<button type="button" class="ps-look" data-act="look" data-id="${l.id}" aria-pressed="${same(l)}">
+      <i>${['shadowC', 'blushC', 'lipsC'].filter((k) => l.p[k]).map((k) => `<b style="background:${l.p[k]}"></b>`).join('')}</i><span>${l.name}</span></button>`).join('');
+    const one = (d) => `${sliderRow(d, p[d[0]], 'data-face')}<div class="ps-sw">${SWATCHES[d[5]].map((c) => `<button type="button" data-act="swatch" data-key="${d[5]}" data-v="${c}" style="background:${c}" aria-pressed="${p[d[5]] === c}" aria-label="${d[1]} màu ${c}"></button>`).join('')}<input type="color" value="${p[d[5]]}" data-color="${d[5]}" aria-label="${d[1]}: màu tự chọn" title="Màu tự chọn"></div>`;
+    return `${html}<fieldset class="ps-fs" ${ok ? '' : 'disabled'}><h4>Kiểu có sẵn</h4><div class="ps-looks">${looks}</div>${sliderRow(MAKEUP_ALL, p.mk, 'data-face')}
+      <h4>Từng phần</h4>${MAKEUP.map(one).join('')}${BASE.map((d) => sliderRow(d, p[d[0]], 'data-face')).join('')}</fieldset>
+      ${steep.length ? `<p class="ps-note" role="status">${n > 1 ? `Mặt ${steep.join(', ')}` : 'Khuôn mặt này'} quay nghiêng hoặc ngửa nhiều nên không tô mắt và lông mày; son có thể lệch nhẹ.</p>` : ''}<p class="ps-dim">Đẹp nhất với mặt nhìn thẳng.</p>`;
+  },
+
   /* ---------- bộ lọc ---------- */
 
   filters() { return [...FILTERS.flatMap(([, list]) => list), ...store.presets(owner())]; },
@@ -764,12 +786,13 @@ export const photoStudioModule = {
     const e = this.e;
     const l = this.layer;
     e.layer = l.id;
-    const tabs = [['filter', 'Bộ lọc'], ['beauty', 'Làm đẹp'], ['light', 'Ánh sáng'], ['color', 'Màu'], ['hsl', 'HSL'], ['curves', 'Đường cong'], ['fx', 'Hiệu ứng'], ['crop', 'Cắt & xoay']];
+    const tabs = [['filter', 'Bộ lọc'], ['beauty', 'Làm đẹp'], ['makeup', 'Trang điểm'], ['light', 'Ánh sáng'], ['color', 'Màu'], ['hsl', 'HSL'], ['curves', 'Đường cong'], ['fx', 'Hiệu ứng'], ['crop', 'Cắt & xoay']];
     const seg = (act, items, cur) => `<div class="ps-seg">${items.map(([label, v]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${v === cur}">${label}</button>`).join('')}</div>`;
     const scroll = e.side.scrollTop;
     const body = {
       filter: () => this.filterPanel(),
       beauty: () => this.beautyPanel(),
+      makeup: () => this.makeupPanel(),
       fx: () => FX.map((d) => sliderRow(d, l.p[d[0]], 'data-k')).join(''),
       light: () => LIGHT.map((d) => sliderRow(d, l.p[d[0]], 'data-k')).join(''),
       color: () => COLOR.map((d) => sliderRow(d, l.p[d[0]], 'data-k')).join(''),

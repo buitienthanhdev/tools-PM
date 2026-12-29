@@ -132,6 +132,9 @@ function describe(f, W, H) {
   f.chin = uv(pts[152])[1];
   f.side = [-1, 1].map((s) => oval.filter((p) => p[0] * s > 0 && p[1] > -0.1 * f.chin).map((p) => [p[1], p[0] * s]).sort((p, q) => p[0] - q[0]));
   f.eyeW = SIDES.map((s) => dist(pts[s.up[0]], pts[s.up[8]]));
+  // Ngửa/cúi mạnh hoặc nghiêng hẳn: landmark quanh mắt không còn đáng tin (đo trên ảnh thật: mặt thường ≥ 0,16 và ≤ 0,16)
+  const nose = uv(pts[1]);
+  f.steep = nose[1] / f.chin < 0.13 || Math.abs(nose[0]) / f.fw > 0.2;
   const s = Math.max(box.w, box.h) * 1.25;
   const cx = box.x + box.w / 2;
   const cy = box.y + box.h / 2 - box.h * 0.05;
@@ -218,6 +221,7 @@ function masks(f, bmp, seg, n, rot) {
 
   // Mặt nghiêng: bên khuất bị ép lại, tô vào sẽ lem → bỏ bên có mắt hẹp hơn hẳn
   const seen = eyeW.map((w) => w > 0.45 * Math.max(...eyeW));
+  const eyeOk = seen.map((v) => v && !f.steep);
   const eyes = SIDES.map((s) => [...s.up.map(P), ...s.low.slice(1, -1).reverse().map(P)]);
   const lipOut = LIP_OUT.map(P);
   const lipIn = LIP_IN.map(P);
@@ -232,7 +236,7 @@ function masks(f, bmp, seg, n, rot) {
     x.lineJoin = 'round';
     [...eyes, lipOut].forEach((l) => { x.beginPath(); loop(l); x.stroke(); });
   });
-  const brow = paint(0.007, () => brows.forEach((l, i) => seen[i] && fill(l)));
+  const brow = paint(0.007, () => brows.forEach((l, i) => eyeOk[i] && fill(l)));
   const lips = paint(0.003, () => fill(lipOut, lipIn));
 
   const cheeks = paint(0.03, () => SIDES.forEach((s, i) => {
@@ -253,7 +257,7 @@ function masks(f, bmp, seg, n, rot) {
   }));
 
   const liner = paint(0.0015, () => SIDES.forEach((s, i) => {
-    if (!seen[i]) return;
+    if (!eyeOk[i]) return;
     const w = eyeW[i] * k;
     const lid = s.up.map(P);
     const c0 = lerp(lid[0], lid[8], 0.5);
@@ -273,7 +277,7 @@ function masks(f, bmp, seg, n, rot) {
   }));
 
   const shadow = paint(0.012, () => SIDES.forEach((s, i) => {
-    if (!seen[i]) return;
+    if (!eyeOk[i]) return;
     const lid = s.up.map(P);
     const crease = s.crease.map(P);
     const low = s.browLow.map(P);
@@ -334,6 +338,10 @@ function masks(f, bmp, seg, n, rot) {
   const mean = (s, d) => (s[3] ? s.slice(0, 3).map((v) => v / s[3]) : d);
   f.skin = mean(sum.skin, [0.7, 0.55, 0.45]);
   f.lips = mean(sum.lips, f.skin);
+  // Chỗ sáng nhất quanh mặt (phân vị 98) cho biết ảnh có thiếu sáng không, không phụ thuộc màu da
+  const lum = [];
+  for (let i = 0; i < px.length; i += 4 * 37) lum.push(0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]);
+  f.light = Math.min(1, lum.sort((a, b) => a - b)[Math.floor(lum.length * 0.98)] / 255 / 0.6);
   f.maskA = A;
   f.maskB = B;
 }

@@ -101,4 +101,21 @@ QUYỀN HẠN
   Landmark và mask chỉ ở trong bộ nhớ, dự án chỉ lưu giá trị thanh trượt và toạ độ đốm đã xoá.
   Ngoài mask và lưới, ảnh đúng từng pixel. Ở mức tối đa cả 5 mục, đường thẳng nằm ngay cạnh mặt vẫn cong nhẹ khi soi bằng lưới kẻ; không bị gấp khúc.
   Xoá mụn là chấm tay từng nốt, không tự tìm nốt.
-- **P4 tới P6:** chưa làm.
+- **P4 xong (2026-12-29):** son, má hồng, phấn mắt, kẻ mắt, lông mày, kem nền và tông nền; 8 kiểu có sẵn trong `looks.js`; màu tự chọn; chỉnh chung hoặc riêng từng mặt.
+- **Kết quả theo loại ảnh (P3 + P4), xem bằng mắt ở độ đậm tối đa trên ảnh NASA:**
+
+  | Ca | Kết quả |
+  | --- | --- |
+  | Chính diện, da sáng và da tối | Đạt: son không ra quá 2 pixel ngoài viền môi (test tự động), răng không dính màu |
+  | Đeo kính, tóc mái, tóc che một bên | Đạt: không tô lên gọng kính và tóc |
+  | Vật che một phần miệng (ảnh tự ghép) | Đạt: không tô lên vật che |
+  | Thiếu sáng (ảnh tự làm tối còn 22%) | Đạt sau khi sửa: màu trang điểm tối theo ảnh |
+  | Mặt nằm ngang trong ảnh nhóm | Đạt |
+  | Nghiêng hẳn, ngửa mạnh | Một phần: bỏ qua mắt và lông mày, có báo cho người dùng; son có thể lệch nhẹ ở môi dưới |
+  | Mặt rất nhỏ trong ảnh đông người | Lỗi: ảnh khoảng 44 người chỉ nhận ra 1 mặt; ảnh nhóm trên ISS nhận 4 trong 6 |
+  | Ảnh không có người | Đạt: báo rõ |
+  | Mặt đã trang điểm đậm sẵn, ảnh sản phẩm | Chưa chạy |
+
+- **Tốc độ đo được (RTX 5090):** ảnh 24 MP tìm mặt lần đầu 1,4 giây, kéo thanh 1,5 ms mỗi khung (chậm nhất 8 ms), xuất 0,6 giây. Ảnh 6 mặt: tìm 2,2 giây, kéo thanh 6 ms.
+  **Giả lập** CPU chậm 6 lần (GPU vẫn là GPU máy bàn): tìm mặt 5,6 giây, trong đó trang đứng tối đa 2 giây; kéo thanh 11 ms. Chưa đo trên điện thoại thật.
+- **P5, P6:** chưa làm.

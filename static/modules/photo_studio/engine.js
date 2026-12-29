@@ -2,7 +2,7 @@
    Quy ước: hàng 0 của texture = hàng trên cùng của ảnh. Màu lưu dạng sRGB, alpha không nhân trước. */
 
 import { FIELD, WARPS, healSpot, warpField } from './face.js';
-import { BANDS, activeSteps, cropPixels, curveTable, faceOn, faceParams, hasCurves, hasHsl, outToSource } from './model.js';
+import { BANDS, activeSteps, cropPixels, curveTable, faceOn, faceParams, hasCurves, hasHsl, outToSource, MAKEUP } from './model.js';
 
 const VS = `#version 300 es
 out vec2 o;
@@ -41,8 +41,11 @@ void main(){
 const MAX = 10;
 const FS_FACE = `${HEAD}
 precision highp sampler2DArray;
-uniform sampler2D t; uniform sampler2DArray field, ma, fine, wide; uniform vec4 r; uniform vec2 mx,my,mo;
+uniform sampler2D t; uniform sampler2DArray field, ma, mk, fine, wide; uniform vec4 r; uniform vec2 mx,my,mo;
 uniform int n; uniform vec4 fb[${MAX}], mb[${MAX}]; uniform vec2 skin[${MAX}]; // mịn, sáng
+uniform vec4 am[${MAX}]; uniform vec3 am2[${MAX}]; // son, má, phấn mắt, kẻ mắt | mày, nền, tông nền
+uniform vec3 col[${MAX * 5}], own[${MAX}]; uniform float lipY[${MAX}], light[${MAX}]; // màu từng mục; màu da và độ sáng môi thật của mặt
+const vec3 L=vec3(.2126,.7152,.0722);
 bool inside(vec2 p){ return all(greaterThan(p,vec2(0.))) && all(lessThan(p,vec2(1.))); }
 void main(){
   vec2 p=r.xy+o*r.zw, q=mx*p.x+my*p.y+mo, w=vec2(0.);
@@ -53,8 +56,22 @@ void main(){
     vec3 l=vec3(m,float(i)); vec4 a=textureGrad(ma,l,dx/mb[i].zw,dy/mb[i].zw);
     float k=skin[i].x*a.r;
     if(k>0.){ vec3 N=textureLod(fine,l,0.).rgb; v+=k*(textureLod(wide,l,0.).rgb-N)-.15*k*(v-N); }
+    float ys=max(dot(own[i],L),.02);
+    k=am2[i].y*a.r;
+    if(k>0.){ // kem nền: kéo sắc da và mảng sáng tối lớn về màu da trung bình của chính người đó
+      float y=dot(v,L), yw=dot(textureLod(wide,l,0.).rgb,L);
+      v=mix(v, own[i]*y/ys, .55*k); v+=(ys-yw)*.22*k*smoothstep(0.,.5,yw/ys);
+    }
+    if(am2[i].z!=0.){ v=clamp(v,0.,1.); v+=am2[i].z*a.r*.4*v*(1.-v); }
     k=skin[i].y*a.r;
     if(k>0.){ v=clamp(v,0.,1.); v+=k*.45*v*(1.-v); }
+    vec4 e=textureGrad(mk,l,dx/mb[i].zw,dy/mb[i].zw); vec3 h; float y, ex=light[i]; // ex: ảnh thiếu sáng thì màu trang điểm cũng tối theo
+    // Màu đi theo sáng tối thật của da và môi nên nếp nhăn, bóng đổ và độ bóng vẫn còn
+    k=am[i].y*a.b; if(k>0.){ h=col[i*5+1]; y=dot(v,L); v=mix(v, h*mix(1., y/max(dot(h,L),.05), .8), .6*k); }
+    k=am[i].z*e.g; if(k>0.){ h=col[i*5+2]; y=dot(v,L); v=mix(v, ex*h*clamp(y/ys,.25,1.35), .75*k); }
+    k=am[i].x*a.g; if(k>0.){ h=col[i*5]; y=dot(v,L)/max(lipY[i],.05); v=mix(v, ex*h*min(y,1.15)+max(y-1.15,0.)*.3, .88*k); }
+    k=am2[i].x*a.a; if(k>0.){ h=col[i*5+4]; y=dot(v,L); v=mix(v, ex*h*clamp(.45+.75*y/ys,.4,1.2), .6*k); }
+    k=am[i].w*e.r; if(k>0.) v=mix(v, ex*col[i*5+3], .92*k);
   }
   c.rgb=clamp(v,0.,1.);
 }`;
@@ -237,10 +254,11 @@ export class Engine {
       return t;
     };
     const ma = mask('maskA');
+    const mk = mask('maskB');
     const field = make(FIELD, true, false);
     const [tmp, fine, wide] = [0, 1, 2].map(() => make(SKIN_EDGE, this.half, false));
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
-    this.faces = { list: faces, ma, field, tmp, fine, wide, all: [ma, field, tmp, fine, wide], fb: gl.createFramebuffer(), warp: faces.map(() => null), skinOf: null };
+    this.faces = { list: faces, ma, mk, field, tmp, fine, wide, all: [ma, mk, field, tmp, fine, wide], fb: gl.createFramebuffer(), warp: faces.map(() => null), skinOf: null };
   }
 
   /** Tính lại hai bản làm mịn khi ảnh nguồn đổi (mở ảnh, chấm mụn). */
@@ -388,7 +406,7 @@ export class Engine {
     const out = this.target(slot, w, h);
     if (face) this.faceUniforms(doc.face, g.u);
     const f = this.faces;
-    this.pass(g, out.fb, 0, 0, w, h, { t: source.tex }, face ? { field: f.field, ma: f.ma, fine: f.fine, wide: f.wide } : {});
+    this.pass(g, out.fb, 0, 0, w, h, { t: source.tex }, face ? { field: f.field, ma: f.ma, mk: f.mk, fine: f.fine, wide: f.wide } : {});
     return out;
   }
 
@@ -400,6 +418,13 @@ export class Engine {
     gl.uniform4fv(u('fb[0]'), list.flatMap((f) => f.fieldBox));
     gl.uniform4fv(u('mb[0]'), list.flatMap((f) => f.maskBox));
     gl.uniform2fv(u('skin[0]'), p.flatMap((q) => [q.smooth / 100, q.bright / 100]));
+    const pct = (q, ...keys) => keys.map((k) => (q[k] * q.mk) / 10000);
+    gl.uniform4fv(u('am[0]'), p.flatMap((q) => pct(q, 'lips', 'blush', 'shadow', 'liner')));
+    gl.uniform3fv(u('am2[0]'), p.flatMap((q) => pct(q, 'brow', 'base', 'tone')));
+    gl.uniform3fv(u('col[0]'), p.flatMap((q) => MAKEUP.flatMap((m) => [1, 3, 5].map((c) => parseInt(q[m[5]].slice(c, c + 2), 16) / 255))));
+    gl.uniform1fv(u('light[0]'), list.map((f) => f.light));
+    gl.uniform3fv(u('own[0]'), list.flatMap((f) => f.skin));
+    gl.uniform1fv(u('lipY[0]'), list.map((f) => 0.2126 * f.lips[0] + 0.7152 * f.lips[1] + 0.0722 * f.lips[2]));
   }
 
   /** Vẽ `region` (0..1 của ảnh ra) thành w×h pixel. Trả { base, done }: trước và sau khi áp layer.

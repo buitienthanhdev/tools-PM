@@ -32,6 +32,20 @@ export const SHAPE = [
   ['eyes', 'Mắt to', -100, 100, 1],
   ['nose', 'Thon mũi', -100, 100, 1],
 ];
+/* Trang điểm: [độ đậm, …, khoá màu]. Màu mặc định chỉ có tác dụng khi độ đậm > 0. */
+export const MAKEUP = [
+  ['lips', 'Son môi', 0, 100, 1, 'lipsC', '#c4666a'],
+  ['blush', 'Má hồng', 0, 100, 1, 'blushC', '#e08f86'],
+  ['shadow', 'Phấn mắt', 0, 100, 1, 'shadowC', '#d9977f'],
+  ['liner', 'Kẻ mắt', 0, 100, 1, 'linerC', '#0c0a0b'],
+  ['brow', 'Lông mày', 0, 100, 1, 'browC', '#3b2a22'],
+];
+export const BASE = [
+  ['base', 'Kem nền (đều màu da)', 0, 100, 1],
+  ['tone', 'Tông nền tối – sáng', -100, 100, 1],
+];
+export const MAKEUP_ALL = ['mk', 'Độ đậm toàn bộ', 0, 100, 1];
+const FACE_ZERO = [...SKIN, ...SHAPE, ...MAKEUP, ...BASE].map(([k]) => k);
 const SLIDERS = [...LIGHT, ...COLOR, ...FX];
 export const BANDS = [
   ['Đỏ', 0], ['Cam', 30], ['Vàng', 60], ['Lục', 120], ['Lơ', 180], ['Lam', 240], ['Tím', 270], ['Hồng', 300],
@@ -60,10 +74,10 @@ export function newDoc() {
 }
 
 /** p: chung cho mọi khuôn mặt; own[i]: những mục đặt riêng cho mặt thứ i (đếm từ trái sang). */
-export const newFace = () => ({ p: Object.fromEntries([...SKIN, ...SHAPE].map(([k]) => [k, 0])), own: {} });
+export const newFace = () => ({ p: { ...Object.fromEntries(FACE_ZERO.map((k) => [k, 0])), ...Object.fromEntries(MAKEUP.map((m) => [m[5], m[6]])), mk: 100 }, own: {} });
 export const faceParams = (face, i) => ({ ...face.p, ...face.own[i] });
 /** Có mục nào đang làm đổi khuôn mặt không. */
-export const faceOn = (doc) => !!doc.face && [doc.face.p, ...Object.values(doc.face.own)].some((p) => [...SKIN, ...SHAPE].some(([k]) => p[k]));
+export const faceOn = (doc) => !!doc.face && [doc.face.p, ...Object.values(doc.face.own)].some((p) => FACE_ZERO.some((k) => p[k]));
 /** Sửa cho một mặt (i) hoặc cho tất cả (i = null, bỏ luôn giá trị riêng của mục đó). */
 export function setFace(face, i, key, value) {
   if (i != null) { (face.own[i] ||= {})[key] = value; return; }

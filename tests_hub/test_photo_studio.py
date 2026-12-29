@@ -15,9 +15,9 @@ sync_api = pytest.importorskip("playwright.sync_api")
 STATIC = Path(__file__).resolve().parent.parent / "static"
 PAGE = """<!doctype html><link rel=stylesheet href=/styles/theme.css><link rel=stylesheet href=/styles/components.css><body><div id=app></div><script type=module>
 import * as M from '/modules/photo_studio/model.js'; import {Engine} from '/modules/photo_studio/engine.js';
-import {photoStudioModule as P} from '/modules/photo_studio/photoStudioModule.js'; import * as S from '/modules/photo_studio/store.js'; import {FILTERS} from '/modules/photo_studio/filters.js'; import * as Face from '/modules/photo_studio/face.js';
+import {photoStudioModule as P} from '/modules/photo_studio/photoStudioModule.js'; import * as S from '/modules/photo_studio/store.js'; import {FILTERS} from '/modules/photo_studio/filters.js'; import * as Face from '/modules/photo_studio/face.js'; import {LOOKS} from '/modules/photo_studio/looks.js';
 const load = async (b64) => createImageBitmap(await (await fetch('data:image/png;base64,'+b64)).blob(), {premultiplyAlpha:'none', imageOrientation:'from-image'});
-window.T = { M, P, S, Face, F: FILTERS.flatMap((g) => g[1]), async run(b64, edit, size, tile) {
+window.T = { M, P, S, Face, LOOKS, F: FILTERS.flatMap((g) => g[1]), async run(b64, edit, size, tile) {
   const e = new Engine(document.createElement('canvas')); e.setImage(await load(b64));
   const d = M.newDoc(); new Function('d','M',edit)(d, M); const o = size || e.outputSize(d);
   const c = e.toCanvas(d, o.w, o.h, tile); const px = c.getContext('2d').getImageData(0,0,o.w,o.h).data;
@@ -503,3 +503,98 @@ def test_beauty_ui_edit_heal_undo_reopen_and_no_face_message(page):
     page.click("[data-tab=beauty]")
     page.wait_for_selector("text=Không tìm thấy khuôn mặt nào")
     assert page.locator("[data-face=smooth]").is_disabled()
+
+
+# ---------- trang điểm (P4) ----------
+
+RED = "Object.assign(d.face.p,{lips:100,lipsC:'#b3121f'})"
+
+
+def poly(f, idx, size):
+    from PIL import ImageDraw
+
+    m = Image.new("L", size)
+    ImageDraw.Draw(m).polygon([tuple(f["pts"][i][:2]) for i in idx], fill=255)
+    return np.asarray(m) > 0
+
+
+LIP_OUT = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185]
+LIP_IN = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191]
+
+
+def grow(m, n):
+    for _ in range(n):
+        m = m | np.roll(m, 1, 0) | np.roll(m, -1, 0) | np.roll(m, 1, 1) | np.roll(m, -1, 1)
+    return m
+
+
+def test_lipstick_stays_on_lips(page):
+    img = portrait()
+    (f,), (out,) = faces(page, img, RED)
+    d = np.abs(out - rgba(img)).max(-1)
+    lips, mouth = poly(f, LIP_OUT, img.size), poly(f, LIP_IN, img.size)
+    on = lips & ~grow(mouth, 1)
+    assert d[on].mean() > 25, "môi phải đổi màu"
+    assert d[~grow(lips, 2)].max() <= 1, "không lem ra ngoài viền môi quá 2 pixel"
+    teeth = ~grow(~mouth, 2)
+    assert teeth.sum() > 20 and d[teeth].max() <= 3, "răng không dính son"
+    c = out[on][:, :3].mean(0)
+    assert c[0] > 1.8 * c[1], "môi ra màu đỏ"
+
+
+def test_each_makeup_part_changes_only_its_area(page):
+    img = portrait()
+    parts = ["blush", "shadow", "liner", "brow", "base"]
+    (f,), outs = faces(page, img, *[f"d.face.p.{k}=100" for k in parts], "Object.assign(d.face.p,{mk:0,lips:100,blush:100,liner:100,base:100})")
+    src = rgba(img)
+    d = {k: np.abs(o - src).max(-1) for k, o in zip([*parts, "off"], outs)}
+    px = lambda i: (int(f["pts"][i][1]), int(f["pts"][i][0]))  # noqa: E731
+    assert d["off"].max() == 0, "độ đậm toàn bộ = 0 thì trả lại ảnh gốc"
+    for k, on in (("blush", 50), ("shadow", 27), ("liner", 159), ("brow", 105), ("base", 50)):
+        y, x = px(on)
+        assert d[k][y - 2 : y + 3, x - 2 : x + 3].max() >= 5, k
+    for k in parts:
+        assert d[k][outside(f["mask"], *img.size)].max() == 0
+        for i in (468, 473):
+            assert d[k][px(i)] == 0, f"{k} dính vào con ngươi"
+    for k in ("blush", "shadow", "liner", "brow"):
+        assert d[k][px(152)] == 0 and d[k][px(13)] == 0, f"{k} lem xuống miệng hoặc cằm"
+
+
+def test_makeup_respects_hair_cover_and_dim_light(page):
+    img = portrait()
+    f = faces(page, img)[0][0]
+    a = np.asarray(img).copy()
+    x0, y0 = int(f["pts"][13][0]) + 3, int(f["pts"][0][1]) - 12
+    a[y0 : y0 + 45, x0 : x0 + 60] = (40, 60, 120)  # vật che nửa miệng
+    covered = Image.fromarray(a)
+    _, (out,) = faces(page, covered, RED)
+    d = np.abs(out - rgba(covered)).max(-1)
+    assert d[y0 + 6 : y0 + 40, x0 + 12 : x0 + 50].max() <= 25 and d.max() > 25, "không tô son đè lên vật che"
+    dim = Image.fromarray((np.asarray(img) * 0.2).astype(np.uint8))
+    g, (lit,) = faces(page, dim, RED)
+    if g:
+        assert lit[..., 0].max() < 110, "ảnh thiếu sáng thì son không được phát sáng"
+
+
+def test_looks_are_distinct_and_makeup_ui(page):
+    img = portrait()
+    n = page.evaluate("T.LOOKS.length")
+    _, outs = faces(page, img, *[f"Object.assign(d.face.p, T.LOOKS[{i}].p)" for i in range(n)])
+    assert n == 8 and all(np.abs(outs[i] - outs[j]).max() > 8 for i in range(n) for j in range(i))
+    page.evaluate(OPEN, b64(img))
+    page.click("[data-tab=makeup]")
+    page.wait_for_selector(".ps-fs:not(:disabled) [data-face=lips]")
+    plain = page.evaluate(GRAB)
+    page.click("[data-act=look][data-id=do-co-dien]")
+    assert page.locator("[data-id=do-co-dien]").get_attribute("aria-pressed") == "true"
+    red = page.evaluate(GRAB)
+    assert red != plain
+    page.click("[data-key=lipsC][data-v='#6f1d3a']")
+    assert page.evaluate(GRAB) != red
+    page.keyboard.press("Control+z")
+    assert page.evaluate(GRAB) == red
+    page.evaluate("() => { const i = document.querySelector('[data-color=lipsC]'); i.value = '#00aa88'; i.dispatchEvent(new Event('change', { bubbles: true })); }")
+    assert page.evaluate("T.P.e.doc.face.p.lipsC") == "#00aa88"
+    page.click("[data-act=look][data-id='']")
+    assert page.evaluate(GRAB) == plain
