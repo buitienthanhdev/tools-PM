@@ -15,9 +15,9 @@ sync_api = pytest.importorskip("playwright.sync_api")
 STATIC = Path(__file__).resolve().parent.parent / "static"
 PAGE = """<!doctype html><link rel=stylesheet href=/styles/theme.css><link rel=stylesheet href=/styles/components.css><body><div id=app></div><script type=module>
 import * as M from '/modules/photo_studio/model.js'; import {Engine} from '/modules/photo_studio/engine.js';
-import {photoStudioModule as P} from '/modules/photo_studio/photoStudioModule.js'; import * as S from '/modules/photo_studio/store.js';
+import {photoStudioModule as P} from '/modules/photo_studio/photoStudioModule.js'; import * as S from '/modules/photo_studio/store.js'; import {FILTERS} from '/modules/photo_studio/filters.js';
 const load = async (b64) => createImageBitmap(await (await fetch('data:image/png;base64,'+b64)).blob(), {premultiplyAlpha:'none', imageOrientation:'from-image'});
-window.T = { M, P, S, async run(b64, edit, size, tile) {
+window.T = { M, P, S, F: FILTERS.flatMap((g) => g[1]), async run(b64, edit, size, tile) {
   const e = new Engine(document.createElement('canvas')); e.setImage(await load(b64));
   const d = M.newDoc(); new Function('d','M',edit)(d, M); const o = size || e.outputSize(d);
   const c = e.toCanvas(d, o.w, o.h, tile); const px = c.getContext('2d').getImageData(0,0,o.w,o.h).data;
@@ -230,3 +230,122 @@ def test_bad_file_is_rejected(page):
     ok = page.evaluate("""async () => { await T.P.render(document.getElementById('app')); await T.P.importFile(new File(['không phải ảnh'], 'a.png', {type:'image/png'}));
       return [!!T.P.e, (await T.S.list('')).length, !!document.querySelector('.ps-drop')]; }""")
     assert ok == [False, 0, True]
+
+
+def use_filter(i, opacity=100):
+    return f"const f=M.newFilterLayer(T.F[{i}]);f.opacity={opacity};d.layers=M.withFilter(d.layers,f);"
+
+
+def filter_ids(page):
+    return page.evaluate("T.F.map((f) => f.id)")
+
+
+def lab(rgb):
+    v = np.asarray(rgb, float) / 255
+    v = np.where(v > 0.04045, ((v + 0.055) / 1.055) ** 2.4, v / 12.92)
+    xyz = v @ np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]]).T / [0.9505, 1, 1.089]
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
+
+
+def test_effects_match_between_tiles_and_leave_original_at_zero(page):
+    img = picture(alpha=True)
+    edit = "Object.assign(d.layers[0].p,{glow:80,vignette:60,grain:70});const l=M.newLayer();l.p.glow=50;d.layers.push(l);"
+    whole = run(page, img, edit)
+    assert np.abs(whole - run(page, img, edit, tile=64)).max() <= 1, "chia ô không được lộ đường nối"
+    assert np.array_equal(whole[..., 3], rgba(img)[..., 3])
+    flat = Image.new("RGB", (400, 400), (128, 128, 128))
+    v = run(page, flat, "d.layers[0].p.vignette=100")[..., 0]
+    assert v[200, 200] == 128 and v[0, 0] < 40
+    g = run(page, flat, "d.layers[0].p.grain=100", {"w": 2000, "h": 2000})[..., :3]
+    assert g[..., 0].std() > 3 and abs(g.mean() - 128) < 1 and (np.ptp(g, axis=-1) <= 1).all()
+    # vùng sáng toả ra xung quanh; màu ẩn dưới vùng trong suốt thì không
+    a = np.zeros((200, 200, 4), np.uint8)
+    a[..., 3] = 255
+    a[80:120, 80:120, :3] = 255
+    assert run(page, Image.fromarray(a), "d.layers[0].p.glow=100")[100, 122, 0] > 30
+    a[80:120, 80:120, 3] = 0
+    assert run(page, Image.fromarray(a), "d.layers[0].p.glow=100")[100, 122, 0] <= 2
+
+
+def test_filters_are_distinct_and_zero_strength_is_original(page):
+    img = picture()
+    ids = filter_ids(page)
+    assert len(ids) == len(set(ids)) == 24
+    outs = []
+    for i, name in enumerate(ids):
+        assert np.array_equal(run(page, img, use_filter(i, 0)), rgba(img)), name
+        outs.append(run(page, img, use_filter(i))[..., :3])
+        assert np.abs(outs[-1] - rgba(img)[..., :3]).mean() > 2, f"{name}: gần như không đổi ảnh"
+    for i in range(24):
+        for j in range(i):
+            assert np.abs(outs[i] - outs[j]).mean() > 2, f"{ids[i]} quá giống {ids[j]}"
+
+
+def test_filters_keep_skin_natural(page):
+    skin = [(244, 214, 194), (229, 190, 163), (203, 155, 122), (166, 115, 83), (120, 78, 55), (74, 48, 36)]
+    bad = []
+    # mỗi màu một ảnh phẳng, đọc ở tâm: không dính tối góc
+    for rgb in skin:
+        l0, a0, b0 = lab(rgb)
+        for i, name in enumerate(filter_ids(page)):
+            px = run(page, Image.new("RGB", (64, 64), rgb), use_filter(i))[24:40, 24:40, :3].mean((0, 1))
+            l1, a1, b1 = lab(px)
+            c0, c1 = np.hypot(a0, b0), np.hypot(a1, b1)
+            hue = np.degrees(np.arctan2(b1, a1))
+            if abs(l1 - l0) >= 16:
+                bad.append(f"{name} {rgb}: độ sáng {l0:.0f}->{l1:.0f}")
+            if name in ("phim-anh-bac", "phim-than-chi"):
+                if c1 >= 2:
+                    bad.append(f"{name} {rgb}: đen trắng còn màu")
+            elif not (0.4 < c1 / c0 < 1.6 and 25 < hue < 85):
+                bad.append(f"{name} {rgb}: độ đậm {c0:.0f}->{c1:.0f}, sắc {np.degrees(np.arctan2(b0, a0)):.0f}->{hue:.0f}°")
+    assert not bad, "\n".join(bad)
+
+
+GRAB = "async () => { const o=T.P.e.engine.outputSize(T.P.e.doc); const b = await T.P.exportBlob('image/png',1,o.w,o.h); return [...new Uint8Array(await b.arrayBuffer())].map((x) => x.toString(16).padStart(2, '0')).join(''); }"
+
+
+def test_filter_ui_personal_filter_and_old_project(page):
+    img = picture()
+    page.evaluate(OPEN, b64(img))
+    plain = page.evaluate(GRAB)
+    page.click('[data-tab="filter"]')
+    page.wait_for_function("document.querySelectorAll('.ps-ftile canvas').length === 25")
+    page.click('[data-id="phim-rap-dem"]')
+    page.locator('[data-opacity="filter"]').fill("60")
+    assert page.evaluate("T.P.e.doc.layers.map((l) => l.type)") == ["adjust", "filter"]
+    page.click('[data-tab="light"]')
+    page.locator('[data-k="exposure"]').fill("0.5")
+    look = page.evaluate(GRAB)
+    assert look != plain
+    # lưu thành bộ lọc của tôi: ảnh giữ nguyên, tên lạ không chèn được HTML
+    page.click('[data-tab="filter"]')
+    page.fill("[data-fname]", "<b>Của tôi</b>")
+    page.click('[data-act="f-save"]')
+    a, b = (rgba(Image.open(io.BytesIO(bytes.fromhex(s)))) for s in (look, page.evaluate(GRAB)))
+    assert np.abs(a - b).max() <= 1
+    assert page.locator('.ps-ftile[aria-pressed="true"]').inner_text() == "<b>Của tôi</b>"
+    saved = page.evaluate(GRAB)
+    page.click('.ps-ftile[data-id=""]')
+    assert page.evaluate(GRAB) == plain
+    page.keyboard.press("Control+z")
+    assert page.evaluate(GRAB) == saved
+    page.wait_for_function("document.querySelector('.ps-status').textContent.startsWith('Đã lưu')")
+    # mở lại: giống hệt, kể cả khi bộ lọc đã bị xoá
+    page.on("dialog", lambda d: d.accept())
+    page.click('[data-act="f-del"]')
+    page.reload()
+    page.wait_for_function("window.ready")
+    page.evaluate("T.P.render(document.getElementById('app'))")
+    page.click(".ps-open")
+    page.wait_for_selector(".ps-stage canvas")
+    assert page.evaluate(GRAB) == saved
+    # dự án P1 (chưa có tham số hiệu ứng) vẫn mở được
+    page.evaluate("""async () => { T.P.home(); const [it] = await T.S.list(''); it.doc = T.M.newDoc(); it.doc.v = 1; const p = it.doc.layers[0].p;
+      delete p.glow; delete p.grain; delete p.vignette; await T.S.save(it); await T.P.renderProjects(); }""")
+    page.click(".ps-open")
+    page.wait_for_selector(".ps-stage canvas")
+    assert page.evaluate(GRAB) == plain
+    page.click('[data-tab="fx"]')
+    assert page.locator('[data-k="grain"]').input_value() == "0"

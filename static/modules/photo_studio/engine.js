@@ -1,14 +1,17 @@
 /* Photo Studio — engine WebGL2. Preview và xuất file dùng CHUNG render(); chỉ khác vùng và kích thước.
    Quy ước: hàng 0 của texture = hàng trên cùng của ảnh. Màu lưu dạng sRGB, alpha không nhân trước. */
 
-import { BANDS, cropPixels, curveTable, hasCurves, hasHsl, isNeutral, outToSource } from './model.js';
+import { BANDS, activeSteps, cropPixels, curveTable, hasCurves, hasHsl, outToSource } from './model.js';
 
 const VS = `#version 300 es
 out vec2 o;
 void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); o=p; gl_Position=vec4(p*2.-1.,0.,1.); }`;
 
+const GLOW_EDGE = 256;   // cạnh dài của ảnh nhỏ dùng để tính toả sáng
+const GRAIN_EDGE = 2000; // số hạt dọc theo cạnh dài: cỡ hạt đi theo ảnh, không theo độ phân giải
+
 const HEAD = `#version 300 es
-precision highp float; precision highp sampler2D;
+precision highp float; precision highp int; precision highp sampler2D;
 in vec2 o; out vec4 c;`;
 
 // Lấy ảnh gốc qua cắt/xoay. r = vùng cần vẽ trong ảnh ra (x, y, w, h theo 0..1)
@@ -17,7 +20,9 @@ uniform sampler2D t; uniform vec4 r; uniform vec2 mx,my,mo;
 void main(){ vec2 p=r.xy+o*r.zw; c=texture(t, mx*p.x+my*p.y+mo); }`;
 
 const FS_ADJUST = `${HEAD}
-uniform sampler2D t, lut; uniform float opacity;
+uniform sampler2D t, lut, glow; uniform float opacity;
+uniform vec3 fx;      // toả sáng, tối góc, hạt
+uniform vec4 r; uniform vec2 grid;
 uniform vec4 light;   // exposure (EV), contrast, highlights, shadows
 uniform vec4 col;     // temperature, tint, vibrance, saturation
 uniform vec3 hsl[8]; uniform float hue[9]; uniform bool useHsl, useLut;
@@ -33,6 +38,14 @@ vec3 toHsl(vec3 v){
 vec3 toRgb(vec3 h){
   vec3 k=clamp(abs(mod(h.x/60.+vec3(0.,4.,2.),6.)-3.)-1.,0.,1.);
   return h.z+h.y*(k-.5)*(1.-abs(2.*h.z-1.));
+}
+float hash(ivec2 i){
+  uvec2 q=uvec2(i)*uvec2(1597334673u,3812015801u); uint n=(q.x^q.y)*1597334673u; n^=n>>15; n*=2246822519u; n^=n>>13;
+  return float(n>>8)/16777215.;
+}
+float noise(vec2 p){
+  ivec2 i=ivec2(floor(p)); vec2 f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+ivec2(1,0)),f.x), mix(hash(i+ivec2(0,1)),hash(i+ivec2(1,1)),f.x), f.y)-.5;
 }
 void main(){
   vec4 src=texture(t,o); vec3 v=src.rgb;
@@ -69,7 +82,24 @@ void main(){
     vec3 x=v*(255./256.)+.5/256.;
     v=vec3(texture(lut,vec2(x.r,.5)).r, texture(lut,vec2(x.g,.5)).g, texture(lut,vec2(x.b,.5)).b);
   }
+  vec2 p=r.xy+o*r.zw;
+  if(fx.x>0.){ vec4 g=texture(glow,p); v=1.-(1.-v)*(1.-clamp(g.rgb/max(g.a,1e-3),0.,1.)*fx.x*.8); }
+  if(fx.y>0.) v*=1.-.8*fx.y*smoothstep(.3,1.,length(p-.5)*1.41421);
+  if(fx.z>0.){ float y=clamp(dot(v,L),0.,1.); v+=noise(p*grid)*fx.z*.4*(.25+3.*y*(1.-y)); }
   c=vec4(mix(src.rgb, clamp(v,0.,1.), opacity), src.a);
+}`;
+
+// Làm nhoè Gauss một chiều. Lượt đầu chỉ giữ vùng sáng và nhân alpha để màu dưới vùng trong suốt không loang ra
+const FS_BLUR = `${HEAD}
+uniform sampler2D t; uniform vec2 d; uniform bool first;
+void main(){
+  vec4 s=vec4(0.); float n=0.;
+  for(int i=-16;i<=16;i++){
+    float k=exp(-float(i*i)/72.); vec4 q=texture(t,o+d*float(i)); n+=k;
+    if(first) q.rgb*=q.a*smoothstep(.45,.95,dot(q.rgb,vec3(.2126,.7152,.0722)));
+    s+=q*k;
+  }
+  c=s/n;
 }`;
 
 // Đưa ra màn hình (lật dọc) hoặc ra bộ đệm 8-bit; split < 1: bên trái là ảnh gốc
@@ -92,7 +122,7 @@ export class Engine {
     // Bộ đệm 16-bit để nhiều layer chồng nhau không bị rạn màu; máy không có thì dùng 8-bit
     this.half = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
     this.maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    this.prog = { geom: this.program(FS_GEOM), adjust: this.program(FS_ADJUST), out: this.program(FS_OUT) };
+    this.prog = { geom: this.program(FS_GEOM), adjust: this.program(FS_ADJUST), blur: this.program(FS_BLUR), out: this.program(FS_OUT) };
     gl.bindVertexArray(gl.createVertexArray());
     gl.disable(gl.BLEND);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -141,10 +171,10 @@ export class Engine {
     this.src = { w: bitmap.width, h: bitmap.height };
   }
 
-  target(i, w, h, bytes = false) {
+  target(i, w, h, bytes = false, filter = this.gl.NEAREST) {
     const gl = this.gl;
     let t = this.targets[i];
-    if (!t) t = this.targets[i] = { tex: this.texture(gl.NEAREST), fb: gl.createFramebuffer(), w: 0, h: 0 };
+    if (!t) t = this.targets[i] = { tex: this.texture(filter), fb: gl.createFramebuffer(), w: 0, h: 0 };
     if (t.w !== w || t.h !== h) {
       gl.bindTexture(gl.TEXTURE_2D, t.tex);
       if (this.half && !bytes) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
@@ -169,8 +199,7 @@ export class Engine {
     gl.activeTexture(gl.TEXTURE0);
   }
 
-  /** Vẽ `region` (0..1 của ảnh ra) thành w×h pixel. Trả { base, done }: trước và sau khi áp layer. */
-  render(doc, region, w, h) {
+  geometry(doc, region, w, h, slot) {
     const gl = this.gl;
     const g = this.prog.geom;
     const m = outToSource(this.src, doc.geom);
@@ -179,21 +208,51 @@ export class Engine {
     gl.uniform2f(g.u('mx'), m[0], m[1]);
     gl.uniform2f(g.u('my'), m[2], m[3]);
     gl.uniform2f(g.u('mo'), m[4], m[5]);
-    const base = this.target(0, w, h);
-    this.pass(g, base.fb, 0, 0, w, h, { t: this.tex });
+    const out = this.target(slot, w, h);
+    this.pass(g, out.fb, 0, 0, w, h, { t: this.tex });
+    return out;
+  }
+
+  /** Vẽ `region` (0..1 của ảnh ra) thành w×h pixel. Trả { base, done }: trước và sau khi áp layer.
+      Toả sáng cần cả ảnh, nên một bản nhỏ của TOÀN ảnh đi qua cùng các bước; nhờ vậy preview, từng ô và file xuất khớp nhau. */
+  render(doc, region, w, h) {
+    const steps = activeSteps(doc.layers);
+    const size = this.outputSize(doc);
+    const long = Math.max(size.w, size.h);
+    const all = { x: 0, y: 0, w: 1, h: 1 };
+    const sw = Math.max(1, Math.round((size.w * GLOW_EDGE) / long));
+    const sh = Math.max(1, Math.round((size.h * GLOW_EDGE) / long));
+    const base = this.geometry(doc, region, w, h, 0);
     let cur = base;
-    let next = 1;
-    for (const layer of doc.layers) {
-      if (isNeutral(layer)) continue;
-      const out = this.target(next, w, h);
-      this.adjust(layer, cur.tex, out, w, h);
+    let low = steps.some((s) => s.p.glow) ? this.geometry(doc, all, sw, sh, 4) : null;
+    steps.forEach((step, i) => {
+      const glow = step.p.glow ? this.blur(low.tex, sw, sh) : null;
+      const out = this.target(1 + (i % 2), w, h);
+      this.adjust(step, cur.tex, glow, out, region, size, w, h);
       cur = out;
-      next = next === 1 ? 2 : 1;
-    }
+      if (!low) return;
+      const small = this.target(5 + (i % 2), sw, sh);
+      this.adjust(step, low.tex, glow, small, all, size, sw, sh);
+      low = small;
+    });
     return { base, done: cur };
   }
 
-  adjust(layer, tex, out, w, h) {
+  blur(tex, w, h) {
+    const gl = this.gl;
+    const prog = this.prog.blur;
+    [[1 / w, 0], [0, 1 / h]].forEach((d, i) => {
+      const out = this.target(7 + i, w, h, false, gl.LINEAR);
+      gl.useProgram(prog.p);
+      gl.uniform2f(prog.u('d'), d[0], d[1]);
+      gl.uniform1i(prog.u('first'), i ? 0 : 1);
+      this.pass(prog, out.fb, 0, 0, w, h, { t: tex });
+      tex = out.tex;
+    });
+    return tex;
+  }
+
+  adjust(layer, tex, glow, out, region, size, w, h) {
     const gl = this.gl;
     const { p: prog, u } = this.prog.adjust;
     const p = layer.p;
@@ -201,6 +260,12 @@ export class Engine {
     gl.uniform1f(u('opacity'), layer.opacity / 100);
     gl.uniform4f(u('light'), p.exposure, p.contrast / 100, p.highlights / 100, p.shadows / 100);
     gl.uniform4f(u('col'), p.temperature / 100, p.tint / 100, p.vibrance / 100, p.saturation / 100);
+    const cell = GRAIN_EDGE / Math.max(size.w, size.h);
+    // Xem thu nhỏ: nhiều hạt gộp vào một pixel nên hạt nhạt đi, đúng như khi thu nhỏ file xuất
+    const fade = Math.min(1, w / region.w / (size.w * cell));
+    gl.uniform3f(u('fx'), p.glow / 100, p.vignette / 100, (p.grain / 100) * fade);
+    gl.uniform4f(u('r'), region.x, region.y, region.w, region.h);
+    gl.uniform2f(u('grid'), size.w * cell, size.h * cell);
     gl.uniform1i(u('useHsl'), hasHsl(p) ? 1 : 0);
     gl.uniform3fv(u('hsl[0]'), p.hsl.flat().map((v) => v / 100));
     gl.uniform1fv(u('hue[0]'), [...BANDS.map((b) => b[1]), 360]);
@@ -210,7 +275,7 @@ export class Engine {
       gl.bindTexture(gl.TEXTURE_2D, this.lut);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 256, 1, 0, gl.RGBA, gl.FLOAT, curveTable(p.curves));
     }
-    this.pass(this.prog.adjust, out.fb, 0, 0, w, h, { t: tex, lut: this.lut });
+    this.pass(this.prog.adjust, out.fb, 0, 0, w, h, { t: tex, lut: this.lut, glow: glow || this.lut });
   }
 
   out(res, split, flipY, fb, x, y, w, h) {

@@ -94,4 +94,7 @@ QUYỀN HẠN
 - Đo trên RTX 5090, ảnh 24 MP: mở 0,35 giây; kéo thanh đến khi GPU vẽ xong khoảng 10 ms (gồm cả chờ khung hình); xuất JPEG đầy đủ 0,8 giây. Chưa đo trên điện thoại thật.
 - Chưa có trong P1: mask theo vùng cho từng lớp (làm cùng P3), đọc RAW, giữ EXIF và không gian màu rộng khi xuất (ảnh xuất là sRGB, không EXIF).
 - `onnxruntime-gpu`: DDColor (tô màu) trên CUDA cho màu sai nên ghim ở CPU. Cài lại `requirements.txt` sẽ kéo bản CPU về, xem ghi chú trong file đó.
-- **P2 tới P6:** chưa làm.
+- **P2 xong (2026-12-29):** `filters.js` có 24 bộ lọc trong 4 nhóm, dựng hoàn toàn bằng tham số (không dùng file LUT 3D); thêm hiệu ứng toả sáng, tối góc, hạt phim cho mọi lớp.
+  Dự án lưu bản sao tham số của bộ lọc nên sửa bộ lọc sau này không đổi ảnh cũ. Bộ lọc cá nhân nằm ở localStorage theo tài khoản.
+  Kiểm tra da: 6 màu da từ rất sáng tới rất tối (góc sắc Lab 25–85°, độ đậm 0,4–1,6 lần, độ sáng lệch dưới 16) và xem bằng mắt trên 2 ảnh chân dung NASA. Chưa thử ảnh thiếu sáng, nhiều người.
+- **P3 tới P6:** chưa làm.

@@ -58,6 +58,17 @@
 .ps-curve[data-ch="r"] .c { stroke: #e5484d; } .ps-curve[data-ch="g"] .c { stroke: #2f9e57; } .ps-curve[data-ch="b"] .c { stroke: #3b7ff0; }
 .ps-curve circle { fill: var(--bg-surface); stroke: var(--accent-primary); stroke-width: 1.2; cursor: grab; }
 .ps-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ps-body h4 { margin: 4px 0 -4px; font-size: 13px; }
+.ps-strength { position: sticky; top: -12px; z-index: 1; background: var(--bg-surface); padding: 8px 0; }
+.ps-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.ps-ftile { display: grid; gap: 4px; width: 100%; padding: 3px; border: 2px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; min-width: 0; align-content: start; }
+.ps-ftile::before { content: ""; grid-area: 1 / 1; aspect-ratio: 1; border-radius: var(--radius-xs); background: var(--bg-surface-tertiary); }
+.ps-ftile canvas { grid-area: 1 / 1; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-xs); display: block; min-width: 0; }
+.ps-ftile span { overflow-wrap: anywhere; }
+.ps-ftile:hover { background: var(--bg-surface-secondary); }
+.ps-ftile[aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); font-weight: 600; }
+.ps-fdel { width: 100%; border: 0; background: none; color: var(--text-secondary); font: inherit; font-size: 12px; padding: 4px; cursor: pointer; }
+.ps-fname { flex: 1; min-width: 0; background: var(--bg-input); color: var(--text-primary); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 7px 10px; font: inherit; font-size: 13px; }
 .ps-layers { display: grid; gap: 8px; border-top: 1px solid var(--border-primary); padding-top: 14px; }
 .ps-layers h4 { margin: 0; font-size: 13px; }
 .ps-layer { display: flex; align-items: center; gap: 4px; border: 1px solid var(--border-primary); border-radius: var(--radius-xs); padding: 0 8px 0 0; }
@@ -79,5 +90,6 @@
   .ps-main { display: flex; flex-direction: column; }
   .ps-stage { height: 44dvh; flex: none; position: sticky; top: 0; z-index: 2; } /* vẫn thấy ảnh khi cuộn bảng chỉnh */
   .ps-side { overflow: visible; }
+  .ps-strength { top: 44dvh; }
   .ps-name { max-width: 130px; }
 }

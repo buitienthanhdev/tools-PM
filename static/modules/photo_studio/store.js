@@ -32,3 +32,10 @@ export const create = (item, file) => tx('readwrite', (i, f) => { i.add(item); f
 export const save = (item) => tx('readwrite', (i) => { i.put(item); });
 export const file = (id) => tx('readonly', (i, f) => f.get(id));
 export const remove = (id) => tx('readwrite', (i, f) => { i.delete(id); f.delete(id); });
+
+/* Bộ lọc cá nhân: vài KB tham số, không chứa ảnh, nên để ở localStorage theo tài khoản. */
+const presetKey = (owner) => `pm-photo-studio-filters:${owner}`;
+export function presets(owner) {
+  try { return JSON.parse(localStorage.getItem(presetKey(owner))) || []; } catch { return []; }
+}
+export const savePresets = (owner, items) => localStorage.setItem(presetKey(owner), JSON.stringify(items));

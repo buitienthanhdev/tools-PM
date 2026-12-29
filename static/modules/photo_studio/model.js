@@ -1,6 +1,6 @@
 /* Photo Studio — dữ liệu chỉnh sửa (không phá huỷ) và toán hình học/đường cong. Không đụng DOM hay WebGL. */
 
-export const DOC_VERSION = 1;
+export const DOC_VERSION = 2;
 
 /* [khoá, nhãn, min, max, bước] — mọi giá trị mặc định là 0 = không đổi ảnh */
 export const LIGHT = [
@@ -15,6 +15,12 @@ export const COLOR = [
   ['vibrance', 'Độ tươi', -100, 100, 1],
   ['saturation', 'Bão hoà', -100, 100, 1],
 ];
+export const FX = [
+  ['glow', 'Toả sáng', 0, 100, 1],
+  ['vignette', 'Tối góc', 0, 100, 1],
+  ['grain', 'Hạt phim', 0, 100, 1],
+];
+const SLIDERS = [...LIGHT, ...COLOR, ...FX];
 export const BANDS = [
   ['Đỏ', 0], ['Cam', 30], ['Vàng', 60], ['Lục', 120], ['Lơ', 180], ['Lam', 240], ['Tím', 270], ['Hồng', 300],
 ];
@@ -25,7 +31,7 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function newLayer(name = 'Chỉnh màu') {
   const p = {};
-  for (const [k] of [...LIGHT, ...COLOR]) p[k] = 0;
+  for (const [k] of SLIDERS) p[k] = 0;
   p.hsl = BANDS.map(() => [0, 0, 0]);
   p.curves = { rgb: straight(), r: straight(), g: straight(), b: straight() };
   return { id: uid(), type: 'adjust', name, on: true, opacity: 100, p };
@@ -39,6 +45,28 @@ export function newDoc() {
   };
 }
 
+/** Dự án lưu từ phiên bản trước chưa có đủ tham số → thêm giá trị 0, ảnh không đổi. */
+export function upgradeDoc(doc) {
+  for (const l of doc.layers) if (l.p) l.p = { ...newLayer().p, ...l.p };
+  doc.v = DOC_VERSION;
+  return doc;
+}
+
+/* Layer bộ lọc: { type: 'filter', filter: id, v, steps: [{ opacity, p }] }, mỗi ảnh có tối đa một. */
+export const isFilter = (l) => l.type === 'filter';
+export const newFilterLayer = (f) => ({ id: uid(), type: 'filter', filter: f.id, v: f.v, name: `Bộ lọc: ${f.name}`, on: true, opacity: 100, steps: JSON.parse(JSON.stringify(f.steps)) });
+/** Thay layer bộ lọc đúng vị trí cũ; chưa có thì đặt trên cùng; null = bỏ bộ lọc. */
+export function withFilter(layers, f) {
+  const i = layers.findIndex(isFilter);
+  const out = layers.filter((l) => !isFilter(l));
+  if (f) out.splice(i < 0 ? out.length : i, 0, f);
+  return out;
+}
+/** Các bước thật sự làm đổi ảnh, theo thứ tự áp dụng. */
+export const activeSteps = (layers) => layers
+  .flatMap((l) => (isFilter(l) ? l.steps.map((s) => ({ on: l.on, opacity: (s.opacity * l.opacity) / 100, p: s.p })) : l))
+  .filter((l) => !isNeutral(l));
+
 const isStraight = (c) => c.length === 2 && c[0][0] === 0 && c[0][1] === 0 && c[1][0] === 1 && c[1][1] === 1;
 export const hasCurves = (p) => CHANNELS.some((k) => !isStraight(p.curves[k]));
 export const hasHsl = (p) => p.hsl.some((b) => b.some((v) => v !== 0));
@@ -46,7 +74,7 @@ export const hasHsl = (p) => p.hsl.some((b) => b.some((v) => v !== 0));
 export function isNeutral(layer) {
   const p = layer.p;
   return !layer.on || layer.opacity === 0
-    || ([...LIGHT, ...COLOR].every(([k]) => p[k] === 0) && !hasHsl(p) && !hasCurves(p));
+    || (SLIDERS.every(([k]) => p[k] === 0) && !hasHsl(p) && !hasCurves(p));
 }
 
 /** Nội suy bậc ba đơn điệu (Fritsch–Carlson): đường cong không vọt quá các điểm đã đặt. */
