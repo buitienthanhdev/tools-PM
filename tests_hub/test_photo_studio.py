@@ -15,13 +15,18 @@ sync_api = pytest.importorskip("playwright.sync_api")
 STATIC = Path(__file__).resolve().parent.parent / "static"
 PAGE = """<!doctype html><link rel=stylesheet href=/styles/theme.css><link rel=stylesheet href=/styles/components.css><body><div id=app></div><script type=module>
 import * as M from '/modules/photo_studio/model.js'; import {Engine} from '/modules/photo_studio/engine.js';
-import {photoStudioModule as P} from '/modules/photo_studio/photoStudioModule.js'; import * as S from '/modules/photo_studio/store.js'; import {FILTERS} from '/modules/photo_studio/filters.js';
+import {photoStudioModule as P} from '/modules/photo_studio/photoStudioModule.js'; import * as S from '/modules/photo_studio/store.js'; import {FILTERS} from '/modules/photo_studio/filters.js'; import * as Face from '/modules/photo_studio/face.js';
 const load = async (b64) => createImageBitmap(await (await fetch('data:image/png;base64,'+b64)).blob(), {premultiplyAlpha:'none', imageOrientation:'from-image'});
-window.T = { M, P, S, F: FILTERS.flatMap((g) => g[1]), async run(b64, edit, size, tile) {
+window.T = { M, P, S, Face, F: FILTERS.flatMap((g) => g[1]), async run(b64, edit, size, tile) {
   const e = new Engine(document.createElement('canvas')); e.setImage(await load(b64));
   const d = M.newDoc(); new Function('d','M',edit)(d, M); const o = size || e.outputSize(d);
   const c = e.toCanvas(d, o.w, o.h, tile); const px = c.getContext('2d').getImageData(0,0,o.w,o.h).data;
   let s=''; for (let i=0;i<px.length;i+=32768) s+=String.fromCharCode(...px.subarray(i,i+32768)); e.dispose(); return [o.w,o.h,btoa(s)]; } };
+T.face = async (b64, edits) => { // tìm mặt một lần, vẽ nhiều bản chỉnh; r = kết quả findFaces
+  const b = await load(b64), r = await Face.findFaces(b), e = new Engine(document.createElement('canvas')); e.setImage(b); e.setFaces(r);
+  const px = (c) => { const d = c.getContext('2d').getImageData(0,0,c.width,c.height).data; let s=''; for (let i=0;i<d.length;i+=32768) s+=String.fromCharCode(...d.subarray(i,i+32768)); return btoa(s); };
+  const out = edits.map(([s, w, h, tile]) => { const d = M.newDoc(); new Function('d','M','r',s)(d, M, r); const o = e.outputSize(d); return [w||o.w, h||o.h, px(e.toCanvas(d, w||o.w, h||o.h, tile))]; });
+  e.dispose(); return { faces: r.faces.map((f) => ({ box: f.box, mask: f.maskBox, field: f.fieldBox, pts: f.pts, fw: f.fw })), out }; };
 window.router = { currentModule: { id: 'photo_studio' } };
 window.ready = 1;</script>"""
 
@@ -349,3 +354,152 @@ def test_filter_ui_personal_filter_and_old_project(page):
     assert page.evaluate(GRAB) == plain
     page.click('[data-tab="fx"]')
     assert page.locator('[data-k="grain"]').input_value() == "0"
+
+
+# ---------- làm đẹp khuôn mặt (P3) ----------
+
+PORTRAIT = Path(__file__).parent / "data" / "nasa_portrait.png"
+
+
+def portrait():
+    return Image.open(PORTRAIT).convert("RGB")
+
+
+def faces(page, img, *edits):
+    """edits: chuỗi JS hoặc (js, w, h, tile). Trả (khuôn mặt, [ảnh])."""
+    r = page.evaluate("a => T.face(...a)", [b64(img), [[e] if isinstance(e, str) else list(e) for e in edits]])
+    return r["faces"], [np.frombuffer(base64.b64decode(d), np.uint8).reshape(h, w, 4).astype(int) for w, h, d in r["out"]]
+
+
+def outside(box, w, h):
+    """Mặt nạ các pixel nằm ngoài khung (x, y, w, h theo 0..1), chừa 2 pixel."""
+    m = np.ones((h, w), bool)
+    m[max(0, int(box[1] * h) - 2) : int((box[1] + box[3]) * h) + 3, max(0, int(box[0] * w) - 2) : int((box[0] + box[2]) * w) + 3] = False
+    return m
+
+
+def test_skin_edit_stays_inside_the_mask(page):
+    outside_requests = []
+    page.on("request", lambda r: outside_requests.append(r.url) if not r.url.startswith(("http://127.0.0.1", "data:", "blob:")) else None)
+    img = portrait()
+    (f,), (same, soft, soft_tiled) = faces(page, img, "", "Object.assign(d.face.p,{smooth:100,bright:100})", ("Object.assign(d.face.p,{smooth:100,bright:100})", 0, 0, 100))
+    src = rgba(img)
+    assert np.array_equal(same, src), "chưa chỉnh gì thì đúng từng pixel ảnh gốc"
+    h, w = src.shape[:2]
+    assert np.array_equal(soft[outside(f["mask"], w, h)], src[outside(f["mask"], w, h)])
+    at = lambda i: (int(f["pts"][i][1]), int(f["pts"][i][0]))  # noqa: E731
+    for i in (468, 473, 13):  # hai con ngươi, giữa miệng
+        assert np.array_equal(soft[at(i)], src[at(i)]), "mắt và miệng không bị làm mịn"
+    assert np.array_equal(soft[5:40, 100:180], src[5:40, 100:180]), "tóc không bị làm mịn"
+    y, x = at(50)
+    assert soft[y, x, :3].sum() > src[y, x, :3].sum(), "má sáng lên"
+    assert np.abs(soft - soft_tiled).max() <= 1, "chia ô phải cho cùng kết quả"
+    assert outside_requests == [], "không gọi ra ngoài"
+
+
+def test_smoothing_removes_blotches_but_keeps_texture(page):
+    img = portrait()
+    f = faces(page, img)[0][0]
+    cx, cy = int(f["pts"][50][0]), int(f["pts"][50][1]) + 4
+    a = np.asarray(img).astype(float)
+    y, x = np.mgrid[0 : a.shape[0], 0 : a.shape[1]]
+    a -= (18 * np.exp(-((x - cx) ** 2 + (y - cy) ** 2) / 8))[..., None]  # mảng sẫm
+    a += np.random.default_rng(3).normal(0, 4, a.shape[:2])[..., None]  # vân da
+    spotted = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    _, (before, after) = faces(page, spotted, "", "d.face.p.smooth=100")
+    g = lambda im: im[cy - 9 : cy + 10, cx - 9 : cx + 10, 1].astype(float)  # noqa: E731
+    dip = lambda p: np.delete(p.ravel(), 0).mean() - p[7:12, 7:12].mean()  # noqa: E731
+    grain = lambda p: np.abs(np.diff(p, axis=1)).mean()  # noqa: E731
+    assert dip(g(after)) < 0.6 * dip(g(before))
+    assert grain(g(after)) > 0.5 * grain(g(before)), "vân da phải còn"
+
+
+def test_reshape_moves_the_jaw_and_leaves_the_far_background(page):
+    img = portrait()
+    top = "Object.assign(d.face.p,{slim:100,jaw:100,chin:100,eyes:100,nose:100})"
+    (f,), (out, small) = faces(page, img, top, (top, 160, 160))
+    src = rgba(img)
+    h, w = src.shape[:2]
+    far = outside(f["field"], w, h)
+    assert np.array_equal(out[far], src[far])
+    assert np.abs(out - src).max() > 40
+    assert np.abs(small - rgba(Image.fromarray(out.astype(np.uint8)).resize((160, 160), Image.BOX))).mean() < 3, "bản xem và bản xuất phải khớp"
+    move = page.evaluate(
+        """async (b) => { const im = await createImageBitmap(await (await fetch('data:image/png;base64,' + b)).blob()); const f = (await T.Face.findFaces(im)).faces[0]; const N = T.Face.FIELD;
+          const p = {slim:100,jaw:100,chin:100,eyes:100,nose:100}; const a = T.Face.warpField(f, p); let fold = 0, max = 0;
+          for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) { const q = (j*N+i)*4; const X = (d) => a[q+d]*f.W, step = f.fbox.w/N;
+            max = Math.max(max, Math.hypot(a[q]*f.W, a[q+1]*f.H)); if ((a[q+4]-a[q])*f.W < -step*0.9 || (a[q+N*4+1]-a[q+1])*f.H < -step*0.9) fold++; }
+          return [fold, max / f.fw, T.Face.warpField(f, {slim:0,jaw:0,chin:0,eyes:0,nose:0}).every((v) => v === 0)]; }""",
+        b64(img),
+    )
+    assert move[0] == 0 and move[2] is True, "lưới không được gấp lại"
+    assert 0.03 < move[1] < 0.13
+
+
+def test_spot_heal_restores_skin_and_keeps_the_rest(page):
+    img = portrait()
+    f = faces(page, img)[0][0]
+    cx, cy = f["pts"][50]
+    a = np.asarray(img).astype(float)
+    y, x = np.mgrid[0 : a.shape[0], 0 : a.shape[1]]
+    dot = np.clip(3 - np.hypot(x - cx, y - cy), 0, 1)[..., None]
+    pimple = Image.fromarray((a * (1 - dot) + np.array([150, 40, 40]) * dot).astype(np.uint8))
+    heal = f"d.heals=[{{x:{cx / img.width},y:{cy / img.height},r:{5 / img.width}}}]"
+    _, (before, after) = faces(page, pimple, "", heal)
+    near = np.hypot(x - cx, y - cy) < 3
+    assert np.abs(after[near][:, :3] - np.asarray(img)[near].astype(int)).mean() < 10 < np.abs(before[near][:, :3] - np.asarray(img)[near].astype(int)).mean()
+    rest = np.hypot(x - cx, y - cy) > 6.5
+    assert np.array_equal(after[rest], before[rest])
+
+
+def test_several_faces_and_no_face(page):
+    p = portrait()
+    two = Image.new("RGB", (640, 320))
+    two.paste(p, (0, 0))
+    two.paste(ImageOps.mirror(p), (320, 0))
+    found, (one,) = faces(page, two, "M.setFace(d.face, 1, 'bright', 100)")
+    assert len(found) == 2 and found[0]["box"]["x"] < found[1]["box"]["x"]
+    diff = np.abs(one - rgba(two)).max(axis=(0, 2))
+    assert diff[:320].max() == 0 and diff[320:].max() > 10, "chỉ khuôn mặt được chọn thay đổi"
+    assert faces(page, picture(400, 300))[0] == []
+    r = page.evaluate("() => { const f = T.M.newFace(); T.M.setFace(f, 0, 'slim', 40); T.M.setFace(f, null, 'slim', 10); return [f.p.slim, T.M.faceParams(f, 0).slim]; }")
+    assert r == [10, 10], "chỉnh chung thì thay giá trị riêng"
+
+
+def test_old_project_gets_neutral_face_settings(page):
+    assert page.evaluate("() => { const d = T.M.newDoc(); delete d.face; delete d.heals; d.v = 2; T.M.upgradeDoc(d); return [d.v, T.M.faceOn(d), d.heals.length]; }") == [3, False, 0]
+
+
+def test_beauty_ui_edit_heal_undo_reopen_and_no_face_message(page):
+    page.evaluate(OPEN, b64(portrait()))
+    page.click("[data-tab=beauty]")
+    page.wait_for_selector(".ps-fs:not(:disabled) [data-face=smooth]")
+    plain = page.evaluate(GRAB)
+    page.evaluate("() => { for (const [k, v] of [['smooth', 80], ['jaw', 60]]) { const i = document.querySelector(`[data-face=${k}]`); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); } }")
+    pretty = page.evaluate(GRAB)
+    assert pretty != plain
+    page.click("[data-act=heal]")
+    box = page.locator(".ps-stage").bounding_box()
+    cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(cx, cy)
+    assert page.locator(".ps-brush").is_visible()
+    page.mouse.down()
+    page.mouse.move(cx + 40, cy + 30)
+    page.mouse.up()
+    assert page.evaluate("T.P.e.doc.heals.length") == 0, "kéo là di chuyển ảnh, không phải chấm"
+    page.mouse.click(cx, cy)
+    assert page.evaluate("T.P.e.doc.heals.length") == 1
+    page.keyboard.press("Control+z")
+    assert page.evaluate("T.P.e.doc.heals.length") == 0
+    assert page.evaluate(GRAB) == pretty
+    page.wait_for_function("document.querySelector('.ps-status').textContent.startsWith('Đã lưu')")
+    page.evaluate("T.P.home()")
+    page.wait_for_selector(".ps-open")
+    page.click(".ps-open")
+    page.wait_for_selector(".ps")
+    assert page.evaluate(GRAB) == pretty, "mở lại phải tự tìm mặt và cho đúng ảnh cũ"
+    assert "landmark" not in page.evaluate("async () => JSON.stringify(await T.S.list(''))") and page.evaluate("JSON.stringify(T.P.e.item).length") < 60_000
+    page.evaluate(OPEN, b64(picture(400, 300)))
+    page.click("[data-tab=beauty]")
+    page.wait_for_selector("text=Không tìm thấy khuôn mặt nào")
+    assert page.locator("[data-face=smooth]").is_disabled()

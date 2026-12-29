@@ -1,18 +1,20 @@
 /* Photo Studio (/photo-studio) — chỉnh ảnh realtime trong trình duyệt.
-   model.js: dữ liệu chỉnh sửa · engine.js: WebGL2 · store.js: dự án trong IndexedDB. Không gọi máy chủ. */
+   model.js: dữ liệu chỉnh sửa · face.js: tìm khuôn mặt, mask, biến dạng · engine.js: WebGL2 · store.js: dự án trong IndexedDB. Không gọi máy chủ. */
 
 import { pageHero } from '../../components/pageHero.js';
 import { authStore } from '../../stores/authStore.js';
 import { eventBus } from '../../stores/eventBus.js';
 import { Engine } from './engine.js';
+import { MAX_FACES, findFaces } from './face.js';
 import { FILTERS } from './filters.js';
-import { BANDS, COLOR, FX, LIGHT, activeSteps, cropPixels, curveSampler, flip, frameSize, isFilter, newDoc, newFilterLayer, newLayer, rotateRight, upgradeDoc, withFilter } from './model.js';
+import { BANDS, COLOR, FX, LIGHT, SHAPE, SKIN, activeSteps, cropPixels, curveSampler, faceOn, faceParams, flip, frameSize, isFilter, newDoc, newFilterLayer, newLayer, outToSource, rotateRight, setFace, upgradeDoc, withFilter } from './model.js';
 import * as store from './store.js';
 
 const MAX_BYTES = 100 * 1024 * 1024;
 const MAX_PIXELS = 60_000_000;
 const MAX_HISTORY = 100;
 const RATIOS = [['Tự do', 0], ['Gốc', -1], ['1:1', 1], ['4:5', 4 / 5], ['5:4', 5 / 4], ['3:4', 3 / 4], ['4:3', 4 / 3], ['9:16', 9 / 16], ['16:9', 16 / 9]];
+const FACE_EDGE = 4096; // cạnh ảnh dùng để tìm mặt và dựng mask
 const HSL_AXES = [['Sắc', 0], ['Đậm', 1], ['Sáng', 2]];
 const CURVE_TABS = [['rgb', 'Chung'], ['r', 'Đỏ'], ['g', 'Lục'], ['b', 'Lam']];
 
@@ -60,7 +62,7 @@ export const photoStudioModule = {
   route: '/photo-studio',
   icon: '📷',
   category: 'Vision AI',
-  description: 'Chỉnh màu ảnh realtime, không phá huỷ ảnh gốc',
+  description: 'Chỉnh màu và làm đẹp ảnh realtime, không phá huỷ ảnh gốc',
   status: 'active',
 
   async render(el) {
@@ -86,7 +88,7 @@ export const photoStudioModule = {
     const el = this.el;
     el.innerHTML = `${pageHero(this, {
       title: 'Photo <span class="thin">Studio</span>',
-      sub: 'Bộ lọc màu, chỉnh sáng, đường cong, cắt xoay ngay trên máy của bạn. Ảnh gốc luôn được giữ nguyên.',
+      sub: 'Bộ lọc màu, làm đẹp khuôn mặt, chỉnh sáng, đường cong, cắt xoay ngay trên máy của bạn. Ảnh gốc luôn được giữ nguyên.',
       meta: ['Xử lý trong trình duyệt', 'Không tải ảnh lên máy chủ', 'Lưu dự án để sửa tiếp'],
     })}
       <section class="mp-panel ps-home">
@@ -170,7 +172,8 @@ export const photoStudioModule = {
     item.w = img.w;
     item.h = img.h;
     const e = this.e = { item, blob, engine, canvas, doc: item.doc, undo: [], redo: [], last: JSON.stringify(item.doc), layer: null,
-      tab: 'light', curve: 'rgb', axis: 0, crop: null, ratio: 0, split: null, hold: false, fit: true, view: { s: 1, x: 0, y: 0 }, saved: false, off: new AbortController(), pts: new Map() };
+      tab: 'light', curve: 'rgb', axis: 0, crop: null, ratio: 0, split: null, hold: false, fit: true, view: { s: 1, x: 0, y: 0 }, saved: false, off: new AbortController(), pts: new Map(),
+      faces: null, faceJob: null, faceError: '', face: null, heal: false, brush: 14 };
     el.innerHTML = `
       <div class="ps" tabindex="-1">
         <div class="ps-bar">
@@ -184,7 +187,7 @@ export const photoStudioModule = {
           <button class="btn btn-primary" data-act="export">Xuất ảnh</button>
         </div>
         <div class="ps-main">
-          <div class="ps-stage"><div class="ps-divider" hidden role="slider" tabindex="0" aria-label="Vạch so sánh trước và sau" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+          <div class="ps-stage"><div class="ps-faces"></div><i class="ps-brush" hidden></i><div class="ps-divider" hidden role="slider" tabindex="0" aria-label="Vạch so sánh trước và sau" aria-valuemin="0" aria-valuemax="100"><i></i></div>
             <div class="ps-crop" hidden><i data-h="nw"></i><i data-h="n"></i><i data-h="ne"></i><i data-h="e"></i><i data-h="se"></i><i data-h="s"></i><i data-h="sw"></i><i data-h="w"></i></div>
             <div class="ps-zoom"><button data-act="zout" aria-label="Thu nhỏ">−</button><output></output><button data-act="zin" aria-label="Phóng to">+</button><button data-act="fit">Vừa khung</button><button data-act="full">100%</button></div>
           </div>
@@ -204,6 +207,7 @@ export const photoStudioModule = {
     e.ro.observe(e.stage);
     this.resize();
     if (img.reduced) toast(`Máy này chỉ xử lý được cạnh tối đa ${engine.maxTexture} px, ảnh làm việc và ảnh xuất sẽ được thu nhỏ. File gốc trong dự án vẫn nguyên.`, 'warning');
+    if (faceOn(e.doc)) this.needFaces().catch(() => {});
     return true;
   },
 
@@ -256,6 +260,7 @@ export const photoStudioModule = {
         const img = await decode(e.blob, e.engine.maxTexture);
         e.engine.setImage(img.bmp);
         img.bmp.close();
+        if (e.faces) e.engine.setFaces(e.faces);
         this.status('');
         this.panel();
         this.draw();
@@ -281,9 +286,11 @@ export const photoStudioModule = {
   bindStage(on) {
     const e = this.e;
     let drag = null;
+    let tap = null; // đang chấm mụn: chạm rồi nhấc tại chỗ; kéo thì vẫn là di chuyển ảnh
     on(e.stage, 'pointerdown', (ev) => {
-      if (ev.target.closest('.ps-zoom, .ps-divider') || ev.button > 0) return;
+      if (ev.target.closest('.ps-zoom, .ps-divider, .ps-faces button') || ev.button > 0) return;
       const p = this.pos(ev);
+      tap = e.heal && !e.pts.size ? p : null;
       e.stage.setPointerCapture(ev.pointerId);
       e.pts.set(ev.pointerId, p);
       const box = e.crop && ev.target.closest('.ps-crop');
@@ -291,8 +298,11 @@ export const photoStudioModule = {
     });
     on(e.stage, 'pointermove', (ev) => {
       const old = e.pts.get(ev.pointerId);
-      if (!old) return;
       const p = this.pos(ev);
+      this.brush(p);
+      if (!old) return;
+      if (tap && Math.hypot(p.x - tap.x, p.y - tap.y) < 6 && e.pts.size === 1) return;
+      tap = null;
       if (drag) { this.dragCrop(drag, p); return; }
       const other = [...e.pts].find(([id]) => id !== ev.pointerId)?.[1];
       e.pts.set(ev.pointerId, p);
@@ -308,7 +318,8 @@ export const photoStudioModule = {
       this.draw();
     });
     const up = (ev) => { e.pts.delete(ev.pointerId); drag = null; };
-    on(e.stage, 'pointerup', up);
+    on(e.stage, 'pointerup', (ev) => { up(ev); if (tap) this.healAt(tap); tap = null; });
+    on(e.stage, 'pointerleave', () => this.brush(null));
     on(e.stage, 'pointercancel', up);
   },
 
@@ -427,11 +438,12 @@ export const photoStudioModule = {
     const o = cropPixels(e.engine.src, doc.geom);
     const v = e.view;
     const split = e.split != null && !e.crop;
-    e.engine.draw(e.hold ? { ...doc, layers: [] } : doc, { x: v.x * e.dpr, y: v.y * e.dpr, w: o.w * v.s * e.dpr, h: o.h * v.s * e.dpr }, split ? e.split : 0);
+    e.engine.draw(e.hold ? { ...doc, layers: [], face: null, heals: [] } : doc, { x: v.x * e.dpr, y: v.y * e.dpr, w: o.w * v.s * e.dpr, h: o.h * v.s * e.dpr }, split ? e.split : 0);
     e.stage.querySelector('.ps-zoom output').textContent = `${Math.round(v.s * e.dpr * 100)}%`;
     const div = e.stage.querySelector('.ps-divider');
     div.hidden = !split;
     if (split) { div.style.left = `${e.split * 100}%`; div.setAttribute('aria-valuenow', Math.round(e.split * 100)); }
+    this.markers(doc, o);
     const box = e.stage.querySelector('.ps-crop');
     box.hidden = !e.crop;
     if (e.crop) {
@@ -494,10 +506,12 @@ export const photoStudioModule = {
     e.timer = null;
     const doc = JSON.parse(e.last);
     try {
-      const o = e.engine.outputSize(doc);
-      const k = Math.min(1, 320 / Math.max(o.w, o.h));
-      const c = e.engine.toCanvas(doc, Math.max(1, Math.round(o.w * k)), Math.max(1, Math.round(o.h * k)));
-      e.item.thumb = c.toDataURL('image/webp', 0.8);
+      if (!faceOn(doc) || e.faces) { // chưa tìm xong mặt thì giữ ảnh bìa cũ, không chụp bản thiếu làm đẹp
+        const o = e.engine.outputSize(doc);
+        const k = Math.min(1, 320 / Math.max(o.w, o.h));
+        const c = e.engine.toCanvas(doc, Math.max(1, Math.round(o.w * k)), Math.max(1, Math.round(o.h * k)));
+        e.item.thumb = c.toDataURL('image/webp', 0.8);
+      }
       e.item.doc = doc;
       e.item.updatedAt = Date.now();
       await store.save({ ...e.item });
@@ -526,7 +540,7 @@ export const photoStudioModule = {
       case 'zout': this.zoom(0.8, c.x, c.y); break;
       case 'fit': this.fitView(); this.draw(); break;
       case 'full': this.zoom(1 / e.dpr / e.view.s, c.x, c.y); break;
-      case 'tab': e.tab = btn.dataset.tab; this.setCrop(e.tab === 'crop'); this.panel(); break;
+      case 'tab': e.tab = btn.dataset.tab; this.setCrop(e.tab === 'crop'); e.heal = false; this.panel(); this.draw(); break;
       case 'axis': e.axis = Number(btn.dataset.v); this.panel(); break;
       case 'curve': e.curve = btn.dataset.v; this.panel(); break;
       case 'curve-reset': this.layer.p.curves[e.curve] = [[0, 0], [1, 1]]; refresh(); break;
@@ -547,6 +561,11 @@ export const photoStudioModule = {
         this.panel();
         break;
       }
+      case 'face': e.face = btn.dataset.v === '' ? null : Number(btn.dataset.v); this.panel(); this.draw(); break;
+      case 'face-retry': e.faceError = ''; this.panel(); break;
+      case 'face-reset': for (const [k] of [...SKIN, ...SHAPE]) setFace(e.doc.face, e.face, k, 0); refresh(); break;
+      case 'heal': e.heal = !e.heal; this.panel(); break;
+      case 'heal-clear': e.doc.heals = []; refresh(); break;
       case 'c-rot': e.crop = rotateRight(e.crop); this.fitView(); this.panel(); this.draw(); break;
       case 'c-fx': case 'c-fy': e.crop = flip(e.crop, name === 'c-fx' ? 'x' : 'y'); this.panel(); this.draw(); break;
       case 'c-ratio': e.ratio = Number(btn.dataset.v); this.applyRatio(); this.panel(); this.draw(); break;
@@ -574,11 +593,112 @@ export const photoStudioModule = {
     if (t.dataset.k) this.layer.p[t.dataset.k] = v;
     else if (t.dataset.hsl) this.layer.p.hsl[Number(t.dataset.hsl)][e.axis] = v;
     else if (t.dataset.opacity) (t.dataset.opacity === 'filter' ? this.filter : this.layer).opacity = v;
+    else if (t.dataset.face) setFace(e.doc.face, e.face, t.dataset.face, v);
+    else if (t.dataset.brush) e.brush = v;
     else if (t.dataset.angle != null) e.crop.angle = v;
     else return;
     const out = t.closest('.ps-sl')?.querySelector('output');
-    if (out) out.textContent = t.dataset.opacity ? `${v}%` : t.dataset.angle != null ? `${v.toFixed(1)}°` : fmt(v, step);
+    if (out) out.textContent = t.dataset.brush ? v : t.dataset.opacity ? `${v}%` : t.dataset.angle != null ? `${v.toFixed(1)}°` : fmt(v, step);
     this.draw();
+  },
+
+  /* ---------- khuôn mặt ---------- */
+
+  /** Tìm mặt một lần cho mỗi ảnh; chỉ tải model khi thật sự cần. */
+  needFaces() {
+    const e = this.e;
+    return (e.faceJob ||= (async () => {
+      try {
+        const { bmp } = await decode(e.blob, FACE_EDGE);
+        const found = await findFaces(bmp);
+        bmp.close();
+        if (this.e !== e) return;
+        e.engine.setFaces(found);
+        e.faces = found;
+      } catch (err) {
+        e.faceJob = null;
+        e.faceError = 'Không tải hoặc không chạy được bộ nhận diện khuôn mặt trên trình duyệt này.';
+        console.warn('[photo-studio] tìm mặt lỗi', err);
+        throw new Error(e.faceError);
+      } finally {
+        if (this.e === e) { if (this.faceTab) this.panel(); this.draw(); }
+      }
+    })());
+  },
+
+  get faceTab() { return this.e.tab === 'beauty'; },
+
+  /** Số thứ tự trên ảnh khi có nhiều mặt; bấm để chỉnh riêng. */
+  markers(doc, o) {
+    const e = this.e;
+    const box = e.stage.querySelector('.ps-faces');
+    const list = this.faceTab && !e.heal && e.faces?.faces.length > 1 ? e.faces.faces : [];
+    if (box.childElementCount !== list.length) box.innerHTML = list.map((_, i) => `<button type="button" data-act="face" data-v="${i}" aria-label="Chỉnh riêng khuôn mặt ${i + 1}">${i + 1}</button>`).join('');
+    if (!list.length) return;
+    const [a, b, c, d, x, y] = outToSource(e.engine.src, doc.geom);
+    const det = a * d - b * c;
+    list.forEach((f, i) => {
+      const u = (f.box.x + f.box.w / 2) / f.W - x;
+      const v = (f.box.y + f.box.h / 2) / f.H - y;
+      const px = (d * u - c * v) / det;
+      const py = (a * v - b * u) / det;
+      const m = box.children[i];
+      m.hidden = px < 0 || py < 0 || px > 1 || py > 1;
+      m.setAttribute('aria-pressed', e.face === i);
+      m.style.left = `${e.view.x + px * o.w * e.view.s}px`;
+      m.style.top = `${e.view.y + py * o.h * e.view.s - (f.box.h / 2) * (e.engine.src.h / f.H) * e.view.s}px`; // trên trán, không che mặt
+    });
+  },
+
+  brush(p) {
+    const e = this.e;
+    const b = e.stage.querySelector('.ps-brush');
+    b.hidden = !e.heal || !p;
+    if (!b.hidden) Object.assign(b.style, { left: `${p.x}px`, top: `${p.y}px`, width: `${e.brush * 2}px`, height: `${e.brush * 2}px` });
+  },
+
+  healAt(p) {
+    const e = this.e;
+    const { engine, doc, view } = e;
+    const o = cropPixels(engine.src, doc.geom);
+    const [x, y] = engine.toSource(doc, (p.x - view.x) / (o.w * view.s), (p.y - view.y) / (o.h * view.s));
+    if (x < 0 || y < 0 || x > 1 || y > 1) return;
+    const m = outToSource(engine.src, doc.geom); // số pixel gốc ứng với một pixel ảnh ra (nghiêng thì ảnh được phóng)
+    const k = Math.hypot(m[0] * engine.src.w, m[1] * engine.src.h) / o.w;
+    doc.heals.push({ x, y, r: Math.min(250, (e.brush / view.s) * k) / engine.src.w });
+    this.panel();
+    this.draw();
+    this.commit();
+  },
+
+  /** Phần đầu chung của các thẻ khuôn mặt. ok = có mặt để chỉnh. */
+  faceHead() {
+    const e = this.e;
+    if (e.faceError) return { ok: false, html: `<p class="ps-note" role="alert">${esc(e.faceError)}</p><button type="button" class="btn btn-secondary" data-act="face-retry">Thử lại</button>` };
+    if (!e.faces) { this.needFaces().catch(() => {}); return { ok: false, html: '<p class="ps-note" role="status">Đang tìm khuôn mặt… Lần đầu cần tải bộ nhận diện khoảng 25 MB; ảnh vẫn ở trên máy bạn.</p>' }; }
+    const n = e.faces.faces.length;
+    if (!n) return { ok: false, html: '<p class="ps-note" role="status">Không tìm thấy khuôn mặt nào trong ảnh này. Mặt quá nhỏ, quay nghiêng hẳn hoặc bị che quá nửa có thể không nhận ra.</p>' };
+    const chip = (v, label) => `<button type="button" data-act="face" data-v="${v}" aria-pressed="${String(e.face ?? '') === String(v)}">${label}</button>`;
+    return { ok: true, html: (n > 1 ? `<div class="ps-ratios">${chip('', 'Tất cả')}${e.faces.faces.map((_, i) => chip(i, `Mặt ${i + 1}`)).join('')}</div>` : '')
+      + (e.faces.total > MAX_FACES ? `<p class="ps-dim">Ảnh có nhiều người: chỉ chỉnh được ${MAX_FACES} khuôn mặt lớn nhất.</p>` : '') };
+  },
+
+  faceSliders(list, ok) {
+    const e = this.e;
+    const p = e.face == null ? e.doc.face.p : faceParams(e.doc.face, e.face);
+    return `<fieldset class="ps-fs" ${ok ? '' : 'disabled'}>${list.map((d) => sliderRow(d, p[d[0]], 'data-face')).join('')}</fieldset>`;
+  },
+
+  beautyPanel() {
+    const e = this.e;
+    const { ok, html } = this.faceHead();
+    const n = e.doc.heals.length;
+    return `${html}<h4>Da</h4>${this.faceSliders(SKIN, ok)}<h4>Đường nét</h4>${this.faceSliders(SHAPE, ok)}
+      <button type="button" class="btn btn-secondary" data-act="face-reset" ${ok ? '' : 'disabled'}>Đặt lại làm đẹp</button>
+      <h4>Xoá mụn, đốm</h4>
+      <button type="button" class="btn btn-secondary" data-act="heal" aria-pressed="${e.heal}">${e.heal ? 'Xong' : 'Bắt đầu chấm'}</button>
+      ${e.heal ? `<label class="ps-sl"><span>Cỡ đầu chấm</span><output>${e.brush}</output><input type="range" min="4" max="50" step="1" value="${e.brush}" data-brush="1" aria-label="Cỡ đầu chấm"></label><p class="ps-dim">Chạm vào từng nốt mụn. Vòng tròn nên lớn hơn nốt một chút; phóng to ảnh để chấm chính xác. Kéo để di chuyển ảnh.</p>` : ''}
+      ${n ? `<p class="ps-dim">Đã xoá ${n} đốm.</p><button type="button" class="btn btn-secondary" data-act="heal-clear">Bỏ hết đốm đã xoá</button>` : ''}`;
   },
 
   /* ---------- bộ lọc ---------- */
@@ -619,8 +739,8 @@ export const photoStudioModule = {
   /** Ảnh mẫu lấy từ chính ảnh đang mở; vẽ lần lượt để giao diện không khựng, và giữ lại tới khi ảnh nền đổi. */
   async thumbs() {
     const e = this.e;
-    const { geom, layers } = e.doc;
-    const key = JSON.stringify([geom, withFilter(layers, { type: 'filter' })]);
+    const { geom, layers, face, heals } = e.doc;
+    const key = JSON.stringify([geom, withFilter(layers, { type: 'filter' }), face, heals, !!e.faces]);
     if (e.thumbs?.key !== key) e.thumbs = { key, map: new Map() };
     const { map } = e.thumbs;
     const all = this.filters();
@@ -632,7 +752,7 @@ export const photoStudioModule = {
         await new Promise((r) => setTimeout(r));
         if (this.e !== e || !tile.isConnected) return;
         const f = all.find((x) => x.id === id);
-        try { map.set(id, e.engine.toCanvas({ geom, layers: withFilter(layers, f && newFilterLayer(f)) }, Math.max(1, Math.round(o.w * k)), Math.max(1, Math.round(o.h * k)))); } catch { return; } // mất ngữ cảnh đồ hoạ: vẽ lại khi khôi phục
+        try { map.set(id, e.engine.toCanvas({ geom, face, heals, layers: withFilter(layers, f && newFilterLayer(f)) }, Math.max(1, Math.round(o.w * k)), Math.max(1, Math.round(o.h * k)))); } catch { return; } // mất ngữ cảnh đồ hoạ: vẽ lại khi khôi phục
       }
       tile.prepend(map.get(id));
     }
@@ -644,11 +764,12 @@ export const photoStudioModule = {
     const e = this.e;
     const l = this.layer;
     e.layer = l.id;
-    const tabs = [['filter', 'Bộ lọc'], ['light', 'Ánh sáng'], ['color', 'Màu'], ['hsl', 'HSL'], ['curves', 'Đường cong'], ['fx', 'Hiệu ứng'], ['crop', 'Cắt & xoay']];
+    const tabs = [['filter', 'Bộ lọc'], ['beauty', 'Làm đẹp'], ['light', 'Ánh sáng'], ['color', 'Màu'], ['hsl', 'HSL'], ['curves', 'Đường cong'], ['fx', 'Hiệu ứng'], ['crop', 'Cắt & xoay']];
     const seg = (act, items, cur) => `<div class="ps-seg">${items.map(([label, v]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${v === cur}">${label}</button>`).join('')}</div>`;
     const scroll = e.side.scrollTop;
     const body = {
       filter: () => this.filterPanel(),
+      beauty: () => this.beautyPanel(),
       fx: () => FX.map((d) => sliderRow(d, l.p[d[0]], 'data-k')).join(''),
       light: () => LIGHT.map((d) => sliderRow(d, l.p[d[0]], 'data-k')).join(''),
       color: () => COLOR.map((d) => sliderRow(d, l.p[d[0]], 'data-k')).join(''),
@@ -664,10 +785,12 @@ export const photoStudioModule = {
     e.side.innerHTML = `
       <div class="ps-tabs" role="tablist">${tabs.map(([id, n]) => `<button type="button" role="tab" data-act="tab" data-tab="${id}" aria-selected="${id === e.tab}">${n}</button>`).join('')}</div>
       <div class="ps-body">${body}</div>
-      ${e.tab === 'crop' || e.tab === 'filter' ? '' : `<div class="ps-layers"><h4>Lớp chỉnh sửa</h4>
+      ${e.tab === 'crop' || e.tab === 'filter' || this.faceTab ? '' : `<div class="ps-layers"><h4>Lớp chỉnh sửa</h4>
         ${[...e.doc.layers].reverse().map((x) => `<div class="ps-layer${x.id === l.id ? ' on' : ''}"><button type="button" data-act="l-eye" data-id="${x.id}" aria-pressed="${x.on}" aria-label="${x.on ? 'Tắt' : 'Bật'} ${esc(x.name)}">${x.on ? '●' : '○'}</button><button type="button" class="ps-lname" data-act="l-pick" data-id="${x.id}">${esc(x.name)}</button><small>${x.opacity}%</small></div>`).join('')}
         <label class="ps-sl"><span>Độ mạnh của lớp</span><output>${l.opacity}%</output><input type="range" min="0" max="100" step="1" value="${l.opacity}" data-opacity="layer" aria-label="Độ mạnh của lớp"></label>
         <div class="ps-row"><button type="button" class="btn btn-secondary" data-act="l-add">Thêm lớp</button><button type="button" class="btn btn-secondary" data-act="l-up" aria-label="Đưa lớp lên">↑</button><button type="button" class="btn btn-secondary" data-act="l-down" aria-label="Đưa lớp xuống">↓</button><button type="button" class="btn btn-secondary" data-act="l-reset">Đặt lại</button><button type="button" class="btn btn-secondary" data-act="l-del" ${e.doc.layers.filter((x) => !isFilter(x)).length < 2 ? 'disabled' : ''}>Xoá</button></div></div>`}`;
+    e.stage.classList.toggle('healing', e.heal);
+    if (this.faceTab) e.side.scrollTop = scroll;
     if (e.tab === 'filter') { e.side.scrollTop = scroll; this.thumbs(); }
     if (e.tab === 'curves') this.curveEditor(e.side.querySelector('.ps-curve'));
     if (e.tab === 'crop') this.draw();
@@ -756,6 +879,7 @@ export const photoStudioModule = {
   },
 
   async exportBlob(type, quality, w, h) {
+    if (faceOn(this.e.doc)) await this.needFaces(); // không tìm được mặt thì báo lỗi, không xuất ảnh thiếu làm đẹp
     const c = this.e.engine.toCanvas(this.e.doc, w, h);
     if (type === 'image/jpeg') { // JPEG không có trong suốt → nền trắng
       const x = c.getContext('2d');

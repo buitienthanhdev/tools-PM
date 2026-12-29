@@ -534,8 +534,8 @@ def serve_uploads(filename):
 # ── Static files: gzip + revalidation cache ──────────────────
 # Mã nguồn (html/js/css) luôn hỏi lại máy chủ (ETag → 304, gần như 0 byte) nên
 # deploy xong là có hiệu lực ngay; ảnh/font ít đổi được giữ 1 ngày.
-_TEXT_EXT = {".html", ".js", ".mjs", ".css", ".json", ".svg", ".txt", ".map"}
-_LONG_EXT = {".webp", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".avif", ".woff", ".woff2", ".ttf"}
+_TEXT_EXT = {".wasm", ".html", ".js", ".mjs", ".css", ".json", ".svg", ".txt", ".map"}
+_LONG_EXT = {".webp", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".avif", ".woff", ".woff2", ".ttf", ".task", ".tflite"}
 mimetypes.add_type("image/webp", ".webp")
 mimetypes.add_type("font/woff2", ".woff2")
 _static_cache = {}  # path -> (mtime_ns, size, etag, raw, gz)

@@ -1,7 +1,8 @@
 /* Photo Studio — engine WebGL2. Preview và xuất file dùng CHUNG render(); chỉ khác vùng và kích thước.
    Quy ước: hàng 0 của texture = hàng trên cùng của ảnh. Màu lưu dạng sRGB, alpha không nhân trước. */
 
-import { BANDS, activeSteps, cropPixels, curveTable, hasCurves, hasHsl, outToSource } from './model.js';
+import { FIELD, WARPS, healSpot, warpField } from './face.js';
+import { BANDS, activeSteps, cropPixels, curveTable, faceOn, faceParams, hasCurves, hasHsl, outToSource } from './model.js';
 
 const VS = `#version 300 es
 out vec2 o;
@@ -18,6 +19,45 @@ in vec2 o; out vec4 c;`;
 const FS_GEOM = `${HEAD}
 uniform sampler2D t; uniform vec4 r; uniform vec2 mx,my,mo;
 void main(){ vec2 p=r.xy+o*r.zw; c=texture(t, mx*p.x+my*p.y+mo); }`;
+
+const SKIN_EDGE = 512; // cỡ bản làm mịn của mỗi khuôn mặt
+
+// Hai bản của vùng mặt: N chỉ mất lỗ chân lông, W mất cả đốm và mảng màu nhưng giữ cạnh. Làm mịn = thay N bằng W nên vân da còn nguyên.
+const FS_SKIN = `${HEAD}
+precision highp sampler2DArray;
+uniform sampler2D t; uniform sampler2DArray prev, mask; uniform vec4 box; uniform float layer; uniform vec2 d; uniform int mode;
+void main(){
+  if(mode==0){ c=texture(t, box.xy+o*box.zw); return; }
+  vec3 m=textureLod(prev,vec3(o,layer),0.).rgb, s=vec3(0.); float n=0.;
+  if(mode==1) for(int i=-6;i<=6;i++){ float k=exp(-float(i*i)/9.); s+=k*textureLod(prev,vec3(o+d*float(i),layer),0.).rgb; n+=k; }
+  else for(int i=-14;i<=14;i++){
+    vec2 q=o+d*float(i)*2.; vec3 v=textureLod(prev,vec3(q,layer),0.).rgb, e=v-m;
+    float k=exp(-float(i*i)/72.-dot(e,e)/.02)*(textureLod(mask,vec3(q,layer),0.).r+1e-3); s+=k*v; n+=k;
+  }
+  c=vec4(s/n,1.);
+}`;
+
+// Như FS_GEOM, thêm biến dạng và làm đẹp theo mask từng mặt. Ngoài lưới và mask: đúng bằng FS_GEOM.
+const MAX = 10;
+const FS_FACE = `${HEAD}
+precision highp sampler2DArray;
+uniform sampler2D t; uniform sampler2DArray field, ma, fine, wide; uniform vec4 r; uniform vec2 mx,my,mo;
+uniform int n; uniform vec4 fb[${MAX}], mb[${MAX}]; uniform vec2 skin[${MAX}]; // mịn, sáng
+bool inside(vec2 p){ return all(greaterThan(p,vec2(0.))) && all(lessThan(p,vec2(1.))); }
+void main(){
+  vec2 p=r.xy+o*r.zw, q=mx*p.x+my*p.y+mo, w=vec2(0.);
+  for(int i=0;i<n;i++){ vec2 f=(q-fb[i].xy)/fb[i].zw; if(inside(f)) w+=textureLod(field,vec3(f,float(i)),0.).xy; }
+  q+=w; c=texture(t,q); vec2 dx=dFdx(q), dy=dFdy(q); vec3 v=c.rgb;
+  for(int i=0;i<n;i++){
+    vec2 m=(q-mb[i].xy)/mb[i].zw; if(!inside(m)) continue;
+    vec3 l=vec3(m,float(i)); vec4 a=textureGrad(ma,l,dx/mb[i].zw,dy/mb[i].zw);
+    float k=skin[i].x*a.r;
+    if(k>0.){ vec3 N=textureLod(fine,l,0.).rgb; v+=k*(textureLod(wide,l,0.).rgb-N)-.15*k*(v-N); }
+    k=skin[i].y*a.r;
+    if(k>0.){ v=clamp(v,0.,1.); v+=k*.45*v*(1.-v); }
+  }
+  c.rgb=clamp(v,0.,1.);
+}`;
 
 const FS_ADJUST = `${HEAD}
 uniform sampler2D t, lut, glow; uniform float opacity;
@@ -122,7 +162,7 @@ export class Engine {
     // Bộ đệm 16-bit để nhiều layer chồng nhau không bị rạn màu; máy không có thì dùng 8-bit
     this.half = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
     this.maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    this.prog = { geom: this.program(FS_GEOM), adjust: this.program(FS_ADJUST), blur: this.program(FS_BLUR), out: this.program(FS_OUT) };
+    this.prog = { geom: this.program(FS_GEOM), face: this.program(FS_FACE), skin: this.program(FS_SKIN), adjust: this.program(FS_ADJUST), blur: this.program(FS_BLUR), out: this.program(FS_OUT) };
     gl.bindVertexArray(gl.createVertexArray());
     gl.disable(gl.BLEND);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -130,6 +170,8 @@ export class Engine {
     this.targets = [];
     this.tex = null;
     this.src = null;
+    this.healed = null;
+    this.faces = null;
   }
 
   program(fs) {
@@ -171,6 +213,131 @@ export class Engine {
     this.src = { w: bitmap.width, h: bitmap.height };
   }
 
+  /** Kết quả findFaces(). Mask và lưới biến dạng nằm trong texture nhiều tầng, mỗi mặt một tầng. */
+  setFaces({ faces, size }) {
+    const gl = this.gl;
+    if (this.faces) this.faces.all.forEach((t) => gl.deleteTexture(t));
+    this.faces = null;
+    if (!faces.length) return;
+    const n = faces.length;
+    const make = (edge, half, mips) => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, mips ? Math.log2(edge) + 1 : 1, half ? gl.RGBA16F : gl.RGBA8, edge, edge, n);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return t;
+    };
+    const mask = (key) => {
+      const t = make(size, false, true);
+      faces.forEach((f, i) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, f[key]));
+      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      return t;
+    };
+    const ma = mask('maskA');
+    const field = make(FIELD, true, false);
+    const [tmp, fine, wide] = [0, 1, 2].map(() => make(SKIN_EDGE, this.half, false));
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    this.faces = { list: faces, ma, field, tmp, fine, wide, all: [ma, field, tmp, fine, wide], fb: gl.createFramebuffer(), warp: faces.map(() => null), skinOf: null };
+  }
+
+  /** Tính lại hai bản làm mịn khi ảnh nguồn đổi (mở ảnh, chấm mụn). */
+  smooth(tex, version) {
+    const f = this.faces;
+    if (f.skinOf === version) return;
+    f.skinOf = version;
+    const gl = this.gl;
+    const { p, u } = this.prog.skin;
+    gl.useProgram(p);
+    const px = 1 / SKIN_EDGE;
+    f.list.forEach((face, i) => {
+      gl.uniform4fv(u('box'), face.maskBox);
+      gl.uniform1f(u('layer'), i);
+      for (const [mode, from, to, dx, dy] of [[0, f.wide, f.tmp, 0, 0], [1, f.tmp, f.wide, px, 0], [1, f.wide, f.fine, 0, px], [2, f.fine, f.tmp, px, 0], [2, f.tmp, f.wide, 0, px]]) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, f.fb);
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, to, 0, i);
+        gl.uniform1i(u('mode'), mode);
+        gl.uniform2f(u('d'), dx, dy);
+        this.pass(this.prog.skin, f.fb, 0, 0, SKIN_EDGE, SKIN_EDGE, { t: tex }, { prev: from, mask: f.ma });
+      }
+    });
+  }
+
+  /** Ảnh nguồn đã xoá đốm. Ảnh gốc giữ ở texture riêng để so sánh và hoàn tác. */
+  healedSource(heals) {
+    if (!heals?.length) return { tex: this.tex, version: 'goc' };
+    const gl = this.gl;
+    const { w, h } = this.src;
+    const keys = heals.map((s) => `${s.x},${s.y},${s.r}`);
+    const now = this.healed ||= { tex: null, keys: null, fb: [gl.createFramebuffer(), gl.createFramebuffer()] };
+    const attach = (i, target, tex) => { gl.bindFramebuffer(target, now.fb[i]); gl.framebufferTexture2D(target, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); };
+    if (!now.keys || now.keys.length > keys.length || now.keys.some((k, i) => k !== keys[i])) {
+      if (!now.tex) {
+        now.tex = this.texture(gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      }
+      attach(0, gl.READ_FRAMEBUFFER, this.tex);
+      attach(1, gl.DRAW_FRAMEBUFFER, now.tex);
+      gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      now.keys = [];
+    }
+    if (now.keys.length < keys.length) {
+      attach(1, gl.FRAMEBUFFER, now.tex);
+      gl.bindTexture(gl.TEXTURE_2D, now.tex);
+      for (const s of heals.slice(now.keys.length)) {
+        const r = Math.max(2, s.r * w);
+        const reach = Math.ceil(r * 4.7);
+        const x0 = Math.max(0, Math.round(s.x * w) - reach);
+        const y0 = Math.max(0, Math.round(s.y * h) - reach);
+        const bw = Math.min(w, Math.round(s.x * w) + reach) - x0;
+        const bh = Math.min(h, Math.round(s.y * h) + reach) - y0;
+        if (bw < 1 || bh < 1) continue;
+        const px = new Uint8Array(bw * bh * 4);
+        gl.readPixels(x0, y0, bw, bh, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        healSpot(px, bw, bh, s.x * w - x0, s.y * h - y0, r);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, bw, bh, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      }
+      gl.generateMipmap(gl.TEXTURE_2D);
+      now.keys = keys;
+    }
+    return { tex: now.tex, version: keys.join(';') };
+  }
+
+  /** Lưới biến dạng chỉ tính lại cho mặt vừa đổi. */
+  warps(face) {
+    const gl = this.gl;
+    const f = this.faces;
+    f.list.forEach((one, i) => {
+      const p = faceParams(face, i);
+      const key = WARPS.map((k) => p[k]).join();
+      if (f.warp[i]?.key === key) return;
+      f.warp[i] = { key, data: warpField(one, p) };
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, f.field);
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, FIELD, FIELD, 1, gl.RGBA, gl.FLOAT, f.warp[i].data);
+    });
+  }
+
+  /** Điểm (0..1) trên ảnh đang xem → điểm trên ảnh gốc, tính cả phần khuôn mặt đã biến dạng. */
+  toSource(doc, x, y) {
+    const m = outToSource(this.src, doc.geom);
+    const p = [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+    const add = [0, 0];
+    if (this.faces && faceOn(doc)) {
+      this.faces.list.forEach(({ fieldBox: b }, i) => {
+        const u = Math.floor(((p[0] - b[0]) / b[2]) * FIELD);
+        const v = Math.floor(((p[1] - b[1]) / b[3]) * FIELD);
+        const data = this.faces.warp[i]?.data;
+        if (!data || u < 0 || v < 0 || u >= FIELD || v >= FIELD) return;
+        add[0] += data[(v * FIELD + u) * 4];
+        add[1] += data[(v * FIELD + u) * 4 + 1];
+      });
+    }
+    return [p[0] + add[0], p[1] + add[1]];
+  }
+
   target(i, w, h, bytes = false, filter = this.gl.NEAREST) {
     const gl = this.gl;
     let t = this.targets[i];
@@ -186,7 +353,7 @@ export class Engine {
     return t;
   }
 
-  pass(prog, fb, x, y, w, h, textures) {
+  pass(prog, fb, x, y, w, h, textures, arrays = {}) {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.viewport(x, y, w, h);
@@ -195,13 +362,23 @@ export class Engine {
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.uniform1i(prog.u(name), i);
     });
+    Object.entries(arrays).forEach(([name, tex], i) => {
+      gl.activeTexture(gl.TEXTURE4 + i); // tách khỏi các đơn vị dành cho texture thường
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+      gl.uniform1i(prog.u(name), 4 + i);
+    });
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    Object.keys(arrays).forEach((_, i) => { gl.activeTexture(gl.TEXTURE4 + i); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null); });
     gl.activeTexture(gl.TEXTURE0);
   }
 
-  geometry(doc, region, w, h, slot) {
+  /** Ảnh nguồn sau cắt/xoay; beauty = kèm xoá đốm và làm đẹp khuôn mặt. */
+  geometry(doc, region, w, h, slot, beauty = false) {
     const gl = this.gl;
-    const g = this.prog.geom;
+    const source = beauty ? this.healedSource(doc.heals) : { tex: this.tex };
+    const face = beauty && this.faces && faceOn(doc);
+    if (face) { this.warps(doc.face); this.smooth(source.tex, source.version); }
+    const g = face ? this.prog.face : this.prog.geom;
     const m = outToSource(this.src, doc.geom);
     gl.useProgram(g.p);
     gl.uniform4f(g.u('r'), region.x, region.y, region.w, region.h);
@@ -209,8 +386,20 @@ export class Engine {
     gl.uniform2f(g.u('my'), m[2], m[3]);
     gl.uniform2f(g.u('mo'), m[4], m[5]);
     const out = this.target(slot, w, h);
-    this.pass(g, out.fb, 0, 0, w, h, { t: this.tex });
+    if (face) this.faceUniforms(doc.face, g.u);
+    const f = this.faces;
+    this.pass(g, out.fb, 0, 0, w, h, { t: source.tex }, face ? { field: f.field, ma: f.ma, fine: f.fine, wide: f.wide } : {});
     return out;
+  }
+
+  faceUniforms(face, u) {
+    const gl = this.gl;
+    const { list } = this.faces;
+    const p = list.map((_, i) => faceParams(face, i));
+    gl.uniform1i(u('n'), list.length);
+    gl.uniform4fv(u('fb[0]'), list.flatMap((f) => f.fieldBox));
+    gl.uniform4fv(u('mb[0]'), list.flatMap((f) => f.maskBox));
+    gl.uniform2fv(u('skin[0]'), p.flatMap((q) => [q.smooth / 100, q.bright / 100]));
   }
 
   /** Vẽ `region` (0..1 của ảnh ra) thành w×h pixel. Trả { base, done }: trước và sau khi áp layer.
@@ -223,8 +412,9 @@ export class Engine {
     const sw = Math.max(1, Math.round((size.w * GLOW_EDGE) / long));
     const sh = Math.max(1, Math.round((size.h * GLOW_EDGE) / long));
     const base = this.geometry(doc, region, w, h, 0);
-    let cur = base;
-    let low = steps.some((s) => s.p.glow) ? this.geometry(doc, all, sw, sh, 4) : null;
+    const beauty = !!doc.heals?.length || (!!this.faces && faceOn(doc));
+    let cur = beauty ? this.geometry(doc, region, w, h, 9, true) : base;
+    let low = steps.some((s) => s.p.glow) ? this.geometry(doc, all, sw, sh, 4, beauty) : null;
     steps.forEach((step, i) => {
       const glow = step.p.glow ? this.blur(low.tex, sw, sh) : null;
       const out = this.target(1 + (i % 2), w, h);

@@ -1,6 +1,6 @@
 /* Photo Studio — dữ liệu chỉnh sửa (không phá huỷ) và toán hình học/đường cong. Không đụng DOM hay WebGL. */
 
-export const DOC_VERSION = 2;
+export const DOC_VERSION = 3;
 
 /* [khoá, nhãn, min, max, bước] — mọi giá trị mặc định là 0 = không đổi ảnh */
 export const LIGHT = [
@@ -19,6 +19,18 @@ export const FX = [
   ['glow', 'Toả sáng', 0, 100, 1],
   ['vignette', 'Tối góc', 0, 100, 1],
   ['grain', 'Hạt phim', 0, 100, 1],
+];
+/* Làm đẹp khuôn mặt: mịn và sáng da đi theo mask, các mục còn lại biến dạng theo landmark */
+export const SKIN = [
+  ['smooth', 'Mịn da', 0, 100, 1],
+  ['bright', 'Sáng da', 0, 100, 1],
+];
+export const SHAPE = [
+  ['slim', 'Thon mặt', -100, 100, 1],
+  ['jaw', 'Gọn hàm', -100, 100, 1],
+  ['chin', 'Ngắn cằm', -100, 100, 1],
+  ['eyes', 'Mắt to', -100, 100, 1],
+  ['nose', 'Thon mũi', -100, 100, 1],
 ];
 const SLIDERS = [...LIGHT, ...COLOR, ...FX];
 export const BANDS = [
@@ -42,12 +54,28 @@ export function newDoc() {
     v: DOC_VERSION,
     geom: { rot: 0, flipX: false, flipY: false, angle: 0, crop: { x: 0, y: 0, w: 1, h: 1 } },
     layers: [newLayer()],
+    face: newFace(),
+    heals: [], // đốm đã xoá: { x, y theo 0..1 của ảnh gốc, r theo bề ngang ảnh gốc }
   };
+}
+
+/** p: chung cho mọi khuôn mặt; own[i]: những mục đặt riêng cho mặt thứ i (đếm từ trái sang). */
+export const newFace = () => ({ p: Object.fromEntries([...SKIN, ...SHAPE].map(([k]) => [k, 0])), own: {} });
+export const faceParams = (face, i) => ({ ...face.p, ...face.own[i] });
+/** Có mục nào đang làm đổi khuôn mặt không. */
+export const faceOn = (doc) => !!doc.face && [doc.face.p, ...Object.values(doc.face.own)].some((p) => [...SKIN, ...SHAPE].some(([k]) => p[k]));
+/** Sửa cho một mặt (i) hoặc cho tất cả (i = null, bỏ luôn giá trị riêng của mục đó). */
+export function setFace(face, i, key, value) {
+  if (i != null) { (face.own[i] ||= {})[key] = value; return; }
+  face.p[key] = value;
+  for (const own of Object.values(face.own)) delete own[key];
 }
 
 /** Dự án lưu từ phiên bản trước chưa có đủ tham số → thêm giá trị 0, ảnh không đổi. */
 export function upgradeDoc(doc) {
   for (const l of doc.layers) if (l.p) l.p = { ...newLayer().p, ...l.p };
+  doc.face = { p: { ...newFace().p, ...doc.face?.p }, own: doc.face?.own || {} };
+  doc.heals ||= [];
   doc.v = DOC_VERSION;
   return doc;
 }

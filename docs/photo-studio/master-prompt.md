@@ -97,4 +97,8 @@ QUYỀN HẠN
 - **P2 xong (2026-12-29):** `filters.js` có 24 bộ lọc trong 4 nhóm, dựng hoàn toàn bằng tham số (không dùng file LUT 3D); thêm hiệu ứng toả sáng, tối góc, hạt phim cho mọi lớp.
   Dự án lưu bản sao tham số của bộ lọc nên sửa bộ lọc sau này không đổi ảnh cũ. Bộ lọc cá nhân nằm ở localStorage theo tài khoản.
   Kiểm tra da: 6 màu da từ rất sáng tới rất tối (góc sắc Lab 25–85°, độ đậm 0,4–1,6 lần, độ sáng lệch dưới 16) và xem bằng mắt trên 2 ảnh chân dung NASA. Chưa thử ảnh thiếu sáng, nhiều người.
-- **P3 tới P6:** chưa làm.
+- **P3 xong (2026-12-29):** `face.js` tìm mặt, dựng mask và lưới biến dạng; `engine.js` thêm một bước vẽ cho khuôn mặt và bản ảnh đã xoá đốm. Bản quyền: `MODEL-LICENSES.md`.
+  Landmark và mask chỉ ở trong bộ nhớ, dự án chỉ lưu giá trị thanh trượt và toạ độ đốm đã xoá.
+  Ngoài mask và lưới, ảnh đúng từng pixel. Ở mức tối đa cả 5 mục, đường thẳng nằm ngay cạnh mặt vẫn cong nhẹ khi soi bằng lưới kẻ; không bị gấp khúc.
+  Xoá mụn là chấm tay từng nốt, không tự tìm nốt.
+- **P4 tới P6:** chưa làm.
