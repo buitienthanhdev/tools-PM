@@ -31,7 +31,28 @@ export const list = async (owner) => (await tx('readonly', (i) => i.getAll())).f
 export const create = (item, file) => tx('readwrite', (i, f) => { i.add(item); f.add(file, item.id); });
 export const save = (item) => tx('readwrite', (i) => { i.put(item); });
 export const file = (id) => tx('readonly', (i, f) => f.get(id));
-export const remove = (id) => tx('readwrite', (i, f) => { i.delete(id); f.delete(id); });
+/* Lớp AI: file nằm cạnh ảnh gốc với khoá "<dự án>:<lớp>". */
+const parts = (id) => IDBKeyRange.bound(`${id}:`, `${id}:\uffff`);
+export const remove = (id) => tx('readwrite', (i, f) => { i.delete(id); f.delete(id); f.delete(parts(id)); });
+export const addPart = (id, part, blob) => tx('readwrite', (i, f) => { f.put(blob, `${id}:${part}`); });
+export const part = (id, name) => tx('readonly', (i, f) => f.get(`${id}:${name}`));
+/** Dung lượng ảnh gốc và lớp AI của các dự án. */
+export async function usedBytes(ids) {
+  let n = 0;
+  await tx('readonly', (i, f) => {
+    f.openCursor().onsuccess = ({ target: { result: c } }) => {
+      if (!c) return;
+      if (ids.includes(c.key.split(':')[0])) n += c.value.size;
+      c.continue();
+    };
+  });
+  return n;
+}
+/** Xoá lớp AI không còn trong dự án (đã xoá hoặc đã hoàn tác ở lần mở trước). */
+export async function prune(id, keep) {
+  const gone = ((await tx('readonly', (i, f) => f.getAllKeys(parts(id)))) || []).filter((k) => !keep.includes(k.slice(id.length + 1)));
+  if (gone.length) await tx('readwrite', (i, f) => { gone.forEach((k) => f.delete(k)); });
+}
 
 /* Bộ lọc cá nhân: vài KB tham số, không chứa ảnh, nên để ở localStorage theo tài khoản. */
 const presetKey = (owner) => `pm-photo-studio-filters:${owner}`;

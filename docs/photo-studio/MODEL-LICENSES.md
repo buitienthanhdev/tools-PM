@@ -20,4 +20,9 @@ Mọi file nằm ở `static/vendor/mediapipe/`, phục vụ từ máy chủ Son
 
 `tasks-vision` 1.5.0 gửi số liệu sử dụng về Google (`odml.pa.googleapis.com`). Bản 0.10.21 không có đoạn mã này, và `test_skin_edit_stays_inside_the_mask` kiểm tra trang không gọi ra ngoài.
 
+## Model chạy trên máy chủ (thẻ AI)
+
+Dùng chung kho với `/Image`; nguồn, SHA-256 và license nằm ở `modules/image_ai/model_store.py` và `modules/image_ai/MODEL-LICENSES.md`: BiRefNet Lite (MIT), LaMa (Apache-2.0), SCUNet (Apache-2.0), NAFNet (MIT), Real-ESRGAN (BSD-3-Clause).
+**Chưa xác minh:** điều khoản của dữ liệu huấn luyện từng model. Cần làm trước khi bán dịch vụ dựa trên các công cụ này.
+
 Không dùng trong Photo Studio: CodeFormer, SHMT, GFPGAN, weights huấn luyện từ CelebAMask-HQ.

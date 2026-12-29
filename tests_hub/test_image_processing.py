@@ -343,3 +343,91 @@ def test_image_ai_queue_rejects_when_capacity_is_full(monkeypatch):
 
     assert status == 429
     assert "hàng đợi" in response.get_json()["error"].lower()
+
+
+def _ai_run(tmp_path, monkeypatch, tool_fn, **kw):
+    """Chạy worker AI thật với công cụ giả. Trả (job, đường dẫn vào, đường dẫn ra, số lần ghi thư viện)."""
+    from contextlib import nullcontext
+
+    from core import context_bus
+    from modules.image_ai import restore_engine
+
+    published = []
+    monkeypatch.setattr(image_route, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(image_route.gpu, "task", lambda *a, **k: nullcontext())
+    monkeypatch.setattr(context_bus, "publish_standalone", lambda **k: published.append(k))
+    monkeypatch.setattr(restore_engine, "clean_image", tool_fn)
+    source = tmp_path / "image_x.png"
+    Image.new("RGB", (8, 8)).save(source)
+    job = {"id": "job-t", "status": "queued", "tool": "denoise", "result": None, "created_at": 0, "owner": None}
+    monkeypatch.setitem(image_route.jobs, "job-t", job)
+    image_route._run_image_ai("job-t", "denoise", source, **kw)
+    return job, source, tmp_path / "image_ai_job-t.png", published
+
+
+def _copy(mode, src, dst, progress_cb=None):
+    progress_cb(1, 2)
+    Image.open(src).save(dst)
+    return 8, 8
+
+
+def test_ai_job_keeps_files_for_image_workspace_but_not_for_temporary_jobs(tmp_path, monkeypatch):
+    job, source, out, published = _ai_run(tmp_path, monkeypatch, _copy)
+    assert job["status"] == "completed" and source.exists() and out.exists() and len(published) == 1
+    job, source, out, published = _ai_run(tmp_path, monkeypatch, _copy, temporary=True)
+    assert job["status"] == "completed" and not source.exists() and out.exists() and published == []
+    with Flask(__name__).test_request_context("/api/image/discard", method="POST", json={"job_id": "job-t"}):
+        assert image_route.api_image_discard().get_json() == {"ok": True}
+    assert not out.exists() and job["result"] is None
+
+
+def test_ai_job_stops_when_cancelled_midway(tmp_path, monkeypatch):
+    steps = []
+
+    def slow(mode, src, dst, progress_cb=None):
+        for i in range(5):
+            steps.append(i)
+            if i == 2:
+                image_route.cancel_job("job-t")
+            progress_cb(i, 5)
+        raise AssertionError("phải dừng trước khi xong")
+
+    job, source, out, published = _ai_run(tmp_path, monkeypatch, slow, temporary=True)
+    assert steps == [0, 1, 2]
+    assert job["status"] == "cancelled" and not out.exists() and not source.exists() and published == []
+
+
+def test_discard_removes_upload_and_ignores_foreign_or_bad_ids(tmp_path, monkeypatch):
+    monkeypatch.setattr(image_route, "UPLOAD_DIR", tmp_path)
+    keep = tmp_path / "users.json"
+    keep.write_text("{}")
+    mine = tmp_path / "image_11111111-1111-4111-8111-111111111111.png"
+    mine.write_bytes(b"x")
+    uid = "11111111-1111-4111-8111-111111111111"
+    monkeypatch.setitem(image_route.IMAGE_UPLOADS, uid, {"path": mine, "owner": None, "created_at": 0})
+    monkeypatch.setitem(image_route.jobs, "speech", {"id": "speech", "status": "processing", "tool": "whisper"})
+    app = Flask(__name__)
+    for body in ({"job_id": "../users", "upload_id": "../../users.json"}, {"job_id": ["a"], "upload_id": 5}, {"job_id": "speech"}, {}):
+        with app.test_request_context("/api/image/discard", method="POST", json=body):
+            assert image_route.api_image_discard().get_json() == {"ok": True}
+    assert keep.exists() and mine.exists()
+    assert image_route.jobs["speech"]["status"] == "processing", "không huỷ tác vụ của công cụ khác"
+    with app.test_request_context("/api/image/discard", method="POST", json={"upload_id": uid}):
+        image_route.api_image_discard()
+    assert not mine.exists() and uid not in image_route.IMAGE_UPLOADS
+
+
+def test_discard_is_never_rate_limited_and_uncollected_result_expires(tmp_path, monkeypatch):
+    import time
+
+    from core import ratelimit
+
+    assert ratelimit._bucket("/api/image/discard", "POST") is None
+    assert ratelimit._bucket("/api/image/upload", "POST") == "heavy"
+    monkeypatch.setattr(image_route, "TEMPORARY_RESULT_SECONDS", 0.05)
+    job, _, out, _ = _ai_run(tmp_path, monkeypatch, _copy, temporary=True)
+    for _ in range(40):
+        if not out.exists():
+            break
+        time.sleep(0.05)
+    assert not out.exists() and job["result"] is None

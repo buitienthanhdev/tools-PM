@@ -30,6 +30,13 @@ export function loadModels() {
 
 /* ---------- tìm mặt ---------- */
 
+const newCanvas = (w, h) => {
+  if (typeof document === 'undefined') return new OffscreenCanvas(w, h); // trong worker
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+};
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const step = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -48,12 +55,10 @@ function overlap(a, b) {
 
 /** Vẽ một vùng ảnh ra canvas nhỏ (xoay rot × 90° nếu ảnh nằm ngang), kèm hàm đổi toạ độ 0..1 của canvas về pixel ảnh. */
 function cut(bmp, box, edge, rot) {
-  const c = document.createElement('canvas');
   const k = Math.min(1, edge / Math.max(box.w, box.h));
   const w = Math.max(1, Math.round(box.w * k));
   const h = Math.max(1, Math.round(box.h * k));
-  c.width = rot % 2 ? h : w;
-  c.height = rot % 2 ? w : h;
+  const c = rot % 2 ? newCanvas(h, w) : newCanvas(w, h);
   const x = c.getContext('2d', { willReadFrequently: true });
   x.imageSmoothingQuality = 'high';
   x.translate(c.width / 2, c.height / 2);
@@ -113,6 +118,8 @@ export async function findFaces(bmp) {
   return { faces: [], size: 0, total: 0 };
 }
 
+const uvOf = ({ o, ex, ey }) => ([x, y]) => [(x - o[0]) * ex[0] + (y - o[1]) * ex[1], (x - o[0]) * ey[0] + (y - o[1]) * ey[1]];
+
 /** Hệ trục của mặt: gốc giữa hai mắt, u theo hàng mắt, v hướng xuống cằm. */
 function describe(f, W, H) {
   const { pts, box } = f;
@@ -124,10 +131,10 @@ function describe(f, W, H) {
   let ey = [-ex[1], ex[0]];
   const chin = [pts[152][0] - o[0], pts[152][1] - o[1]];
   if (chin[0] * ey[0] + chin[1] * ey[1] < 0) ey = [-ey[0], -ey[1]];
-  const uv = ([x, y]) => [(x - o[0]) * ex[0] + (y - o[1]) * ex[1], (x - o[0]) * ey[0] + (y - o[1]) * ey[1]];
+  const uv = uvOf({ o, ex, ey });
   const oval = OVAL.map((i) => uv(pts[i]));
   const us = oval.map((p) => p[0]);
-  f.W = W; f.H = H; f.ex = ex; f.ey = ey; f.o = o; f.uv = uv;
+  f.W = W; f.H = H; f.ex = ex; f.ey = ey; f.o = o;
   f.fw = Math.max(...us) - Math.min(...us);
   f.chin = uv(pts[152])[1];
   f.side = [-1, 1].map((s) => oval.filter((p) => p[0] * s > 0 && p[1] > -0.1 * f.chin).map((p) => [p[1], p[0] * s]).sort((p, q) => p[0] - q[0]));
@@ -172,8 +179,7 @@ function blur(a, n, r) {
 /** Độ tin cậy "da mặt" quanh khuôn mặt: chỗ tóc, tay, gọng kính che thì gần 0. */
 function skinMap(f, bmp, seg, rot) {
   const { c, back } = cut(bmp, f.mbox, SEG, rot);
-  const box = document.createElement('canvas');
-  box.width = box.height = SEG;
+  const box = newCanvas(SEG, SEG);
   box.getContext('2d').drawImage(c, 0, 0, SEG, SEG);
   const r = seg.segment(box);
   const src = r.confidenceMasks[3].getAsFloat32Array();
@@ -195,9 +201,9 @@ function masks(f, bmp, seg, n, rot) {
   const k = n / mbox.w;
   const at = (p) => [(p[0] - mbox.x) * k, (p[1] - mbox.y) * k];
   const P = (i) => at(pts[i]);
+  const uv = uvOf(f);
   const u = fw * k; // bề ngang mặt tính theo pixel mask
-  const c = document.createElement('canvas');
-  c.width = c.height = n;
+  const c = newCanvas(n, n);
   const x = c.getContext('2d', { willReadFrequently: true });
   const loop = (list) => { // đường cong mềm qua các điểm
     const m = list.map((p, i) => lerp(p, list[(i + 1) % list.length], 0.5));
@@ -228,7 +234,7 @@ function masks(f, bmp, seg, n, rot) {
   const brows = SIDES.map((s) => [...s.browUp.map(P), ...s.browLow.map(P).reverse()]);
 
   // Viền mặt của model dừng ở giữa trán: đẩy các điểm phía trên lên, phần tóc sẽ bị mask da loại ra
-  const oval = OVAL.map((i) => { const v = f.uv(pts[i])[1]; return move(P(i), 0, v < 0 ? v * k * 0.35 : 0); });
+  const oval = OVAL.map((i) => { const v = uv(pts[i])[1]; return move(P(i), 0, v < 0 ? v * k * 0.35 : 0); });
   const skin = paint(0.012, () => fill(oval));
   const holes = paint(0.008, () => {
     [...eyes, lipOut].forEach((l) => fill(l));
@@ -347,8 +353,7 @@ function masks(f, bmp, seg, n, rot) {
 }
 
 function pixels(bmp, box, n) {
-  const c = document.createElement('canvas');
-  c.width = c.height = n;
+  const c = newCanvas(n, n);
   const x = c.getContext('2d', { willReadFrequently: true });
   x.drawImage(bmp, box.x, box.y, box.w, box.h, 0, 0, n, n);
   return x.getImageData(0, 0, n, n).data;
@@ -375,8 +380,9 @@ export function warpField(f, p) {
     }
     return Math.max(r, fw * 0.36); // không bó theo cằm nhọn: nền dưới hàm sẽ bị gãy khúc
   };
-  const eyes = SIDES.map((s, i) => ({ c: f.uv(lerp(pts[s.up[0]], pts[s.up[8]], 0.5)), r: Math.max(eyeW[i], 0.6 * Math.max(...eyeW)) }));
-  const nose = f.uv(lerp(pts[129], pts[358], 0.5));
+  const uv = uvOf(f);
+  const eyes = SIDES.map((s, i) => ({ c: uv(lerp(pts[s.up[0]], pts[s.up[8]], 0.5)), r: Math.max(eyeW[i], 0.6 * Math.max(...eyeW)) }));
+  const nose = uv(lerp(pts[129], pts[358], 0.5));
   const bump = (a) => (a < 1 ? (1 - a) * (1 - a) : 0);
   for (let j = 0; j < FIELD; j++) {
     for (let i = 0; i < FIELD; i++) {
@@ -451,3 +457,25 @@ export function healSpot(px, w, h, cx, cy, r) {
     }
   }
 }
+
+/* ---------- chạy ở luồng riêng ---------- */
+
+let worker = null;
+let calls = 0;
+
+/** Như findFaces nhưng không làm đứng trang. bmp bị chuyển đi (không dùng lại được). */
+export function findFacesInWorker(bmp) {
+  return new Promise((resolve, reject) => {
+    worker ||= new Worker('/modules/photo_studio/faceWorker.js');
+    const w = worker;
+    const id = ++calls;
+    const done = (fn, v) => { w.removeEventListener('message', got); w.removeEventListener('error', bad); fn(v); };
+    const got = ({ data }) => { if (data.id === id) { if (data.error) done(reject, new Error(data.error)); else done(resolve, data.found); } };
+    const bad = (e) => done(reject, new Error(e.message || 'worker lỗi'));
+    w.addEventListener('message', got);
+    w.addEventListener('error', bad);
+    w.postMessage({ id, bmp }, [bmp]);
+  });
+}
+/** Trả lại bộ nhớ của bộ nhận diện khi rời Photo Studio. */
+export function stopFaceWorker() { worker?.terminate(); worker = null; }

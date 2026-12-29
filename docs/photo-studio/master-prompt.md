@@ -118,4 +118,16 @@ QUYỀN HẠN
 
 - **Tốc độ đo được (RTX 5090):** ảnh 24 MP tìm mặt lần đầu 1,4 giây, kéo thanh 1,5 ms mỗi khung (chậm nhất 8 ms), xuất 0,6 giây. Ảnh 6 mặt: tìm 2,2 giây, kéo thanh 6 ms.
   **Giả lập** CPU chậm 6 lần (GPU vẫn là GPU máy bàn): tìm mặt 5,6 giây, trong đó trang đứng tối đa 2 giây; kéo thanh 11 ms. Chưa đo trên điện thoại thật.
-- **P5, P6:** chưa làm.
+- **P5 xong (2026-12-29):** thẻ AI (`ai.js`, `aiPanel.js`) dùng lại `/api/image/*`: tách nền, xoá vật thể, khử nhiễu, khử nhoè, tăng chi tiết. Mỗi kết quả là một lớp AI nằm dưới các chỉnh sửa khác: bật/tắt, độ mạnh, xoá, hoàn tác. Có tiến độ, huỷ, thử lại.
+  - Tách nền chỉ lưu đường cắt nên đổi được màu nền. Xoá vật thể chỉ gửi vùng quanh nét tô và chỉ lưu phần được vẽ lại.
+  - Khử nhiễu, khử nhoè và tăng chi tiết vẽ lại cả ảnh, nên che các lớp AI chạy trước đó (trừ tách nền). Muốn sửa lớp trước thì chạy lại.
+  - Ảnh gửi từ đây có cờ `temporary=1`: máy chủ xoá ảnh vào khi xử lý xong, xoá kết quả khi trình duyệt nhận xong (`POST /api/image/discard`) hoặc sau 10 phút, và không ghi vào thư viện. `/Image` giữ nguyên hành vi.
+  - Đo bằng model thật (RTX 5090, ảnh 1,3 MP, gồm cả nạp model): tách nền 4,7 giây, tăng chi tiết 2,4 giây, khử nhiễu 3–10 giây, xoá vật thể 10–11 giây, khử nhoè 24–27 giây (model này chỉ chạy bằng CPU). Tách nền ảnh 24 MP 1,6 giây khi model đã nạp. Huỷ khử nhiễu 24 MP: dừng sau 0,2 giây.
+  - Giới hạn: tăng chi tiết tối đa 8 MP; khử nhiễu, khử nhoè tối đa 32 MP; vật cần xoá quá lớn thì phần vẽ bù mềm hơn xung quanh vì model làm việc ở 512 px.
+- **P6 xong (2026-12-29):** tìm khuôn mặt chuyển sang luồng riêng (`faceWorker.js`, tự lùi về chạy trên trang nếu trình duyệt không hỗ trợ): khi giả lập CPU chậm 6 lần, trang đứng lâu nhất giảm từ 1978 ms xuống 52 ms. Màn hình đầu hiện dung lượng dự án đang chiếm; file của lớp AI đã xoá được dọn khi mở lại dự án; xoá dự án thì xoá cả lớp AI.
+- **Chưa làm:** đo trên điện thoại thật; mask theo vùng cho lớp chỉnh màu; đọc RAW; giữ EXIF.
+
+## 4. Quay lại bản trước
+
+- Dữ liệu dự án nằm ở trình duyệt người dùng, không có migration trên máy chủ. Bản cũ mở dự án mới thì bỏ qua phần nó không biết (khuôn mặt, lớp AI) và không xoá file.
+- Trả code: `git -C "D:\tools PM\tools PM" reset --keep <HEAD ghi trong backups\pre-accounting-*\HEAD.txt>` rồi khởi động lại máy chủ.

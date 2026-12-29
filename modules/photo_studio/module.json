@@ -3,6 +3,6 @@
  "name": "Photo Studio",
  "category": "image",
  "route": "/photo-studio",
- "description": "Chỉnh màu ảnh realtime, không phá huỷ ảnh gốc",
+ "description": "Chỉnh màu, làm đẹp, trang điểm và công cụ AI cho ảnh, không phá huỷ ảnh gốc",
  "builtin": true
 }

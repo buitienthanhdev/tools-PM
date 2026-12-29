@@ -1,6 +1,6 @@
 /* Photo Studio — dữ liệu chỉnh sửa (không phá huỷ) và toán hình học/đường cong. Không đụng DOM hay WebGL. */
 
-export const DOC_VERSION = 3;
+export const DOC_VERSION = 4;
 
 /* [khoá, nhãn, min, max, bước] — mọi giá trị mặc định là 0 = không đổi ảnh */
 export const LIGHT = [
@@ -69,6 +69,7 @@ export function newDoc() {
     geom: { rot: 0, flipX: false, flipY: false, angle: 0, crop: { x: 0, y: 0, w: 1, h: 1 } },
     layers: [newLayer()],
     face: newFace(),
+    ai: [], // lớp AI, dưới mọi chỉnh sửa khác: { id, tool, name, on, opacity, box: [x, y, w, h] theo 0..1 của ảnh gốc, bg }
     heals: [], // đốm đã xoá: { x, y theo 0..1 của ảnh gốc, r theo bề ngang ảnh gốc }
   };
 }
@@ -78,6 +79,8 @@ export const newFace = () => ({ p: { ...Object.fromEntries(FACE_ZERO.map((k) => 
 export const faceParams = (face, i) => ({ ...face.p, ...face.own[i] });
 /** Có mục nào đang làm đổi khuôn mặt không. */
 export const faceOn = (doc) => !!doc.face && [doc.face.p, ...Object.values(doc.face.own)].some((p) => FACE_ZERO.some((k) => p[k]));
+/** Các lớp AI đang có tác dụng. */
+export const activeAi = (doc) => (doc.ai || []).filter((l) => l.on && l.opacity > 0);
 /** Sửa cho một mặt (i) hoặc cho tất cả (i = null, bỏ luôn giá trị riêng của mục đó). */
 export function setFace(face, i, key, value) {
   if (i != null) { (face.own[i] ||= {})[key] = value; return; }
@@ -90,6 +93,7 @@ export function upgradeDoc(doc) {
   for (const l of doc.layers) if (l.p) l.p = { ...newLayer().p, ...l.p };
   doc.face = { p: { ...newFace().p, ...doc.face?.p }, own: doc.face?.own || {} };
   doc.heals ||= [];
+  doc.ai ||= [];
   doc.v = DOC_VERSION;
   return doc;
 }

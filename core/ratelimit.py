@@ -45,6 +45,8 @@ def client_ip():
 def _bucket(path, method):
     if method not in ("POST", "PUT", "PATCH", "DELETE"):
         return None
+    if path == "/api/image/discard":  # chỉ huỷ và xoá: bị chặn thì tác vụ chạy tiếp và ảnh nằm lại máy chủ
+        return None
     if path.startswith(_HEAVY):
         return "heavy"
     if path.startswith(_LIGHT):

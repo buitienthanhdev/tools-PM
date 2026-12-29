@@ -12,6 +12,7 @@ from flask import Blueprint, jsonify, request
 from core import auth, gpu
 from core import config as hubcfg
 from core.jobs import UPLOAD_DIR, jobs, new_job
+from core.jobs import cancel as cancel_job
 from core.jobs import gpu_wait_msg as _gpu_wait_msg
 from modules.image_ai import model_store as ai_model_store
 from modules.image_ai import paths as image_ai_paths
@@ -264,16 +265,36 @@ def _image_ai_progress(job_id, done, total, message):
     jobs[job_id].update(progress=percent, message=message)
 
 
-def _run_image_ai(job_id, tool, image_path, mask_path=None, background="transparent"):
+TEMPORARY_RESULT_SECONDS = 600
+
+
+def _drop_result(job_id):
+    path = UPLOAD_DIR / f"image_ai_{job_id}.png"
+    job = jobs.get(job_id)
+    if job:
+        job["result"] = None
+    for _ in range(20):
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except OSError:  # Windows: file còn đang được gửi về trình duyệt
+            time.sleep(0.25)
+
+
+def _run_image_ai(job_id, tool, image_path, mask_path=None, background="transparent", temporary=False):
     output_path = UPLOAD_DIR / f"image_ai_{job_id}.png"
     try:
         job = jobs[job_id]
+        if job.get("cancel_requested"):
+            return
         job.update(status="processing", progress=5, message="Đang chờ tác vụ AI khác...")
         with IMAGE_AI_LOCK, gpu.task(f"imageai:{job_id}", "imageai", on_wait=_gpu_wait_msg(job_id)):
-            if job.get("status") == "cancelled":
+            if job.get("cancel_requested"):
                 return
 
             def progress(done, total=None, message=None):
+                if job.get("cancel_requested"):
+                    raise gpu.Aborted(job_id)
                 if isinstance(total, str):
                     message = total
                     total = 100
@@ -340,6 +361,9 @@ def _run_image_ai(job_id, tool, image_path, mask_path=None, background="transpar
             else:
                 raise ValueError("Công cụ ảnh không được hỗ trợ.")
 
+        if job.get("cancel_requested"):
+            output_path.unlink(missing_ok=True)
+            return
         job.update(
             status="completed",
             progress=100,
@@ -353,6 +377,11 @@ def _run_image_ai(job_id, tool, image_path, mask_path=None, background="transpar
                 "format": "PNG",
             },
         )
+        if temporary:
+            timer = threading.Timer(TEMPORARY_RESULT_SECONDS, _drop_result, (job_id,))  # trình duyệt đóng ngang, không báo xoá
+            timer.daemon = True
+            timer.start()
+            return  # Photo Studio: kết quả nằm ở trình duyệt, không ghi vào thư viện
         from core import context_bus
 
         context_bus.publish_standalone(
@@ -366,6 +395,8 @@ def _run_image_ai(job_id, tool, image_path, mask_path=None, background="transpar
         )
     except Exception as exc:
         output_path.unlink(missing_ok=True)
+        if jobs.get(job_id, {}).get("cancel_requested"):
+            return
         print(f"[image-ai] {tool} failed for task {job_id}: {exc}", flush=True)
         jobs[job_id].update(
             status="failed",
@@ -375,6 +406,34 @@ def _run_image_ai(job_id, tool, image_path, mask_path=None, background="transpar
     finally:
         if mask_path:
             mask_path.unlink(missing_ok=True)
+        if temporary:
+            image_path.unlink(missing_ok=True)
+
+
+@bp.route("/api/image/discard", methods=["POST"])
+def api_image_discard():
+    """Xoá ngay ảnh đã tải lên và kết quả AI của một lượt xử lý; đang chạy thì huỷ."""
+    data = request.get_json(silent=True) or {}
+    job_id, upload_id = data.get("job_id"), data.get("upload_id")
+    job = jobs.get(job_id) if isinstance(job_id, str) else None
+    if job and job.get("tool") in IMAGE_AI_TOOLS:
+        denied = auth.check_job_owner(job)
+        if denied:
+            return denied
+        cancel_job(job_id)
+        if job.get("result"):
+            _drop_result(job_id)
+    record = _uploaded_image(upload_id)
+    if record is not None and not isinstance(record, dict):
+        return record
+    if record:
+        with IMAGE_UPLOADS_LOCK:
+            IMAGE_UPLOADS.pop(upload_id, None)
+        try:
+            record["path"].unlink(missing_ok=True)
+        except OSError:
+            pass  # Windows: tác vụ vừa huỷ còn đang đọc file, chính tác vụ đó sẽ xoá khi dừng
+    return jsonify({"ok": True})
 
 
 @bp.route("/api/image/ai/<tool>", methods=["POST"])
@@ -471,7 +530,7 @@ def api_image_ai_start(tool):
         )
         worker = threading.Thread(
             target=_run_image_ai,
-            args=(job_id, tool, record["path"], mask_path, background),
+            args=(job_id, tool, record["path"], mask_path, background, request.form.get("temporary") == "1"),
             daemon=True,
         )
         try:

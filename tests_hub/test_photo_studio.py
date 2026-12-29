@@ -467,7 +467,7 @@ def test_several_faces_and_no_face(page):
 
 
 def test_old_project_gets_neutral_face_settings(page):
-    assert page.evaluate("() => { const d = T.M.newDoc(); delete d.face; delete d.heals; d.v = 2; T.M.upgradeDoc(d); return [d.v, T.M.faceOn(d), d.heals.length]; }") == [3, False, 0]
+    assert page.evaluate("() => { const d = T.M.newDoc(); delete d.face; delete d.heals; delete d.ai; d.v = 2; T.M.upgradeDoc(d); return [d.v, T.M.faceOn(d), d.heals.length, d.ai.length]; }") == [4, False, 0, 0]
 
 
 def test_beauty_ui_edit_heal_undo_reopen_and_no_face_message(page):
@@ -598,3 +598,181 @@ def test_looks_are_distinct_and_makeup_ui(page):
     assert page.evaluate("T.P.e.doc.face.p.lipsC") == "#00aa88"
     page.click("[data-act=look][data-id='']")
     assert page.evaluate(GRAB) == plain
+
+
+# ---------- công cụ AI trên máy chủ (P5) ----------
+
+
+class FakeServer:
+    """API /api/image giả: tool(ảnh, mask) → ảnh kết quả; ghi lại mọi lời gọi."""
+
+    def __init__(self, page, tool):
+        self.calls, self.tool, self.job, self.fail, self.hold = [], tool, None, False, False
+        page.route("**/api/**", self.handle)
+        page.route("**/uploads/**", self.handle)
+
+    def files(self, req):
+        import email
+
+        raw = b"Content-Type: " + req.headers["content-type"].encode() + b"\r\n\r\n" + req.post_data_buffer
+        return {p.get_param("name", header="content-disposition"): p.get_payload(decode=True) for p in email.message_from_bytes(raw).get_payload()}
+
+    def handle(self, route):
+        req = route.request
+        path = req.url.split("/", 3)[3]
+        self.calls.append(path)
+        if path == "api/image/ai/models":
+            ok = {"available": True, "status": "done"}
+            route.fulfill(json={"runtime_available": True, "models": {k: ok for k in ("bg", "erase", "denoise", "deblur", "enhance")}})
+        elif path == "api/image/upload":
+            self.sent = Image.open(io.BytesIO(self.files(req)["image"]))
+            self.sent.load()
+            route.fulfill(json={"job_id": "u1"})
+        elif path.startswith("api/image/ai/"):
+            f = self.files(req)
+            assert f["temporary"] == b"1"
+            self.out = self.tool(self.sent, Image.open(io.BytesIO(f["mask"])) if "mask" in f else None)
+            route.fulfill(status=202, json={"job_id": "j1"})
+        elif path == "api/job/j1":
+            state = {"status": "failed", "message": "GPU hết bộ nhớ"} if self.fail else {"status": "processing", "progress": 40, "message": "SCUNet: 1/2"} if self.hold else {"status": "completed", "result": {"enhanced_path": "/uploads/r.png"}}
+            route.fulfill(json=state)
+        elif path == "uploads/r.png":
+            f = io.BytesIO()
+            self.out.save(f, "PNG")
+            route.fulfill(body=f.getvalue(), content_type="image/png")
+        else:
+            route.fulfill(json={"ok": True})
+
+
+def shot(page):
+    return rgba(Image.open(io.BytesIO(bytes.fromhex(page.evaluate(GRAB)))))
+
+
+def run_ai(page, tool):
+    page.click(f".ps-tool [data-id={tool}]")
+    page.wait_for_function("!T.P.e.aiJob")
+
+
+def test_ai_layer_on_off_strength_undo_reopen_and_cleanup(page):
+    img = picture(300, 200)
+    inv = lambda im, m: ImageOps.invert(im.convert("RGB"))  # noqa: E731
+    srv = FakeServer(page, inv)
+    page.evaluate(OPEN, b64(img))
+    src = shot(page)
+    page.click("[data-tab=ai]")
+    assert srv.calls == [], "chưa bấm chạy thì không gửi gì"
+    run_ai(page, "denoise")
+    assert np.array_equal(np.asarray(srv.sent.convert("RGB")), np.asarray(img)), "máy chủ nhận đúng ảnh"
+    assert srv.calls[-1] == "api/image/discard", "xong thì bảo máy chủ xoá"
+    full = shot(page)
+    assert np.abs(full[..., :3] - (255 - src[..., :3])).max() <= 1
+    page.evaluate("() => { const i = document.querySelector('[data-hundred]'); i.value = 50; i.dispatchEvent(new Event('change', { bubbles: true })); }")
+    assert np.abs(shot(page)[..., :3] - 127.5).max() <= 2
+    page.keyboard.press("Control+z")
+    page.click("[data-act=ai-eye]")
+    assert np.array_equal(shot(page), src), "tắt lớp thì về đúng ảnh gốc"
+    page.keyboard.press("Control+z")
+    assert np.array_equal(shot(page), full)
+    page.keyboard.press("Control+z")
+    assert np.array_equal(shot(page), src)
+    page.keyboard.press("Control+Shift+z")
+    assert np.array_equal(shot(page), full)
+    page.wait_for_function("document.querySelector('.ps-status').textContent.startsWith('Đã lưu')")
+    page.evaluate("T.P.home()")
+    page.click(".ps-open")
+    page.wait_for_selector(".ps")
+    assert np.array_equal(shot(page), full), "mở lại vẫn còn lớp AI"
+    keys = "async () => new Promise((r) => { const q = indexedDB.open('pm-photo-studio'); q.onsuccess = () => { const g = q.result.transaction('files').objectStore('files').getAllKeys(); g.onsuccess = () => { q.result.close(); r(g.result.length); }; }; })"
+    assert page.evaluate(keys) == 2
+    page.click("[data-tab=ai]")
+    page.click("[data-act=ai-del]")
+    page.wait_for_function("document.querySelector('.ps-status').textContent.startsWith('Đã lưu')")
+    page.evaluate("T.P.home()")
+    page.click(".ps-open")
+    page.wait_for_selector(".ps")
+    page.wait_for_timeout(200)
+    assert page.evaluate(keys) == 1, "lớp đã xoá thì dọn file"
+
+
+def test_cutout_and_erase_layers(page):
+    img = picture(700, 600)
+
+    def cut(im, m):
+        out = im.convert("RGBA")
+        out.putalpha(Image.fromarray((np.arange(im.width)[None].repeat(im.height, 0) < im.width // 2).astype(np.uint8) * 255))
+        return out
+
+    srv = FakeServer(page, cut)
+    page.evaluate(OPEN, b64(img))
+    src = shot(page)
+    page.click("[data-tab=ai]")
+    run_ai(page, "background")
+    a = shot(page)
+    assert a[:, :340, 3].min() == 255 and a[:, 360:, 3].max() == 0
+    page.click("[data-act=ai-bg][data-v='#ffffff']")
+    a = shot(page)
+    assert a[..., 3].min() == 255 and a[:, 360:, :3].min() == 255 and np.array_equal(a[:, :340], src[:, :340])
+    page.click("[data-act=ai-eye]")
+
+    # tô một vệt ở giữa: chỉ phần được tô đổi, và chỉ gửi vùng cắt quanh nó
+    srv.tool = lambda im, m: Image.composite(Image.new("RGB", im.size, (0, 255, 0)), im.convert("RGB"), m.convert("L").point(lambda v: 255 * (v > 128)))
+    page.click(".ps-tool [data-id=erase]")
+    page.evaluate("() => { const i = document.querySelector('[data-eraser]'); i.value = 12; i.dispatchEvent(new Event('change', { bubbles: true })); }")
+    box = page.locator(".ps-stage").bounding_box()
+    cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(cx - 30, cy)
+    page.mouse.down()
+    page.mouse.move(cx + 30, cy, steps=4)
+    page.mouse.up()
+    assert page.locator(".ps-mask").is_visible()
+    page.click(".ps-erase [data-id=erase]")
+    page.wait_for_function("!T.P.e.aiJob")
+    assert srv.sent.size == (512, 512)
+    b = shot(page)
+    d = np.abs(b - src).max(-1) > 0
+    ys, xs = np.nonzero(d)
+    assert b[300, 350, 1] == 255 and 60 < np.ptp(xs) < 130 and np.ptp(ys) < 45 and abs(ys.mean() - 300) < 3
+    page.click("[data-act=ai-eye] >> nth=1")  # bật lại tách nền: không bị lớp xoá vật thể che
+    c = shot(page)
+    assert c[300, 340, 1] == 255 and c[300, 500, :3].min() == 255
+
+
+def test_ai_cancel_error_and_retry(page):
+    srv = FakeServer(page, lambda im, m: im.convert("RGB"))
+    srv.hold = True
+    page.evaluate(OPEN, b64(picture(300, 200)))
+    page.click("[data-tab=ai]")
+    page.click(".ps-tool [data-id=deblur]")
+    page.wait_for_function("document.querySelector('.ps-job progress')?.value === 40")
+    page.click("[data-act=ai-cancel]")
+    page.wait_for_function("!T.P.e.aiJob")
+    page.wait_for_timeout(100)
+    assert srv.calls[-1] == "api/image/discard" and page.evaluate("T.P.e.doc.ai.length") == 0
+    assert page.locator(".ps-job").count() == 0
+    srv.hold, srv.fail = False, True
+    run_ai(page, "deblur")
+    assert "GPU hết bộ nhớ" in page.inner_text(".ps-job")
+    srv.fail = False
+    page.click(".ps-job [data-act=ai-run]")
+    page.wait_for_function("T.P.e.doc.ai.length === 1")
+    assert page.locator(".ps-job").count() == 0
+    # ảnh quá lớn cho công cụ thì khoá nút, không gửi
+    page.evaluate("() => { T.P.e.engine.src = { w: 4000, h: 3000 }; T.P.panel(); }")
+    assert page.locator(".ps-tool [data-id=enhance]").is_disabled() and page.locator(".ps-tool [data-id=denoise]").is_enabled()
+
+
+def test_face_worker_matches_main_thread_and_falls_back(page):
+    same = page.evaluate(
+        """async (b) => { const im = async () => createImageBitmap(await (await fetch('data:image/png;base64,' + b)).blob());
+          const a = await T.Face.findFaces(await im()), w = await T.Face.findFacesInWorker(await im()); T.Face.stopFaceWorker();
+          let d = 0; a.faces[0].maskA.forEach((v, i) => { d = Math.max(d, Math.abs(v - w.faces[0].maskA[i])); });
+          return [a.faces.length, w.faces.length, Math.max(...a.faces[0].pts.map((p, i) => Math.hypot(p[0] - w.faces[0].pts[i][0], p[1] - w.faces[0].pts[i][1]))), d]; }""",
+        b64(portrait()),
+    )
+    assert same[:2] == [1, 1] and same[2] < 0.5 and same[3] <= 12, same
+    page.route("**/faceWorker.js", lambda r: r.abort())
+    page.evaluate(OPEN, b64(portrait()))
+    page.click("[data-tab=beauty]")
+    page.wait_for_selector(".ps-fs:not(:disabled)")
+    page.evaluate("T.P.home()")
+    page.wait_for_function("/MB/.test(document.querySelector('#ps-used').textContent)")

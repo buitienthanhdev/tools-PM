@@ -37,6 +37,14 @@
 .ps-faces button[aria-pressed="true"] { background: var(--accent-primary); }
 .ps-stage.healing { cursor: crosshair; }
 .ps-brush { position: absolute; transform: translate(-50%, -50%); border: 1.5px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, .55); pointer-events: none; }
+canvas.ps-mask { opacity: .5; pointer-events: none; }
+.ps-tool { display: flex; align-items: center; gap: 10px; }
+.ps-tool > div { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 13px; }
+.ps-tool small { color: var(--text-secondary); font-size: 12px; line-height: 1.4; }
+.ps-tool .btn { flex: none; min-width: 78px; }
+.ps-erase, .ps-job { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border-primary); border-radius: var(--radius-sm); font-size: 13px; }
+.ps-job progress { width: 100%; accent-color: var(--accent-primary); }
+.ps-sw .ps-clear { background: conic-gradient(#bbb 25%, #fff 0 50%, #bbb 0 75%, #fff 0) 0 0 / 10px 10px; }
 .ps-note { margin: 0; font-size: 13px; line-height: 1.5; }
 .ps-fs { display: grid; gap: 12px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .ps-fs:disabled { opacity: .5; }

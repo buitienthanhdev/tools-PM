@@ -2,7 +2,7 @@
    Quy ước: hàng 0 của texture = hàng trên cùng của ảnh. Màu lưu dạng sRGB, alpha không nhân trước. */
 
 import { FIELD, WARPS, healSpot, warpField } from './face.js';
-import { BANDS, activeSteps, cropPixels, curveTable, faceOn, faceParams, hasCurves, hasHsl, outToSource, MAKEUP } from './model.js';
+import { BANDS, activeSteps, cropPixels, curveTable, faceOn, faceParams, hasCurves, hasHsl, outToSource, MAKEUP, activeAi } from './model.js';
 
 const VS = `#version 300 es
 out vec2 o;
@@ -75,6 +75,11 @@ void main(){
   }
   c.rgb=clamp(v,0.,1.);
 }`;
+
+// Một lớp AI phủ lên ảnh nguồn. mode 0: cả ảnh; 1: chỉ vùng có alpha; 2: tách nền (nhân alpha); 3: tách nền có màu nền
+const FS_LAYER = `${HEAD}
+uniform sampler2D t; uniform float k; uniform int mode; uniform vec3 bg;
+void main(){ vec4 s=texture(t,o); c = mode==0 ? vec4(s.rgb,k) : mode==1 ? vec4(s.rgb,s.a*k) : mode==2 ? vec4(0.,0.,0.,mix(1.,s.a,k)) : vec4(bg,(1.-s.a)*k); }`;
 
 const FS_ADJUST = `${HEAD}
 uniform sampler2D t, lut, glow; uniform float opacity;
@@ -179,7 +184,7 @@ export class Engine {
     // Bộ đệm 16-bit để nhiều layer chồng nhau không bị rạn màu; máy không có thì dùng 8-bit
     this.half = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
     this.maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    this.prog = { geom: this.program(FS_GEOM), face: this.program(FS_FACE), skin: this.program(FS_SKIN), adjust: this.program(FS_ADJUST), blur: this.program(FS_BLUR), out: this.program(FS_OUT) };
+    this.prog = { geom: this.program(FS_GEOM), face: this.program(FS_FACE), skin: this.program(FS_SKIN), layer: this.program(FS_LAYER), adjust: this.program(FS_ADJUST), blur: this.program(FS_BLUR), out: this.program(FS_OUT) };
     gl.bindVertexArray(gl.createVertexArray());
     gl.disable(gl.BLEND);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -189,6 +194,8 @@ export class Engine {
     this.src = null;
     this.healed = null;
     this.faces = null;
+    this.ai = new Map(); // id lớp AI → texture
+    this.composed = null;
   }
 
   program(fs) {
@@ -283,21 +290,86 @@ export class Engine {
     });
   }
 
+  setAi(id, bitmap) {
+    const gl = this.gl;
+    const t = this.texture(gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+    if (gl.getError() === gl.OUT_OF_MEMORY) { gl.deleteTexture(t); throw new Error('Thiết bị không đủ bộ nhớ đồ hoạ cho lớp AI này.'); }
+    this.ai.set(id, t);
+  }
+
+  /** Nhả bộ nhớ đồ hoạ của các lớp không còn dùng. */
+  keepAi(ids) {
+    for (const [id, t] of this.ai) if (!ids.includes(id)) { this.gl.deleteTexture(t); this.ai.delete(id); }
+  }
+
+  sourceTexture() {
+    const gl = this.gl;
+    const t = this.texture(gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, this.src.w, this.src.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    return t;
+  }
+
+  /** Ảnh gốc cộng các lớp AI đang bật. */
+  aiSource(doc) {
+    const layers = activeAi(doc).filter((l) => this.ai.has(l.id));
+    if (!layers.length) return { tex: this.tex, version: 'goc' };
+    const gl = this.gl;
+    const { w, h } = this.src;
+    const version = layers.map((l) => [l.id, l.opacity, l.bg || ''].join()).join(';');
+    const now = this.composed ||= { tex: this.sourceTexture(), version: '', fb: [gl.createFramebuffer(), gl.createFramebuffer()] };
+    if (now.version === version) return now;
+    [[gl.READ_FRAMEBUFFER, this.tex], [gl.DRAW_FRAMEBUFFER, now.tex]].forEach(([target, tex], i) => { gl.bindFramebuffer(target, now.fb[i]); gl.framebufferTexture2D(target, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); });
+    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    const { p, u } = this.prog.layer;
+    gl.useProgram(p);
+    gl.enable(gl.BLEND);
+    for (const l of layers) {
+      const cut = l.tool === 'background';
+      const [x, y, bw, bh] = [l.box[0] * w, l.box[1] * h, l.box[2] * w, l.box[3] * h].map(Math.round);
+      if (cut && !l.bg) gl.blendFuncSeparate(gl.ZERO, gl.ONE, gl.ZERO, gl.SRC_ALPHA);
+      else gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+      gl.uniform1f(u('k'), l.opacity / 100);
+      gl.uniform1i(u('mode'), cut ? (l.bg ? 3 : 2) : l.tool === 'erase' ? 1 : 0);
+      gl.uniform3fv(u('bg'), l.bg ? [1, 3, 5].map((c) => parseInt(l.bg.slice(c, c + 2), 16) / 255) : [0, 0, 0]);
+      this.pass(this.prog.layer, now.fb[1], x, y, bw, bh, { t: this.ai.get(l.id) });
+    }
+    gl.disable(gl.BLEND);
+    gl.bindTexture(gl.TEXTURE_2D, now.tex);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    now.version = version;
+    return now;
+  }
+
+  /** Pixel ảnh nguồn (kèm lớp AI màu, không kèm tách nền) để gửi cho công cụ AI. Vùng theo pixel ảnh gốc; alpha luôn đặc. */
+  readSource(doc, x, y, w, h) {
+    const gl = this.gl;
+    const { tex } = this.aiSource({ ai: doc.ai.filter((l) => l.tool !== 'background') });
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const px = new Uint8ClampedArray(w * h * 4);
+    gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    gl.deleteFramebuffer(fb);
+    for (let i = 3; i < px.length; i += 4) px[i] = 255;
+    return new ImageData(px, w, h);
+  }
+
   /** Ảnh nguồn đã xoá đốm. Ảnh gốc giữ ở texture riêng để so sánh và hoàn tác. */
-  healedSource(heals) {
-    if (!heals?.length) return { tex: this.tex, version: 'goc' };
+  healedSource(doc) {
+    const base = this.aiSource(doc);
+    const { heals } = doc;
+    if (!heals?.length) return base;
     const gl = this.gl;
     const { w, h } = this.src;
     const keys = heals.map((s) => `${s.x},${s.y},${s.r}`);
     const now = this.healed ||= { tex: null, keys: null, fb: [gl.createFramebuffer(), gl.createFramebuffer()] };
     const attach = (i, target, tex) => { gl.bindFramebuffer(target, now.fb[i]); gl.framebufferTexture2D(target, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); };
-    if (!now.keys || now.keys.length > keys.length || now.keys.some((k, i) => k !== keys[i])) {
-      if (!now.tex) {
-        now.tex = this.texture(gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      }
-      attach(0, gl.READ_FRAMEBUFFER, this.tex);
+    if (now.base !== base.version || !now.keys || now.keys.length > keys.length || now.keys.some((k, i) => k !== keys[i])) {
+      now.tex ||= this.sourceTexture();
+      now.base = base.version;
+      attach(0, gl.READ_FRAMEBUFFER, base.tex);
       attach(1, gl.DRAW_FRAMEBUFFER, now.tex);
       gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       now.keys = [];
@@ -321,7 +393,7 @@ export class Engine {
       gl.generateMipmap(gl.TEXTURE_2D);
       now.keys = keys;
     }
-    return { tex: now.tex, version: keys.join(';') };
+    return { tex: now.tex, version: `${base.version}|${keys.join(';')}` };
   }
 
   /** Lưới biến dạng chỉ tính lại cho mặt vừa đổi. */
@@ -393,7 +465,7 @@ export class Engine {
   /** Ảnh nguồn sau cắt/xoay; beauty = kèm xoá đốm và làm đẹp khuôn mặt. */
   geometry(doc, region, w, h, slot, beauty = false) {
     const gl = this.gl;
-    const source = beauty ? this.healedSource(doc.heals) : { tex: this.tex };
+    const source = beauty ? this.healedSource(doc) : { tex: this.tex };
     const face = beauty && this.faces && faceOn(doc);
     if (face) { this.warps(doc.face); this.smooth(source.tex, source.version); }
     const g = face ? this.prog.face : this.prog.geom;
@@ -437,7 +509,7 @@ export class Engine {
     const sw = Math.max(1, Math.round((size.w * GLOW_EDGE) / long));
     const sh = Math.max(1, Math.round((size.h * GLOW_EDGE) / long));
     const base = this.geometry(doc, region, w, h, 0);
-    const beauty = !!doc.heals?.length || (!!this.faces && faceOn(doc));
+    const beauty = !!doc.heals?.length || activeAi(doc).length > 0 || (!!this.faces && faceOn(doc));
     let cur = beauty ? this.geometry(doc, region, w, h, 9, true) : base;
     let low = steps.some((s) => s.p.glow) ? this.geometry(doc, all, sw, sh, 4, beauty) : null;
     steps.forEach((step, i) => {
