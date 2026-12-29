@@ -522,21 +522,10 @@ def _resident_ctx(model, default=8192):
 
 
 def warm_up():
-    """Nạp sẵn model dịch vào VRAM (gọi khi người dùng bắt đầu kéo chọn vùng) để lúc thả chuột không phải chờ nạp."""
-    from core import llm
-
-    from . import paddle_ocr, providers
+    """Chuẩn bị bộ đọc chữ khi người dùng bắt đầu kéo chọn vùng. Không nạp model dịch: chỉ lên GPU khi có việc thật."""
+    from . import paddle_ocr
 
     paddle_ocr.warm()
-    if providers.ready():  # sẽ dịch qua API ngoài: không chiếm VRAM
-        return
-    model = translation_model()
-    try:
-        ensure_local_llm(model)
-        llm._chat_one(model, [{"role": "user", "content": "ok"}], num_predict=1, num_ctx=_resident_ctx(model),
-                      timeout=120, name="screen-translator-warm")
-    except Exception as e:  # noqa: BLE001 — chỉ là tối ưu, lỗi thật sẽ hiện ở lượt dịch
-        _log(f"[screen-translator] warm-up bỏ qua: {e}")
 
 
 def _rules(target, source, glossary, preserve):

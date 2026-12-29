@@ -194,7 +194,7 @@ _warm_lock = threading.Lock()
 
 @bp.route("/warm", methods=["POST"])
 def warm():
-    """Nạp sẵn model khi người dùng bắt đầu chọn vùng; trả về ngay, nạp chạy nền (chỉ một luồng mỗi lúc)."""
+    """Khởi động bộ đọc chữ (CPU) khi người dùng bắt đầu chọn vùng; trả về ngay, nạp chạy nền (chỉ một luồng mỗi lúc)."""
     def run():
         try:
             engine.warm_up()

@@ -186,9 +186,14 @@ def list_laws():
 
 
 # ── Chỉ mục ──────────────────────────────────────────────────
-def _embed_fn():
+def _embed_fn(used):
     model = hubcfg.model("embed")
-    return lambda texts: llm.embed(model, texts, name="legal-embed")
+
+    def run(texts):
+        used.append(model)
+        return llm.embed(model, texts, name="legal-embed")
+
+    return run
 
 
 # ── Văn bản bị thay thế / bãi bỏ ─────────────────────────────
@@ -262,9 +267,12 @@ def get_index(rebuild=False):
     global _index
     with _lock:
         if _index is None or rebuild:
+            used = []
             _index = ix.Index(
-                [d for d in _kb["docs"] if not d.get("superseded_by")], KB_DIR, embed_fn=_embed_fn(), embed_model=hubcfg.model("embed")
+                [d for d in _kb["docs"] if not d.get("superseded_by")], KB_DIR, embed_fn=_embed_fn(used), embed_model=hubcfg.model("embed")
             )
+            if used:  # tính vector xong cả đợt
+                llm.unload(used[0])
         return _index
 
 

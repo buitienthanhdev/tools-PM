@@ -131,6 +131,7 @@ def sync_project_index(user_dir: str, project_id: str, project_files: list, use_
 
     embed_model = config.get().get("models", {}).get("embed", "qwen3-embedding:0.6b")
     can_embed = bool(use_embeddings and llm.status(embed_model).get("ok"))
+    embedded = False
 
     for f in project_files:
         fid = f["id"]
@@ -149,6 +150,7 @@ def sync_project_index(user_dir: str, project_id: str, project_files: list, use_
         vectors = None
         if can_embed and pieces:
             try:
+                embedded = True
                 vecs = llm.embed(embed_model, pieces[:40], name="project-rag-embed", batch=16, timeout=60)
                 vectors = [v.tolist() for v in vecs]
             except Exception:
@@ -166,6 +168,8 @@ def sync_project_index(user_dir: str, project_id: str, project_files: list, use_
             )
         index["files"][fid] = {"name": f["name"], "mtime": mtime, "chunks": len(pieces)}
         changed = True
+    if embedded:
+        llm.unload(embed_model)
 
     if changed:
         with _lock:

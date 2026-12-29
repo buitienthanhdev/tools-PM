@@ -235,6 +235,7 @@ def suite_quality():
 
     keys = dict(QUALITY_CASES)
     res = _score([(q, True) for q in keys], lambda q: any(k in ask(q) for k in keys[q]))
+    llm.unload(used)
     res["model"] = used
     res["avg_ms"] = int((time.time() - t0) * 1000 / max(1, len(QUALITY_CASES)))
     return res
@@ -258,6 +259,10 @@ def run_all(app_obj, quality=False, save=True, trigger="manual") -> dict:
         except Exception as exc:
             suites["quality"] = {"total": len(QUALITY_CASES), "correct": 0, "accuracy": 0.0,
                                  "failures": [{"case": "model", "want": "trả lời", "got": f"{type(exc).__name__}: {exc}"[:160]}]}
+    if os.environ.get("PM_MEMORY_SEMANTIC", "1") != "0":  # suite_experts có thể đã dùng model embedding
+        from core import llm
+
+        llm.unload(config.model("embed"))
     rep = {"ts": int(time.time()), "commit": _commit(), "trigger": trigger, "ms": int((time.time() - t0) * 1000),
            "suites": suites}
     prev = history(1)

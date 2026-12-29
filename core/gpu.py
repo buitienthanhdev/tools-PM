@@ -49,7 +49,7 @@ def evict_ollama():
             requests.post(
                 f"{base}/api/generate",
                 json={"model": m["name"], "keep_alive": 0},
-                timeout=10,
+                timeout=240,  # Ollama có thể đang bị tạm dừng trong lúc khách phối màu
             )
     except Exception:
         pass

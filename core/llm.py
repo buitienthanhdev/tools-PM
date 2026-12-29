@@ -4,6 +4,10 @@ import base64
 import io
 import json
 import re
+import threading
+import time
+from collections import Counter
+from contextlib import contextmanager
 
 import requests
 
@@ -14,18 +18,79 @@ class LLMError(RuntimeError):
     """Lỗi AI local, thông điệp đã đủ rõ để hiển thị cho người dùng."""
 
 
-def installed_models():
-    """Return full model metadata dicts from Ollama /api/tags, or None if unreachable."""
+# Card đồ hoạ dùng chung với dịch vụ phối màu goaoc.vn (~27 GB VRAM): mọi lệnh gọi model phải đi qua _post().
+KEEP_ALIVE = "30s"
+MIN_TIMEOUT = 240  # Ollama có thể bị tạm dừng trong lúc khách phối màu
+COLOR_QUEUE_URL = "http://127.0.0.1:8191/queue"
+COLOR_MAX_WAIT = 60
+_using = Counter()  # model -> số lượt đang chạy hoặc chờ GPU
+_using_lock = threading.Lock()
+_last_tags = None
+
+
+def _wait_color(cancel_event=None):
+    """Dịch vụ phối màu đang có việc thì nhường, tối đa 60 giây. Dịch vụ không trả lời thì chạy tiếp."""
+    end = time.monotonic() + COLOR_MAX_WAIT
+    while not (cancel_event is not None and cancel_event.is_set()):
+        try:
+            q = requests.get(COLOR_QUEUE_URL, timeout=2).json()
+            busy = bool(q.get("queue_running") or q.get("queue_pending"))
+        except (requests.RequestException, ValueError, AttributeError):
+            return
+        if not busy or time.monotonic() + 3 > end:
+            return
+        time.sleep(3)
+
+
+def _post(path, payload, timeout, stream=False, cancel_event=None):
+    _wait_color(cancel_event)
+    return requests.post(f"{config.get()['ollama_url']}{path}", json={**payload, "keep_alive": KEEP_ALIVE},
+                         timeout=(15, max(timeout, MIN_TIMEOUT)), stream=stream)
+
+
+@contextmanager
+def _turn(model, name, on_wait=None):
+    """Một lượt GPU cho `model`: cả Hub chỉ chạy một lệnh gọi model mỗi lúc."""
+    with _using_lock:
+        _using[model] += 1
     try:
-        r = requests.get(f"{config.get()['ollama_url']}/api/tags", timeout=4)
+        with gpu.task(name, "ollama", on_wait=on_wait):
+            yield
+    finally:
+        with _using_lock:
+            _using[model] -= 1
+
+
+def unload(model):
+    """Xong một đợt chạy theo lô: nhả model ngay, không chờ 30 giây. Còn lượt khác cần model này thì để lượt đó dùng tiếp."""
+    if not model or gateway.is_cloud(model):
+        return
+    with _using_lock:
+        if _using[model] > 0:
+            return
+    try:
+        requests.post(f"{config.get()['ollama_url']}/api/generate", json={"model": model, "keep_alive": 0}, timeout=(15, MIN_TIMEOUT))
+    except requests.RequestException as e:
+        print(f"[llm] chưa nhả được {model}: {e}")
+
+
+def installed_models(timeout=4):
+    """Return full model metadata dicts from Ollama /api/tags, or None if unreachable.
+    Ollama đang bị tạm dừng (quá giờ, không phải mất kết nối) thì dùng danh sách lần trước."""
+    global _last_tags
+    try:
+        r = requests.get(f"{config.get()['ollama_url']}/api/tags", timeout=timeout)
         r.raise_for_status()
-        return r.json().get("models", [])
+        _last_tags = r.json().get("models", [])
+        return _last_tags
+    except requests.ReadTimeout:
+        return _last_tags
     except requests.RequestException:
         return None
 
 
-def installed():
-    ms = installed_models()
+def installed(timeout=4):
+    ms = installed_models(timeout)
     return [m["name"] for m in ms] if ms is not None else None
 
 
@@ -89,10 +154,10 @@ def _auto_num_ctx(messages, requested_ctx: int) -> int:
     return max(LOCAL_NUM_CTX, requested_ctx or 0)
 
 
-def status(model):
+def status(model, timeout=4):
     if gateway.is_cloud(model):
         return gateway.status(model)
-    names = installed()
+    names = installed(timeout)
     if names is None:
         return {
             "ok": False,
@@ -113,17 +178,14 @@ def embed(model, texts, *, name="embed", batch=16, timeout=300):
     """Vector hoá danh sách văn bản bằng Ollama; trả về ndarray (n, dim) đã chuẩn hoá L2."""
     import numpy as np
 
-    st = status(model)
+    st = status(model, MIN_TIMEOUT)
     if not st["ok"]:
         raise LLMError(st["error"])
-    url = f"{config.get()['ollama_url']}/api/embed"
     out = []
     try:
-        with gpu.task(name, "ollama"):
+        with _turn(model, name):
             for i in range(0, len(texts), batch):
-                r = requests.post(
-                    url, json={"model": model, "input": texts[i : i + batch]}, timeout=timeout
-                )
+                r = _post("/api/embed", {"model": model, "input": texts[i : i + batch]}, timeout)
                 if r.status_code != 200:
                     raise LLMError(f"Ollama embed lỗi HTTP {r.status_code}: {r.text[:200]}")
                 out.extend(r.json()["embeddings"])
@@ -158,14 +220,13 @@ def _chat_one(
             return gateway.chat(model, messages, fmt=fmt, temperature=temperature, num_predict=num_predict, timeout=timeout)
         except gateway.GatewayError as e:
             raise LLMError(str(e)) from None
-    st = status(model)
+    st = status(model, MIN_TIMEOUT)
     if not st["ok"]:
         raise LLMError(st["error"])
     payload = {
         "model": model,
         "stream": False,
         "think": False,
-        "keep_alive": "30s",  # rảnh 30s thì Ollama tự nhả VRAM (khớp gpu_idle_release_seconds)
         "messages": messages,
         "options": {
             "temperature": temperature,
@@ -177,13 +238,13 @@ def _chat_one(
         payload["options"]["seed"] = seed
     if fmt:
         payload["format"] = fmt
-    url = f"{config.get()['ollama_url']}/api/chat"
+    timeout = max(timeout, MIN_TIMEOUT)
     try:
-        with gpu.task(name, "ollama", on_wait=on_wait):
-            r = requests.post(url, json=payload, timeout=timeout)
+        with _turn(model, name, on_wait):
+            r = _post("/api/chat", payload, timeout)
             if r.status_code == 400 and "think" in r.text.lower():
                 payload.pop("think", None)
-                r = requests.post(url, json=payload, timeout=timeout)
+                r = _post("/api/chat", payload, timeout)
     except requests.ConnectionError:
         raise LLMError("Mất kết nối Ollama (localhost:11434)") from None
     except requests.Timeout:
@@ -220,14 +281,13 @@ def _chat_stream(
                                 on_token=on_token or (lambda _p: None), cancel_event=cancel_event)
         except gateway.GatewayError as e:
             raise LLMError(str(e)) from None
-    st = status(model)
+    st = status(model, MIN_TIMEOUT)
     if not st["ok"]:
         raise LLMError(st["error"])
     payload = {
         "model": model,
         "stream": True,
         "think": False,
-        "keep_alive": "30s",
         "messages": messages,
         "options": {
             "temperature": temperature,
@@ -235,16 +295,16 @@ def _chat_stream(
             "num_predict": num_predict,
         },
     }
-    url = f"{config.get()['ollama_url']}/api/chat"
+    timeout = max(timeout, MIN_TIMEOUT)
     chunks = []
     in_think = False
     try:
-        with gpu.task(name, "ollama", on_wait=on_wait):
-            r = requests.post(url, json=payload, timeout=(15, timeout), stream=True)
+        with _turn(model, name, on_wait):
+            r = _post("/api/chat", payload, timeout, stream=True, cancel_event=cancel_event)
             if r.status_code == 400 and "think" in r.text.lower():
                 r.close()
                 payload.pop("think", None)
-                r = requests.post(url, json=payload, timeout=(15, timeout), stream=True)
+                r = _post("/api/chat", payload, timeout, stream=True, cancel_event=cancel_event)
             if r.status_code != 200:
                 body = r.text[:200]
                 r.close()

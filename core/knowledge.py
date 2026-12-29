@@ -460,6 +460,7 @@ def sync(user_dir, files=None, budget=None, embed=True):
                     _save_index(user_dir, idx)
                 except Exception:
                     break
+            llm.unload(_embed_model())
         pending += sum(1 for m in idx["files"].values() if m.get("n") and not m.get("vec")) if can else 0
     _cache.pop(os.path.abspath(user_dir), None)
     return {"indexed": sum(1 for m in idx["files"].values() if m.get("status") == "ok"), "pending": pending, "total": len(src)}

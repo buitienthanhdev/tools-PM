@@ -327,11 +327,18 @@ def save(data: dict) -> dict:
 
 
 def test(model=None) -> dict:
-    """Gọi thử model cloud một câu ngắn; trả {ok, model, ms, reply|error}."""
+    """Gọi thử model cloud một câu ngắn; trả {ok, model, ms, reply|error}. Model local chỉ hỏi phiên bản Ollama, không nạp lên GPU."""
     model = model or settings().get("cloud_model")
     from . import llm
 
     t0 = time.time()
+    if model and not is_cloud(model):
+        try:
+            r = requests.get(f"{config.get()['ollama_url']}/api/version", timeout=4)
+            r.raise_for_status()
+            return {"ok": True, "model": model, "ms": int((time.time() - t0) * 1000), "reply": f"Ollama {r.json().get('version', '')}"}
+        except (requests.RequestException, ValueError) as e:
+            return {"ok": False, "model": model, "error": f"Ollama không trả lời: {e}"}
     try:
         reply = llm._chat_one(model, [{"role": "user", "content": "Trả lời đúng một từ: OK"}], num_predict=16, timeout=60,
                               name="gateway-test")

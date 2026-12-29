@@ -503,7 +503,7 @@ class App:
             self.seq += 1
         self.close_popup()
         self.close_overlay()
-        # Trong lúc người dùng kéo chọn, nhờ máy chủ nạp sẵn model dịch (bỏ qua lỗi: chỉ để nhanh hơn)
+        # Trong lúc người dùng kéo chọn, nhờ máy chủ khởi động bộ đọc chữ (bỏ qua lỗi: chỉ để nhanh hơn)
         threading.Thread(target=lambda: self._safe(lambda: self.rt.call("POST", "/warm")), daemon=True).start()
         from PIL import ImageEnhance, ImageTk
 

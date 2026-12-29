@@ -161,6 +161,7 @@ def _run(job, notes):
                 failed.append(f"Phần {i + 1}: {e}")
             frags = _read_frags(jid, i + 1)
             _write_site(jid, ex, frags + [], notes)
+        llm.unload(cfg["model"])  # xong cả đợt dựng, bước so sánh không cần AI
         ex.pop("_b64", None)
         _do_compare(job, ex, cfg)
         job["gaps"] = failed + job["gaps"]
