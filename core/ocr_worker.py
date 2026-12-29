@@ -31,7 +31,7 @@ def readtext(img):
         import easyocr
         import torch
 
-        _fallback = easyocr.Reader(["vi", "en"], gpu=torch.cuda.is_available(), verbose=False)
+        _fallback = easyocr.Reader(["vi", "en"], gpu=gpu.enabled() and torch.cuda.is_available(), verbose=False)
     return _fallback.readtext(img, detail=1, paragraph=False)
 
 

@@ -91,7 +91,7 @@ import{a as O}from"./c-PNU6TOAN.js";import"./c-UYIBINFJ.js";import"./c-QNE7PSOT.
           <label class="is-field">M\xF4 h\xECnh
             <select data-ai="model" data-needs-image><option value="photo">\u1EA2nh ch\u1EE5p</option><option value="anime">Anime</option><option value="fast">Nhanh</option></select>
           </label>
-          ${m("upscale","\u2922","Upscale","data-needs-image")}
+          ${m("upscale","\u2922","Upscale",'data-needs-image data-gpu="esrgan"')}
           ${m("enhance","\u2726","T\u0103ng n\xE9t","data-needs-image")}`)}
         ${v("L\xE0m s\u1EA1ch \u1EA3nh",`
           ${m("denoise","\u25CC","Kh\u1EED nhi\u1EC5u","data-needs-image")}

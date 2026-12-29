@@ -3,6 +3,7 @@
 
 import { authStore } from '../../stores/authStore.js';
 import { eventBus } from '../../stores/eventBus.js';
+import { setGpuState } from '../../js/gpuSwitch.js';
 import { pageHero } from '../../components/pageHero.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,7 +17,7 @@ const MODULE_NAMES = {
 const EVENT_NAMES = {
   login_ok: 'Đăng nhập', login_fail: 'Đăng nhập sai', login_blocked: 'Đăng nhập bị chặn (tài khoản khoá)', logout: 'Đăng xuất',
   register: 'Đăng ký', password_change: 'Đổi mật khẩu', admin_update: 'Admin sửa tài khoản', admin_delete: 'Admin xoá tài khoản',
-  admin_export: 'Admin xuất nhật ký',
+  admin_export: 'Admin xuất nhật ký', gpu_switch: 'Bật/tắt GPU',
 };
 const STATUS = { pending: ['Chờ duyệt', 'warn'], active: ['Hoạt động', 'ok'], disabled: ['Đã khoá', 'bad'] };
 const TABS = [
@@ -546,7 +547,15 @@ export const adminModule = {
     const load = async () => {
       const [s, h] = await Promise.all([get('/api/admin/analytics/system'), get('/api/health/tools').catch(() => null)]);
       const gpus = (s.gpu || []).filter((g) => !g.error);
+      const on = s.gpu_queue.enabled;
       v.innerHTML = `<div class="adm-grid">
+        ${card('Sử dụng GPU', on ? 'đang bật' : 'đang tắt', `
+          <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn ${on ? 'btn-secondary' : 'btn-primary'}" id="sys-gpu" role="switch" aria-checked="${on}">${on ? 'Tắt GPU' : 'Bật GPU'}</button>
+            <div class="sub" style="margin:0;flex:1;min-width:240px">${on
+    ? 'Các dịch vụ được dùng GPU. Model chỉ nạp khi có lượt dùng và tự nhả khi rảnh.'
+    : 'Không dịch vụ nào dùng GPU. Whisper, OCR và AI ảnh chạy bằng CPU (chậm hơn). VoxCPM, video, Upscale ảnh và các công cụ dùng model AI trên máy bị khoá, trừ khi đã có model cloud dự phòng.'}${!on && s.gpu_queue.busy ? ' Tác vụ đang chạy sẽ làm nốt rồi mới nhả GPU.' : ''}</div>
+          </div>`)}
         <div class="adm-3">
           ${card('CPU', `${s.cpu_count} luồng`, `<div class="adm-kpi" style="border:0;padding:0"><div class="v">${s.cpu_percent.toFixed(0)}%</div></div>${meter(s.cpu_percent)}`)}
           ${card('Bộ nhớ RAM', `${bytes(s.memory.used)} / ${bytes(s.memory.total)}`, `<div class="adm-kpi" style="border:0;padding:0"><div class="v">${s.memory.percent.toFixed(0)}%</div></div>${meter(s.memory.percent)}`)}
@@ -566,6 +575,15 @@ export const adminModule = {
         </div>
         ${h ? card('Tình trạng công cụ', 'tự cập nhật 10 giây', `<div class="ad-health">${Object.entries(h.tools).map(([k, t]) => `<div class="ad-tool"><span class="ad-dot ${t.ok ? 'ok' : 'bad'}"></span><b>${esc(mod(k))}</b><small>${esc(t.detail)}</small></div>`).join('')}</div>`) : ''}
       </div>`;
+      const sw = v.querySelector('#sys-gpu');
+      sw.onclick = async () => {
+        sw.disabled = true;
+        try {
+          setGpuState(await send('/api/admin/gpu', { enabled: !on }));
+          toast(on ? 'Đã tắt GPU' : 'Đã bật GPU, model chỉ nạp khi có lượt dùng', 'success');
+        } catch (e) { toast(e.message, 'error'); }
+        await load();
+      };
     };
     await load();
     this._viewTimer = setInterval(() => { if (this.el.isConnected && this.s.tab === 'system') load().catch(() => {}); }, 10000);

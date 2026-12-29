@@ -224,7 +224,7 @@ const TEMPLATE = `
           <label class="is-field">Mô hình
             <select data-ai="model" data-needs-image><option value="photo">Ảnh chụp</option><option value="anime">Anime</option><option value="fast">Nhanh</option></select>
           </label>
-          ${btn('upscale', '⤢', 'Upscale', 'data-needs-image')}
+          ${btn('upscale', '⤢', 'Upscale', 'data-needs-image data-gpu="esrgan"')}
           ${btn('enhance', '✦', 'Tăng nét', 'data-needs-image')}`)}
         ${group('Làm sạch ảnh', `
           ${btn('denoise', '◌', 'Khử nhiễu', 'data-needs-image')}

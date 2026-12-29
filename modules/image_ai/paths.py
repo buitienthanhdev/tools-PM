@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from core import config
+from core import config, gpu
 
 
 def data(*parts):
@@ -13,8 +13,10 @@ _providers = None
 
 
 def ort_providers():
-    """CUDA first (preloading its DLLs once), CPU as fallback."""
+    """CUDA first (preloading its DLLs once), CPU as fallback. Admin tắt GPU → chỉ CPU."""
     global _providers
+    if not gpu.enabled():
+        return ["CPUExecutionProvider"]
     if _providers is None:
         import onnxruntime as ort
 

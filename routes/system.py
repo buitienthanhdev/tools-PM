@@ -12,7 +12,7 @@ from pathlib import Path
 from flask import Blueprint, Response, current_app, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
-from core import analytics, assets, gpu, gpu_procs
+from core import analytics, assets, gpu, gpu_procs, gpu_switch
 from core import config as hubcfg
 from core.jobs import UPLOAD_DIR
 from routes import image, speech
@@ -477,7 +477,8 @@ def api_health():
                 "uptime_seconds": round(uptime, 2),
                 "image_ai_runtime_available": image_ai_runtime_available,
                 "cuda": torch.cuda.is_available(),
-                "device": "cuda" if torch.cuda.is_available() else "cpu",
+                "device": "cuda" if torch.cuda.is_available() and gpu.enabled() else "cpu",
+                "gpu": gpu_switch.public(),
                 "whisper": getattr(wh, "__version__", "loaded"),
                 "modules": [
                     "whisper",

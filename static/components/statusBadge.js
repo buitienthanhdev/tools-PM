@@ -43,7 +43,7 @@ export function renderStatusBadge(containerEl) {
       }
     } else {
       // System Idle / Ready State
-      const text = isOk ? `System Ready · ${health.device.toUpperCase()} GPU` : 'Connecting to AI Engine...';
+      const text = isOk ? `System Ready · ${health.device === 'cpu' ? 'CPU' : `${health.device.toUpperCase()} GPU`}` : 'Connecting to AI Engine...';
       containerEl.innerHTML = `
         <div class="status-pill">
           <span class="status-dot" style="${isOk ? '' : 'background-color: var(--amber); box-shadow: 0 0 8px var(--amber);'}"></span>

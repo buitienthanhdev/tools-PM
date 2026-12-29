@@ -16,7 +16,7 @@ for _stream in (sys.stdout, sys.stderr):
 from flask import Flask, request
 from flask_cors import CORS
 
-from core import analytics, auth, linksign, quota, ratelimit
+from core import analytics, auth, gpu_switch, linksign, quota, ratelimit
 
 # ── Path Setup ───────────────────────────────────────────────
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -60,6 +60,7 @@ CORS(
     methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 )
 auth.init_app(app)
+app.before_request(gpu_switch.guard)  # admin tắt GPU → chặn các API không chạy được bằng CPU
 @app.before_request
 def _llm_owner():
     from core import llm_usage

@@ -12,7 +12,7 @@ import threading
 
 from flask import Blueprint, jsonify, request, send_file
 
-from core import auth
+from core import auth, gpu
 
 from . import catalog, db, models, pipeline, probe, settings, worker
 from .fps import timeline
@@ -248,7 +248,10 @@ def _make_proxy(vid):
             "-vf", "scale=trunc(iw*sar/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p", "-c:a", "aac", "-b:a", "160k",
             "-movflags", "+faststart"]
     ok = False
-    for enc in (["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "23"], ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22"]):
+    encoders = [["-c:v", "libx264", "-preset", "veryfast", "-crf", "22"]]
+    if gpu.enabled():
+        encoders.insert(0, ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "23"])
+    for enc in encoders:
         r = subprocess.run(base + enc + [out], capture_output=True, timeout=7200, creationflags=NO_WINDOW)
         if r.returncode == 0 and os.path.isfile(out):
             ok = True

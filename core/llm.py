@@ -56,6 +56,8 @@ def _turn(model, name, on_wait=None):
     try:
         with gpu.task(name, "ollama", on_wait=on_wait):
             yield
+    except gpu.GpuOff as e:
+        raise LLMError(str(e)) from None
     finally:
         with _using_lock:
             _using[model] -= 1
@@ -157,6 +159,9 @@ def _auto_num_ctx(messages, requested_ctx: int) -> int:
 def status(model, timeout=4):
     if gateway.is_cloud(model):
         return gateway.status(model)
+    if not gpu.enabled():  # model local cần GPU; có model cloud dự phòng thì chat() tự chuyển sang
+        alt = gateway.backup(model)
+        return gateway.status(alt) if alt else {"ok": False, "model": model, "error": gpu.OFF_MESSAGE}
     names = installed(timeout)
     if names is None:
         return {

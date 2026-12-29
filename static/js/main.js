@@ -20,6 +20,7 @@ import { initNotificationCenter } from '../components/notificationCenter.js';
 
 import { catalogModule } from '../modules/catalog/catalogModule.js';
 import { authStore } from '../stores/authStore.js';
+import { paintGpuState, setGpuState } from './gpuSwitch.js';
 
 function lazyModule(meta, load) {
   let real = null;
@@ -287,6 +288,7 @@ async function boot() {
   if (authStore.features.trading) moduleRegistry.register(tradingModule);
   if (authStore.features.worldview) moduleRegistry.register(worldviewModule);
   if (authStore.features.webdesigner) moduleRegistry.register(webdesignerModule);
+  paintGpuState();
 
   await applyManifest();
 
@@ -342,12 +344,17 @@ async function boot() {
   async function checkHealth() {
     try {
       const r = await fetch('/api/health');
-      if (r.ok) globalStore.setSystemHealth(await r.json());
+      if (r.ok) {
+        const h = await r.json();
+        setGpuState(h.gpu);
+        globalStore.setSystemHealth(h);
+      }
     } catch {
       globalStore.setSystemHealth({ status: 'connecting', device: 'CPU' });
     }
   }
   checkHealth();
+  eventBus.on('gpu:changed', checkHealth);
   setInterval(() => { if (!document.hidden) checkHealth(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkHealth(); });
 

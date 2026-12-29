@@ -39,11 +39,18 @@ def run(kind: str, payload: dict, timeout: int | None = None, retries: int = 1) 
             print(f"[gpu_worker] {kind} chết bất thường, thử lại ({attempt + 1}/{retries})")
 
 
+def _env():
+    """GPU bị tắt: giấu card khỏi tiến trình con, torch tự chạy bằng CPU."""
+    from core import gpu
+
+    return None if gpu.enabled() else {**os.environ, "CUDA_VISIBLE_DEVICES": "-1"}
+
+
 def _run_once(kind: str, payload: dict, timeout: int | None = None) -> dict:
     timeout = timeout or int(config.get().get("gpu_worker_timeout", 3600))
     try:
         p = subprocess.Popen([sys.executable, _MAIN, kind], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+                             stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=_env())
     except OSError as e:
         raise WorkerError(f"không khởi động được worker: {e}") from e
     try:
@@ -82,7 +89,7 @@ class Service:
 
     def _start(self):
         self._p = subprocess.Popen([sys.executable, _MAIN, self.kind, "--serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", bufsize=1)
+                                   stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", bufsize=1, env=_env())
 
     def stop(self):
         with self._lock:

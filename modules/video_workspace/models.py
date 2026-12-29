@@ -13,6 +13,8 @@ import time
 
 import requests
 
+from core import gpu
+
 from . import catalog, settings
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -126,6 +128,8 @@ def _detect():
 def capabilities(refresh=False, wait=False):
     """Kết quả nhận diện (cache 1 giờ). Chỉ một lần kiểm tra chạy tại một thời điểm; wait=True chờ kết quả
     (worker dùng trước khi chạy job), wait=False trả ngay (None = đang kiểm tra) và kiểm tra chạy nền."""
+    if not gpu.enabled():
+        return {"ok": False, "error": gpu.OFF_MESSAGE}
     with _caps_lock:
         fresh = _caps["result"] is not None and time.time() - _caps["checked_at"] < 3600
         start = not _caps["running"] and (refresh or not fresh)

@@ -5,6 +5,8 @@
 import { moduleRegistry } from './moduleRegistry.js';
 import { globalStore } from '../stores/globalStore.js';
 import { tracker } from '../services/tracker.js';
+import { eventBus } from '../stores/eventBus.js';
+import { gpuOffModule, GPU_OFF_TEXT } from './gpuSwitch.js';
 
 const DEFAULT_TITLE = 'ZEROXAI — AI Workspace by buitienthanhdev';
 
@@ -24,6 +26,23 @@ const NOT_FOUND = {
   },
 };
 
+// Trang của công cụ cần GPU khi admin đã tắt GPU
+const gpuOffPage = (m) => ({
+  id: m.id,
+  name: m.name,
+  route: m.route,
+  gpuOff: true,
+  render(el) {
+    el.innerHTML = `
+      <div class="panel-card" style="text-align:center; padding:3rem; max-width:560px; margin:3rem auto;">
+        <h1 style="font-size:1.4rem;">${m.name} đang tạm ngưng</h1>
+        <p style="color:var(--text-dim); margin-top:0.5rem;">${GPU_OFF_TEXT}</p>
+        <button type="button" class="btn btn-primary" style="margin-top:1.5rem;" data-nf-home>Về trang chủ</button>
+      </div>`;
+    el.querySelector('[data-nf-home]').onclick = () => window.router.navigate('/');
+  },
+});
+
 class Router {
   constructor() {
     this.currentModule = null;
@@ -31,6 +50,11 @@ class Router {
 
     window.addEventListener('popstate', () => {
       this.handleRouteResolution(window.location.pathname);
+    });
+    // Đang ở trang vừa bị tắt (hoặc vừa được mở lại) thì vẽ lại trang đó
+    eventBus.on('gpu:changed', () => {
+      const m = this.currentModule;
+      if (m && !!m.gpuOff !== gpuOffModule(m.id)) this.handleRouteResolution(window.location.pathname);
     });
   }
 
@@ -82,6 +106,7 @@ class Router {
       sessionStorage.setItem('pm_next', path);
       moduleObj = moduleRegistry.getModuleById('login');
     }
+    if (gpuOffModule(moduleObj.id)) moduleObj = gpuOffPage(moduleObj);
 
     // Unmount previous active module if any
     if (this.currentModule && this.currentModule.unmount && this.workspaceEl) {

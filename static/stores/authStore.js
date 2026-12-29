@@ -1,6 +1,7 @@
 /* Trạng thái đăng nhập + tiện ích gọi API tài khoản. */
 
 import { eventBus } from './eventBus.js';
+import { setGpuState } from '../js/gpuSwitch.js';
 
 async function api(path, body, method = 'POST') {
   const res = await fetch(path, {
@@ -33,6 +34,7 @@ class AuthStore {
       this.signedIn = !!d.signed_in;
       this.realAdmin = !!d.is_admin;
       this.loginRequired = d.login_required !== false;
+      setGpuState(d.gpu);
     } catch {
       this.user = null;
       this.signedIn = false;
@@ -115,6 +117,9 @@ window.fetch = async (...args) => {
     const res = await _fetch(...args);
     if (service && res.status === 401 && authStore.realAdmin) {
       authStore.refresh().then(() => { if (authStore.locked()) window.router?.handleRouteResolution(location.pathname); });
+    }
+    if (service && res.status === 503) {
+      res.clone().json().then((d) => { if (d.code === 'gpu_off') authStore.refresh(); }, () => {});
     }
     return res;
   } finally {

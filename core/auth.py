@@ -22,7 +22,7 @@ from datetime import timedelta
 from flask import Blueprint, current_app, g, jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import analytics, config
+from . import analytics, config, gpu_switch
 
 MODULES = ["whisper", "voxcpm", "image", "genreport", "legal", "spacet", "reviewingcv", "accounting", "video", "trading", "worldview", "webdesigner"]
 # Công cụ xử lý dữ liệu nhạy cảm: không tự cấp khi auto_approve, admin phải cấp riêng
@@ -372,6 +372,7 @@ def me():
             "modules": MODULES,
             "needs_admin_setup": False,
             "features": current_app.config.get("FEATURES", {}),
+            "gpu": gpu_switch.public() if real_admin() or not login_required() else None,
         }
     )
 

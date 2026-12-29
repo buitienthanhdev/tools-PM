@@ -42,7 +42,7 @@ def _get_reader():
             import easyocr
             import torch
 
-            _reader = easyocr.Reader(["vi", "en"], gpu=torch.cuda.is_available(), verbose=False)
+            _reader = easyocr.Reader(["vi", "en"], gpu=gpu.enabled() and torch.cuda.is_available(), verbose=False)
         return _reader
 
 

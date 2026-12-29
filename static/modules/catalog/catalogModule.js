@@ -9,6 +9,7 @@ import { router } from '../../js/router.js';
 import { authStore } from '../../stores/authStore.js';
 import { globalStore } from '../../stores/globalStore.js';
 import { workspaceStore } from '../../stores/workspaceStore.js';
+import { gpuOffModule, GPU_OFF_TEXT } from '../../js/gpuSwitch.js';
 import { eventBus } from '../../stores/eventBus.js';
 import { moduleIcon, svgIcon } from '../../components/icons.js';
 
@@ -79,7 +80,7 @@ export const catalogModule = {
                   ${workspaceStore.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === st.activeProjectId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
                 </select>
               </div>
-              <button type="submit" class="sx-send-btn" id="homeSendBtn" title="Gửi cho SONXIT AI (Enter)" aria-label="Gửi">
+              <button type="submit" class="sx-send-btn" id="homeSendBtn" data-gpu="llm" title="Gửi cho SONXIT AI (Enter)" aria-label="Gửi">
                 ${svgIcon('arrowUp', 16, 2.2)}
               </button>
             </div>
@@ -210,6 +211,7 @@ export const catalogModule = {
       });
 
       const submitPrompt = async () => {
+        if (gpuOffModule('chat')) return eventBus.emit('toast:show', { message: GPU_OFF_TEXT, type: 'warning' });
         const content = (input?.value || '').trim();
         if (!content && !this._attachments.length) return;
         const uploaded = [];

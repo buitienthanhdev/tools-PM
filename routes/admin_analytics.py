@@ -11,10 +11,10 @@ import shutil
 import subprocess
 import time
 
-from flask import Blueprint, Response, jsonify, request, stream_with_context
+from flask import Blueprint, Response, jsonify, request, session, stream_with_context
 
 from core import analytics as A
-from core import auth, config, gpu
+from core import auth, config, gpu, gpu_switch
 from core import jobs as hubjobs
 
 bp = Blueprint("admin_analytics", __name__)
@@ -423,6 +423,19 @@ def admin_llm_usage():
 
 
 # ── Giai đoạn 7: Model Gateway, Governance, Bộ đo năng lực ──
+@bp.route("/api/admin/gpu", methods=["POST"])
+def admin_gpu_switch():
+    """Công tắc GPU: chỉ admin đang đăng nhập trên web (bot dùng Basic/Bearer không đổi được)."""
+    if not session.get("email"):
+        return jsonify({"error": "Chỉ admin đăng nhập trên web mới bật/tắt được GPU"}), 403
+    on = (request.get_json(silent=True) or {}).get("enabled")
+    if not isinstance(on, bool):
+        return jsonify({"error": "Thiếu enabled (true/false)"}), 400
+    gpu.set_enabled(on)
+    A.event("gpu_switch", user=session["email"], enabled=on)
+    return jsonify({**gpu_switch.public(), "busy": gpu.status()["busy"]})
+
+
 @bp.route("/api/admin/gateway", methods=["GET"])
 def admin_gateway_get():
     from core import gateway

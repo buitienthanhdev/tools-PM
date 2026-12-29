@@ -25,11 +25,13 @@ DEFAULTS = {
     "legal_min_similarity": 0.35,  # dưới ngưỡng này (cosine) coi như chưa có căn cứ
     "upload_ttl_hours": 24,
     "realesrgan_dir": os.path.join(BASE_DIR, "modules", "image_enhancer", "bin"),
+    "gpu_enabled": True,  # công tắc GPU ở trang quản trị; False = không tác vụ nào được dùng GPU (core/gpu_switch.py)
     "gpu_max_waiting": 20,  # tối đa tác vụ chờ GPU; vượt → từ chối (0 = không giới hạn)
     "gpu_idle_release_seconds": 30,  # GPU rảnh quá lâu → nhả mọi model khỏi VRAM; 0 = không tự nhả
 }
 
 _lock = threading.Lock()
+_save_lock = threading.Lock()
 _cache = None
 
 
@@ -74,6 +76,22 @@ def get():
 
 def model(tool):
     return get()["models"][tool]
+
+
+def save(key, value):
+    """Ghi một khoá vào data/config.json (giữ nguyên các khoá khác) rồi nạp lại. Tệp hỏng thì báo lỗi, không ghi đè."""
+    with _save_lock:
+        try:
+            with open(CONFIG_PATH, encoding="utf-8") as f:
+                cfg = json.load(f)
+        except FileNotFoundError:
+            cfg = {}
+        cfg[key] = value
+        tmp = CONFIG_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, CONFIG_PATH)
+        return reload()
 
 
 def reload():

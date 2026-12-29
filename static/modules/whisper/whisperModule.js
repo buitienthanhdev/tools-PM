@@ -125,8 +125,8 @@ export const whisperModule = {
                 <option value="translate_vi">🇻🇳 Dịch toàn bộ sang Tiếng Việt</option>
                 <option value="translate_en">🇬🇧 Dịch toàn bộ sang Tiếng Anh</option>
               </select>
-              <button type="button" class="btn btn-primary btn-sm" id="btnAiSummarize">✨ Chạy AI Tổng hợp</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btnSendToVox" title="Chuyển văn bản sang VoxCPM để lồng tiếng">🔊 Đọc giọng AI</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btnAiSummarize" data-gpu="llm">✨ Chạy AI Tổng hợp</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnSendToVox" data-gpu="voxcpm" title="Chuyển văn bản sang VoxCPM để lồng tiếng">🔊 Đọc giọng AI</button>
               <button type="button" class="btn btn-secondary btn-sm" id="btnSendToGenReport" title="Đưa nội dung sang Báo cáo tiến độ">📄 Lập GenReport</button>
               <input type="search" class="form-input" id="whisperSegSearch" placeholder="Tìm từ khóa trong phụ đề…" style="flex:1;min-width:160px;height:32px;font-size:12.5px;" />
             </div>

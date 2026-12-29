@@ -168,6 +168,9 @@ def run_job(job):
     except (pipeline.Cancelled, gpu.Aborted):
         _finish(jid, "cancelled", stage="cancelled", message="Đã huỷ theo yêu cầu")
         log("Đã huỷ")
+    except gpu.QueueFull as e:
+        _finish(jid, "failed", stage="failed", error_code="gpu_busy", error_message=str(e), message=str(e))
+        log(f"LỖI: {e}")
     except pipeline.JobError as e:
         _finish(jid, "failed", stage="failed", error_code=e.code, error_message=str(e), message=str(e))
         log(f"LỖI {e.code}: {e}")

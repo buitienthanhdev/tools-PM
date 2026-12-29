@@ -40,7 +40,7 @@ def get_whisper(name="turbo"):
             import whisper as wh
 
             print(f"[Whisper] Loading model: {name}")
-            _wmodel[name] = wh.load_model(name)
+            _wmodel[name] = wh.load_model(name, device=None if gpu.enabled() else "cpu")
             print(f"[Whisper] Model {name} ready")
         return _wmodel[name]
 
