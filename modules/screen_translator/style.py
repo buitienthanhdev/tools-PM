@@ -250,17 +250,22 @@ def analyze_line(img, box, scale=1.0, text=None):
     core = (ink == 1) & (dist >= np.percentile(dist[ink == 1], 50))
     color = np.median(crop[core], axis=0)
 
-    # Gạch chân: một hàng gần đáy (hoặc ngay dưới khung) có nét liền ≥ 70% bề ngang chữ
+    # Gạch chân: một hàng gần đáy (hoặc ngay dưới khung) có mực ≥ 70% bề ngang chữ, trong đó một vạch liền ≥ nửa bề ngang
+    # (đáy chữ HOA có viền cũng dày mực nhưng đứt theo từng chữ) và mỏng (mép ô màu/nút thì dày tới hết khung)
     below = img[y1:min(H, y1 + max(3, h // 5)), x0:x1]
-    rows = [ink_t[-max(2, (ty1 - ty0) // 6):]]
+    foot = ink[:, tx0:tx1]
     if below.size:
-        rows.append(_ink_mask(np.vstack([gray, cv2.cvtColor(below, cv2.COLOR_RGB2GRAY)]))[gray.shape[0]:, tx0:tx1])
-    underline = False
-    for blk in rows:
-        for r in blk:
-            if r.size and r.mean() >= 0.7:
-                underline = True
-                break
+        foot = _ink_mask(np.vstack([gray, cv2.cvtColor(below, cv2.COLOR_RGB2GRAY)]))[:, tx0:tx1]
+    foot = foot[ty1 - max(2, (ty1 - ty0) // 6):]
+    thin = max(2, (ty1 - ty0) // 8)
+
+    def is_line(r):
+        return r.size and r.mean() >= 0.7 and _runs(r).max() >= r.size * 0.5
+
+    marks = np.array([is_line(r) for r in foot], dtype=np.int8)
+    if below.size and marks[-1]:  # còn dày tới hàng cuối: mép ô màu, không phải vạch
+        marks[len(marks) - 1 - int(np.argmin(marks[::-1])) if not marks.all() else 0:] = 0
+    underline = bool(marks.any()) and _runs(marks).max() <= thin
     ink_body = ink_t
     if underline:  # bỏ hàng gạch chân trước khi đo nét
         keep = ink_t.mean(1) < 0.7
@@ -305,6 +310,37 @@ def analyze_line(img, box, scale=1.0, text=None):
     return out
 
 
+def outlined(img, box, scale, text):
+    """Chữ có viền (phụ đề, ảnh bìa video): tách ruột chữ khỏi viền để đo đúng màu, phông, cỡ.
+    → kiểu như analyze_line kèm "stroke" (màu viền), hoặc None nếu chữ không có viền."""
+    import cv2
+
+    x, y, w, h = (max(0, int(v)) for v in box)
+    crop = img[y:y + h, x:x + w]
+    if min(crop.shape[:2]) < 16:
+        return None
+    grey = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+    lo, hi = np.percentile(grey, (1, 99))
+    if hi - lo < 90:
+        return None
+    v = (grey.astype(np.float32) - lo) / (hi - lo)
+    edge = np.concatenate([crop[:2].reshape(-1, 3), crop[-2:].reshape(-1, 3), crop[:, :2].reshape(-1, 3), crop[:, -2:].reshape(-1, 3)])
+    bg = np.median(edge, axis=0)
+    for fill in (v > 0.88, v < 0.12):
+        if not 0.05 < fill.mean() < 0.5:
+            continue
+        color = np.median(crop[fill], axis=0)
+        near = cv2.dilate(fill.astype(np.uint8), np.ones((3, 3), np.uint8))
+        far = cv2.dilate(near, np.ones((5, 5), np.uint8))
+        ring = np.median(crop[(far > 0) & (near == 0)], axis=0)
+        if min(np.abs(ring - bg).sum(), np.abs(ring - color).sum(), np.abs(color - bg).sum()) < 90:
+            continue  # quanh ruột chữ là nền luôn → không có viền
+        page = np.where(fill[..., None], 0, 255).astype(np.uint8).repeat(3, 2)
+        st = analyze_line(page, [0, 0, page.shape[1], page.shape[0]], scale, text)
+        return {**st, "color": _hex(color), "bg": _hex(bg), "stroke": _hex(ring), "underline": False}
+    return None
+
+
 def paragraph_style(lines, all_left, region_w, scale=1.0):
     """Gộp định dạng các dòng của một đoạn. lines: [{text, box(ảnh gốc), style}]; all_left: lề trái nhỏ nhất
     của mọi đoạn (để tính thụt lề); region_w: bề ngang ảnh gốc."""
@@ -339,6 +375,8 @@ def paragraph_style(lines, all_left, region_w, scale=1.0):
         "font": max(set(fonts), key=fonts.count), "align": align, "marker": marker,
         "indent": indent if align == "left" and indent >= sizes[len(sizes) // 2] * 0.8 else 0,
     }
+    if sts[0].get("stroke"):
+        out["stroke"] = sts[0]["stroke"]
     if font_name:
         from . import fonts
 

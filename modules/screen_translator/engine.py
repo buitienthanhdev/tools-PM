@@ -134,6 +134,72 @@ def _easy_recognize(arr, boxes):
     return out
 
 
+def _bare(text):
+    """Bỏ dấu và khoảng trắng: 'HỔ ĐỰC' → 'HODUC'."""
+    t = unicodedata.normalize("NFD", text.replace("Đ", "D").replace("đ", "d"))
+    return "".join(c for c in t if not c.isspace() and not unicodedata.combining(c))
+
+
+def _agreement(text, line):
+    """Mức khớp 0..1 giữa chữ EasyOCR và chữ của Paddle, không kể dấu (Paddle đọc chắc nét nhưng rơi dấu tiếng Việt)."""
+    from difflib import SequenceMatcher
+
+    a = _bare(text)
+    return max(SequenceMatcher(None, a, _bare(line[k][0]), False).ratio() for k in ("ch", "lat"))
+
+
+def _mend(text, line):
+    """Chữ cái lấy theo Paddle, dấu lấy theo EasyOCR ở những chỗ hai bên lệch nhau đúng một chữ: 'HẨ' + 'HO' → 'HỔ'."""
+    from difflib import SequenceMatcher
+
+    chars = [c for c in unicodedata.normalize("NFC", text)]
+    pos = [i for i, c in enumerate(chars) if not c.isspace()]
+    ref = _bare(line["ch"][0])
+    mine = _bare(text)
+    if line["ch"][1] < 0.8 or len(mine) != len(pos):
+        return text
+    for op, a0, a1, b0, b1 in SequenceMatcher(None, mine, ref, False).get_opcodes():
+        if op != "replace" or a1 - a0 != b1 - b0:
+            continue
+        for a, b in zip(range(a0, a1), range(b0, b1)):
+            marks = "".join(m for m in unicodedata.normalize("NFD", chars[pos[a]]) if unicodedata.combining(m))
+            new = unicodedata.normalize("NFC", ref[b] + marks)
+            if ref[b].isalpha() and len(new) == 1:
+                chars[pos[a]] = new
+    return "".join(chars)
+
+
+REREAD_BELOW = 0.88  # hai bộ đọc khớp nhau dưới mức này → đọc lại trên ảnh đã tách ruột chữ
+
+
+def _reread(arr, line, first):
+    """Chữ có viền (phụ đề, ảnh bìa video) làm EasyOCR đọc sai: tách riêng phần ruột chữ sáng nhất / tối nhất, thử vài cỡ,
+    giữ kết quả khớp với Paddle nhất. first: (chữ, độ tin) của lần đọc thường. → (chữ, độ tin)."""
+    import cv2
+    import numpy as np
+
+    x, y, w, h = (int(v) for v in line["box"])
+    grey = cv2.cvtColor(arr[max(0, y):y + h, max(0, x):x + w], cv2.COLOR_RGB2GRAY)
+    if min(grey.shape) < 8:
+        return first
+    lo, hi = np.percentile(grey, (1, 99))
+    v = np.clip((grey.astype(np.float32) - lo) / max(hi - lo, 1), 0, 1)
+    best, best_score = first, _agreement(first[0], line) + 0.1 * first[1]
+    for ink in (v, 1 - v):  # ruột chữ sáng, rồi ruột chữ tối
+        page = (255 * (1 - np.clip((ink - 0.85) / 0.1, 0, 1))).astype(np.uint8)
+        for px in (40, 56, 72):
+            k = px / page.shape[0]
+            im = cv2.resize(page, (max(8, round(page.shape[1] * k)), px), interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
+            im = cv2.copyMakeBorder(im, 6, 6, 8, 8, cv2.BORDER_CONSTANT, value=255)
+            raw = _cpu_reader.recognize(im, horizontal_list=[[0, im.shape[1], 0, im.shape[0]]], free_list=[], detail=1, paragraph=False)
+            if raw and raw[0][1].strip():
+                got = (str(raw[0][1]), float(raw[0][2]))
+                score = _agreement(got[0], line) + 0.1 * got[1]
+                if score > best_score:
+                    best, best_score = got, score
+    return _mend(best[0], line), best[1]
+
+
 def pick_line_text(line, easy=None):
     """Chọn chữ cho một dòng Paddle theo bộ chữ: CJK → model Trung/Nhật; Hangul → model Hàn; Latin có dấu
     tiếng Việt → EasyOCR (Paddle latin làm rơi dấu chồng của tiếng Việt), bù lại ký hiệu đầu dòng và dấu câu
@@ -169,6 +235,10 @@ def _ocr_hybrid(arr):
     if latin:
         got = _easy_recognize(arr, [lines[i]["box"] for i in latin])
         easy = {latin[j]: v for j, v in got.items()}
+        with _cpu_lock:
+            for i, v in easy.items():
+                if _agreement(v[0], lines[i]) < REREAD_BELOW:
+                    easy[i] = _reread(arr, lines[i], v)
     out = []
     for i, ln in enumerate(lines):
         text, conf, _ = pick_line_text(ln, easy.get(i))
@@ -204,7 +274,7 @@ def ocr(arr, scale=1.0, should_abort=None):
         if not text:
             continue
         try:
-            st = style.analyze_line(arr, [x, y, w, h], scale, text)
+            st = style.outlined(arr, [x, y, w, h], scale, text) or style.analyze_line(arr, [x, y, w, h], scale, text)
         except Exception as e:  # noqa: BLE001 — định dạng chỉ là phần thêm, không được làm hỏng lượt dịch
             _log(f"[screen-translator] bỏ qua phân tích định dạng: {e}")
             st = {"size": max(8, round(h / scale * 0.8))}
@@ -263,14 +333,19 @@ def _union(boxes):
 
 
 _URL_BROKEN = re.compile(r"\b(https?):\s*/\s*[/Il|]\s*", re.I)
-_CAPS_L = re.compile(r"\b([A-Z]{2,})l\b")  # 'APl' → 'API' (I hoa đọc nhầm thành l thường)
 _HOSTPORT = re.compile(r"\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})[.;,](\d{2,5})\b")
+
+
+def is_caps(text):
+    """Cả đoạn viết HOA (từ 3 chữ hoa; cho phép l thường vì OCR hay đọc nhầm từ I)."""
+    s = [c for c in _ANY_TAG.sub("", text) if c.isalpha() and c != "l"]
+    return len(s) >= 3 and all(c.isupper() for c in s)
 
 
 def fix_ocr_text(text):
     """Sửa lỗi OCR hay gặp mà chắc chắn: 'https:/ Idocs' → 'https://docs', '10.0.0.12.5432' → '10.0.0.12:5432'."""
     text = _URL_BROKEN.sub(lambda m: m.group(1).lower() + "://", text)
-    text = _CAPS_L.sub(r"\1I", text)
+    text = re.sub(r"[^\W\d_]+l\b", lambda m: m[0][:-1] + "I" if m[0][:-1].isupper() and (len(m[0]) > 2 or is_caps(text)) else m[0], text)
     return _HOSTPORT.sub(r"\1:\2", text)
 
 
@@ -305,7 +380,10 @@ def group_paragraphs(blocks, region_w=None):
             after_item = bool(MARKER_START.match(p["_texts"][0])) and bb["x"] < p["_boxes"][0]["x"] + lh * 0.5
             cjk_switch = bool(_CJK.search(p["_texts"][-1]) or _HANGUL.search(p["_texts"][-1])) != \
                 bool(_CJK.search(b["text"]) or _HANGUL.search(b["text"]))
-            if below and (list_item or not same_style or after_item or cjk_switch):
+            # Nền khác hẳn (dòng dưới nằm trong ô màu/nút riêng) → đoạn khác
+            other_bg = sum(abs(int(sa["bg"][i:i + 2], 16) - int(sb["bg"][i:i + 2], 16)) for i in (1, 3, 5)) > 250 \
+                if sa.get("bg") and sb.get("bg") else False
+            if below and (list_item or not same_style or after_item or cjk_switch or other_bg):
                 below = False
             if (same_line and -lh <= gap_x <= lh * 1.5) or (below and overlap_x and similar_size and line_full):
                 target = p
@@ -614,6 +692,9 @@ def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=
     from . import providers
 
     end = time.monotonic() + timeout
+    # Tiếng Việt viết HOA cả đoạn làm model nhỏ dịch sai hẳn ('HỔ ĐỰC…' → 'The bullet…'): dịch bản chữ thường rồi viết hoa lại
+    caps = {p["id"] for p in paras if is_caps(p["text"]) and has_vietnamese(p["text"])}
+    paras = [{**p, **{k: _recase(p[k], str.lower) for k in ("text", "tagged") if p.get(k)}} if p["id"] in caps else p for p in paras]
     kw = {"source": source, "glossary": glossary, "preserve": preserve}
     out, used, err = {}, [], None
 
@@ -641,7 +722,13 @@ def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=
         via("mymemory", end)
     if not out and err:
         raise err
-    return out, " + ".join(used)
+    return {k: _recase(t, str.upper) if k in caps else t for k, t in out.items()}, " + ".join(used)
+
+
+def _recase(text, fn):
+    """Đổi hoa/thường, chừa thẻ định dạng, link và email."""
+    s = re.sub(r"(<[^<>]{0,40}>|https?://\S+|\S+@\S+)|([^<\s]+|<)", lambda m: m[1] or fn(m[2]), text)
+    return s[:1].upper() + s[1:]
 
 
 def _tags(text):

@@ -412,6 +412,52 @@ def test_render_translation_replaces_text_and_keeps_original():
     assert info["overflowParagraphs"] == 0
 
 
+def test_caps_vietnamese_is_translated_in_lowercase(monkeypatch):
+    seen = []
+
+    def fake(paras, target, **kw):
+        seen.extend(p["text"] for p in paras)
+        return {"p1": "Male tiger, see https://x.vn/a", "p2": "API key"}, "m"
+
+    monkeypatch.setattr(engine, "_translate_local", fake)
+    monkeypatch.setattr("modules.screen_translator.providers.ready", lambda: [])
+    out, _ = engine.translate_paragraphs([{"id": "p1", "text": "HỔ ĐỰC", "tagged": "<b>HỔ</b> ĐỰC"}, {"id": "p2", "text": "API KEY"}], "en")
+    assert seen == ["Hổ đực", "API KEY"]
+    assert out == {"p1": "MALE TIGER, SEE https://x.vn/a", "p2": "API key"}
+
+
+def test_ocr_caps_i_and_mend_from_two_readers():
+    assert [engine.fix_ocr_text(t) for t in ("HỔ CÁl", "APl key", "QUA Ảl", "Al model", "email all")] == \
+        ["HỔ CÁI", "API key", "QUA ẢI", "Al model", "email all"]
+    line = {"ch": ("HO DUC", 0.95), "lat": ("H ĐC", 0.8)}
+    assert engine._mend("HẨ ĐỰC", line) == "HỔ ĐỰC"
+    assert engine._agreement("HỔ ĐỰC", line) == 1 and engine._agreement("HỔĐyeK", line) < engine.REREAD_BELOW
+
+
+def test_outlined_text_style_and_colored_box_split():
+    from PIL import ImageDraw, ImageFont
+
+    from modules.screen_translator import render, style
+
+    try:
+        f = ImageFont.truetype(os.path.join(render.FONT_DIR, "arialbd.ttf"), 48)
+    except OSError:
+        pytest.skip("thiếu arialbd.ttf")
+    import numpy as np
+
+    for stroke in ("black", None):
+        img = Image.new("RGB", (420, 90), "#fcbb3e")
+        ImageDraw.Draw(img).text((20, 15), "MALE TIGER", font=f, fill="white", stroke_width=4 if stroke else 0, stroke_fill=stroke)
+        st = style.outlined(np.asarray(img), [10, 10, 400, 65], 1.0, "MALE TIGER")
+        if stroke:
+            assert st["color"] == "#ffffff" and st["stroke"] == "#000000" and not st["underline"]
+        else:
+            assert st is None
+    blocks = [{"id": f"b{i}", "text": t, "boundingBox": _bb(10, y, 200, 30), "style": {"size": 24, "bg": bg}}
+              for i, (t, y, bg) in enumerate([("Dòng một", 0, "#fcbb3e"), ("dòng hai", 34, "#0a3076")])]
+    assert len(engine.group_paragraphs(blocks, 400)) == 2
+
+
 def test_arabic_shaping_and_visual_order():
     from modules.screen_translator.arabic import shape, visual_order
 

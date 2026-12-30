@@ -201,6 +201,20 @@ def _fit(words, family, size, box_w, box_h, max_h, lang):
         s -= 1
 
 
+def _room(clean, b):
+    """Khoảng trống cùng màu nền ở hai bên khung (không đè lên nút, biểu tượng, ra khỏi ô màu). → (trái, phải) px,
+    None nếu nền không phẳng."""
+    y0, y1, x0, x1 = max(0, b["y"]), b["y"] + b["height"], max(0, b["x"]), b["x"] + b["width"]
+    band = clean[y0:y1].astype(np.int16)
+    inner = band[:, x0:x1].reshape(-1, 3)
+    if not inner.size or inner.std(0).max() >= 14:
+        return None
+    other = (np.abs(band - np.median(inner, axis=0)).sum(2) > 90).any(0)
+    left = other[:x0][::-1]
+    right = other[x1:]
+    return (int(left.argmax()) if left.any() else len(left)), (int(right.argmax()) if right.any() else len(right))
+
+
 def render_translation(img, paragraphs, target=None):
     """img: PIL RGB (ảnh gốc, không bị sửa); paragraphs: kết quả run_pipeline (toạ độ ảnh gốc).
     → (PIL ảnh dịch, thông tin {masked, inpainted, overflow})."""
@@ -242,7 +256,15 @@ def render_translation(img, paragraphs, target=None):
             right = [q["x"] for q in boxes if q is not b and q["x"] >= b["x"] + b["width"]
                      and min(q["y"] + q["height"], b["y"] + b["height"]) > max(q["y"], b["y"])]
             wide = (min(right) if right else W) - b["x"] - 6
+            room = _room(clean, b)
+            shift = 0
+            if room:
+                wide = min(wide, b["width"] + room[1] - 4)
+                if st.get("align") == "center":  # nới đều hai bên để chữ vẫn nằm giữa
+                    shift = max(0, min(room[0] - 4, wide - b["width"]))
+                    wide = b["width"] + 2 * shift
             if wide > box_w * 1.15:
+                b = {**b, "x": b["x"] - shift}
                 box_w = wide
                 s, lines, lh, fits = _fit(words, family, size, box_w, b["height"], max_h, lang)
         align = st.get("align")
@@ -252,12 +274,13 @@ def render_translation(img, paragraphs, target=None):
             box_w = max(b["width"], *(sum(t[5] for t in ln) for ln in lines))  # khung đã nới: chỉ lấy đủ dòng dài nhất
         overflow += 0 if fits else 1
         color = _hex_rgb(st.get("color"))
+        stroke = {"stroke_width": max(1, round(s / 14)), "stroke_fill": _hex_rgb(st["stroke"])} if st.get("stroke") else {}
         y = b["y"] + max(0, (b["height"] - len(lines) * lh) // 2) if len(lines) == 1 else b["y"]
         for ln in lines:
             lw = sum(t[5] for t in ln)
             x = b["x"] + ((box_w - lw) / 2 if align == "center" else (box_w - lw) if align == "right" else 0)
             for w, bold, it, ul, f, ww in ln:
-                draw.text((x, y + (lh - s * 1.15) / 2), w, font=f, fill=color)
+                draw.text((x, y + (lh - s * 1.15) / 2), w, font=f, fill=color, **stroke)
                 if ul:
                     uy = y + lh * 0.9
                     draw.line([(x, uy), (x + ww, uy)], fill=color, width=max(1, s // 14))
