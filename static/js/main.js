@@ -197,6 +197,13 @@ const BUILD_VER = new URL(import.meta.url).pathname.match(/^\/v\/([^/]+)\//)?.[1
 // Hạng mục công cụ: lấy từ modules/categories.json + modules/*/module.json (qua /api/modules).
 // Ghi đè nhãn category của công cụ có sẵn và tự gắn công cụ mới (manifest "autoload": true + "frontend").
 async function applyManifest() {
+  if (authStore.locked()) { // chưa đăng nhập: không đọc được manifest, chỉ mở Screen Translator
+    moduleRegistry.register(lazyModule(
+      { id: 'screen_translator', name: 'Screen Translator', route: '/screen-translator', icon: '🈯', category: 'Khác', categoryId: 'language', status: 'active',
+        description: 'Chọn một vùng màn hình, đọc chữ và dịch.' },
+      () => import(/* @vite-ignore */ `/modules/screen_translator/screenTranslatorModule.js?v=${BUILD_VER}`).then((x) => x.screenTranslatorModule)));
+    return;
+  }
   try {
     const r = await fetch('/api/modules');
     if (!r.ok) return;

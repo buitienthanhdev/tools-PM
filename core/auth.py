@@ -311,6 +311,9 @@ _PUBLIC = ("/api/auth/", "/api/track/")
 _PUBLIC_ENDPOINTS = {"system.serve_spa", "system.serve_uploads", "webdesigner_preview.preview", "ai_hub.openapi_spec",
                      "ai_hub.llms_txt", "ai_hub.llms_full_txt", "ai_hub.well_known_a2a_agent", "ai_hub.well_known_ai_plugin",
                      "ai_hub.well_known_mcp"}
+# Screen Translator dùng được trên mọi thiết bị không cần đăng nhập (quyết định 2026-12-30); cài đặt chung và khoá API vẫn cần admin
+_PUBLIC_ENDPOINTS |= {f"screen_translator.{n}" for n in (
+    "health", "pair", "warm", "capabilities", "create_job", "get_job", "cancel_job", "download")}
 LOGIN_HINT = ("Cần đăng nhập tài khoản admin. Trên web: mở /login. Bot/API: gửi header 'Authorization: Basic base64(tên:mật khẩu)' "
               "hoặc 'Authorization: Bearer tên:mật khẩu'.")
 

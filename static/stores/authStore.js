@@ -45,7 +45,7 @@ class AuthStore {
     return this.user;
   }
 
-  /** Chưa đăng nhập admin → chỉ xem được trang đăng nhập. */
+  /** Chưa đăng nhập admin → chỉ xem được trang đăng nhập và Screen Translator. */
   locked() { return this.loginRequired && !this.realAdmin; }
   isActive() { return true; }
   isAdmin() { return true; }
@@ -110,7 +110,7 @@ document.addEventListener('visibilitychange', async () => {
   if (!authStore.locked()) location.reload();
 });
 
-const _OPEN_API = /^\/api\/(auth\/|health|ping|track\/)/;
+const _OPEN_API = /^\/api\/(auth\/|health|ping|track\/|screen-translator\/)/;
 const _fetch = window.fetch.bind(window);
 window.fetch = async (...args) => {
   const url = String(typeof args[0] === 'string' ? args[0] : args[0]?.url || '');

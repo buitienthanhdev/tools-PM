@@ -502,6 +502,7 @@ def test_desktop_python_signs_in_once(tmp_path, monkeypatch):
                                            for u, r in (("sep", "admin"), ("khach", "user"))}}), encoding="utf-8")
     monkeypatch.setattr(auth, "USERS_PATH", str(users))
     monkeypatch.setenv("PM_REQUIRE_LOGIN", "1")
+    monkeypatch.setattr(auth, "_PUBLIC_ENDPOINTS", set())  # máy chủ đóng Screen Translator: máy khách vẫn đăng nhập được
     auth._fails.clear()
     srv = make_server("127.0.0.1", 0, app, threaded=True)
     threading.Thread(target=srv.serve_forever, daemon=True).start()

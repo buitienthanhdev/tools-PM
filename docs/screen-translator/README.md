@@ -56,8 +56,10 @@ Không có trình quản lý tải model: không tải gì cả, model do Ollama
 - Giới hạn: ảnh ≤ 12 MB, 8–4096 px mỗi cạnh, PNG/JPEG/WebP/BMP; tối đa 3 job đang chạy, 50 job trong bộ nhớ, tự dọn sau 15 phút.
 - Còn lại: mọi tiến trình chạy trên máy (cùng người dùng) đều gọi được API — coi máy cục bộ là tin cậy.
 
-### Đăng nhập (2026-12-29)
-Mọi API đều cần tài khoản admin, kể cả `pair`. Đăng nhập một lần, phiên 14 ngày tự gia hạn khi dùng.
+### Đăng nhập (đổi 2026-12-30)
+Dịch, tải ứng dụng và trang `/screen-translator` không cần đăng nhập, trên mọi thiết bị (tối đa 20 lượt dịch/phút mỗi IP, 3 lượt chạy cùng lúc).
+Cài đặt chung, khoá API và tự kiểm vẫn cần admin. Đăng nhập trong ứng dụng là tuỳ chọn; các máy khách vẫn xử lý được `login_required`
+nếu sau này đóng lại:
 - Ứng dụng Windows: tự hiện hộp đăng nhập khi máy chủ trả `login_required`, xong thì dịch tiếp vùng vừa chọn. Chỉ lưu cookie phiên,
   mã hoá DPAPI ở `%LOCALAPPDATA%\ZEROXAI\screen_translator.login`; không lưu mật khẩu. Đăng xuất ở menu chuột phải.
 - Tiện ích: dùng chung phiên web của trình duyệt (`credentials: include` + `host_permissions`).

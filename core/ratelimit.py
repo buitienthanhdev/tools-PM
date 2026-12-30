@@ -21,7 +21,7 @@ _last_sweep = [0.0]
 # POST vào các đường này tốn GPU/CPU nhiều → hạn mức thấp hơn
 _HEAVY = ("/api/ai/invoke", "/api/ai/pipeline", "/api/ai/agent", "/api/ai/tools/", "/v1/", "/mcp",
           "/api/transcribe", "/api/voxcpm", "/api/image", "/api/video", "/api/genreport")
-_LIGHT = ("/api/ai/", "/api/workspace/")
+_LIGHT = ("/api/ai/", "/api/workspace/", "/api/screen-translator/")
 
 
 def _cfg():
@@ -47,6 +47,8 @@ def _bucket(path, method):
         return None
     if path == "/api/image/discard":  # chỉ huỷ và xoá: bị chặn thì tác vụ chạy tiếp và ảnh nằm lại máy chủ
         return None
+    if path == "/api/screen-translator/jobs":  # mở không cần đăng nhập
+        return "heavy"
     if path.startswith(_HEAVY):
         return "heavy"
     if path.startswith(_LIGHT):

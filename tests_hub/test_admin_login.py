@@ -1,10 +1,12 @@
 """Toàn bộ dịch vụ chỉ mở cho admin đã đăng nhập: người dùng cookie, bot dùng header Authorization."""
 
 import base64
+import io
 import json
 import re
 
 import pytest
+from PIL import Image
 from werkzeug.security import generate_password_hash
 
 from core import auth
@@ -43,7 +45,9 @@ def test_every_service_route_is_closed_without_login(client):
                 opened.add(str(r))
     services = {p for p in opened if not p.startswith(("/api/auth/", "/api/track/", "/.well-known/"))}
     assert services == {"/", "/<path:path>", "/uploads/<path:filename>", "/wd-preview/<token>/<path:name>", "/openapi.json",
-                        "/llms.txt", "/llms-full.txt", "/api/ping", "/api/health"} & {str(r) for r in app.url_map.iter_rules()}
+                        "/llms.txt", "/llms-full.txt", "/api/ping", "/api/health",
+                        *(f"/api/screen-translator/{p}" for p in ("health", "pair", "warm", "capabilities", "jobs", "jobs/<jid>",
+                                                                  "jobs/<jid>/cancel", "download/<kind>"))} & {str(r) for r in app.url_map.iter_rules()}
 
 
 def test_browser_login_and_logout(client):
@@ -78,18 +82,37 @@ def test_registration_is_closed(client):
     assert r.status_code == 403 and r.json["code"] == "closed"
 
 
-def test_screen_translator_app_signs_in_once(client):
-    """Ứng dụng Windows: chưa đăng nhập phải nhận mã login_required (để hiện hộp đăng nhập), sau đó chỉ cần gửi lại cookie phiên."""
-    url = "/api/screen-translator/pair"
-    r = client.post(url)
-    assert r.status_code == 401 and r.json["code"] == "login_required"
+def test_screen_translator_works_without_login(client, monkeypatch):
+    """Máy khác dịch được không cần đăng nhập; cài đặt chung và khoá API vẫn đóng; gọi dồn dập bị chặn."""
+    from core import ratelimit
+    from modules.screen_translator import api as st
+
+    monkeypatch.setattr(st, "_run", lambda job, *a: st._set(job, state="COMPLETED", result={}))
+    kw = {"base_url": "https://sonxit.io.vn"}
+    ip = {"CF-Connecting-IP": "203.0.113.77"}
+    h = {**ip, "X-ST-Token": client.post("/api/screen-translator/pair", headers=ip, **kw).json["token"]}
+    assert client.get("/api/screen-translator/capabilities", headers=h, **kw).json["can_edit_settings"] is False
+    png = io.BytesIO()
+    Image.new("RGB", (64, 32), "white").save(png, "PNG")
+    ratelimit._hits.clear()
+    monkeypatch.setenv("PM_RATE_LIMIT", "1")
+    codes = [client.post("/api/screen-translator/jobs", data=png.getvalue(), headers=h, **kw).json.get("code") for _ in range(21)]
+    assert codes[0] is None and codes[-1] == "rate_limited"
+    for path in ("settings", "selftest", "providers", "providers/test"):
+        assert client.post(f"/api/screen-translator/{path}", json={}, headers=h, **kw).json["code"] == "login_required", path
+    assert client.get("/api/screen-translator/providers", headers=h, **kw).status_code == 401
+
+
+def test_app_session_cookie(client):
+    """Ứng dụng Windows có đăng nhập thì chỉ cần gửi lại cookie phiên."""
+    url = "/api/workspace/files"
     r = client.post("/api/auth/login", json={"email": "sep", "password": PW})
     assert r.json["user"]["role"] == "admin"
     from app import app
 
     cookie = r.headers["Set-Cookie"].split(";")[0]
-    r = app.test_client(use_cookies=False).post(url, headers={"Cookie": cookie})
-    assert r.status_code == 200 and r.json["token"]
+    r = app.test_client(use_cookies=False).get(url, headers={"Cookie": cookie})
+    assert r.status_code == 200
     assert r.headers["Set-Cookie"].startswith("session="), "phiên được gia hạn mỗi lần dùng"
 
 
@@ -113,6 +136,11 @@ def test_one_login_opens_everything_in_the_browser(client):
                 pytest.skip(f"không có Chrome: {e}")
             ctx = b.new_context(service_workers="block")
             one, two = ctx.new_page(), ctx.new_page()
+            two.goto(url + "/legal")
+            two.wait_for_selector("#au-form")
+            two.goto(url + "/screen-translator")  # trang duy nhất không cần đăng nhập
+            two.wait_for_selector(".st-badge")
+            assert two.locator("#au-form").count() == 0 and "đăng nhập" not in two.locator(".st-wrap").inner_text().lower()
             two.goto(url + "/legal")
             two.wait_for_selector("#au-form")
             one.goto(url + "/login")

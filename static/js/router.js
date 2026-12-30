@@ -102,7 +102,7 @@ class Router {
       return;
     }
 
-    if (window.authStore?.locked() && moduleObj.id !== 'login') {
+    if (window.authStore?.locked() && !['login', 'screen_translator'].includes(moduleObj.id)) {
       sessionStorage.setItem('pm_next', path);
       moduleObj = moduleRegistry.getModuleById('login');
     }
