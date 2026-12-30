@@ -482,8 +482,20 @@ class CardForm : Floating
 
     public void Relayout() { Head.DoLayout(); Foot.DoLayout(); }
 
+    /// <summary>Hướng đọc của đoạn đang ghi (EM_SETPARAFORMAT); WinForms chỉ cho đặt hướng cho cả ô chữ.</summary>
+    void SetRtl(bool rtl)
+    {
+        var pf = new byte[156]; // PARAFORMAT
+        BitConverter.TryWriteBytes(pf.AsSpan(0), pf.Length);
+        BitConverter.TryWriteBytes(pf.AsSpan(4), 0x10000); // PFM_RTLPARA
+        pf[10] = (byte)(rtl ? 1 : 0);                      // wEffects = PFE_RTLPARA
+        SendMessage(Body.Handle, 0x447, IntPtr.Zero, pf);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, byte[] l);
+
     public void Write(string text, Color color, float pt = 10.5f, FontStyle st = FontStyle.Regular, string family = null,
-        HorizontalAlignment align = HorizontalAlignment.Left, int indent = 0)
+        HorizontalAlignment align = HorizontalAlignment.Left, int indent = 0, bool rtl = false)
     {
         Body.SelectionStart = Body.TextLength;
         Body.SelectionLength = 0;
@@ -491,6 +503,7 @@ class CardForm : Floating
         Body.SelectionColor = color;
         Body.SelectionAlignment = align;
         Body.SelectionIndent = indent;
+        SetRtl(rtl);
         Body.AppendText(text);
     }
 }

@@ -59,6 +59,9 @@ static class Fmt
 
     public static string PlainText(JsonNode p, bool original) => string.Concat(Runs(p, original).Select(r => r.Text));
 
+    /// <summary>Đoạn viết từ phải sang trái: từ 1/3 số chữ cái trở lên là chữ Ả Rập/Do Thái (phần còn lại thường là email, tên riêng).</summary>
+    public static bool IsRtl(string s) => s.Count(ch => ch is >= '\u0590' and <= '\u08FF' or >= '\uFB1D' and <= '\uFEFC') * 3 >= Math.Max(1, s.Count(char.IsLetter));
+
     /// <summary>Tên phông nhận được từ ảnh (vd "Segoe UI"), chỉ chữ/số/khoảng trắng để chèn an toàn vào CSS.</summary>
     public static string FontName(JsonNode p) =>
         S(p["style"]?["fontName"]) is { } n && Regex.IsMatch(n, @"^[A-Za-z0-9 ]{2,40}$") ? n : null;
@@ -101,7 +104,7 @@ static class Fmt
             if (align is "center" or "right") css.Add("text-align:" + align);
             var indent = (int)D(st?["indent"]);
             if (indent > 0) css.Add($"margin-left:{indent}px");
-            sb.Append($"<p style=\"{string.Join(";", css)}\">");
+            sb.Append($"<p{(IsRtl(PlainText(p, original)) ? " dir=\"rtl\"" : "")} style=\"{string.Join(";", css)}\">");
             foreach (var (text, on) in Runs(p, original))
             {
                 var t = WebUtility.HtmlEncode(text).Replace("\n", "<br>");

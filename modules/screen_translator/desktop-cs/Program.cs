@@ -376,15 +376,17 @@ class App
             var fam = (Fmt.FontName(p) is { } fn && Fmt.Installed(fn) ? fn : null) ?? (Fmt.S(st?["font"]) is { } fk && Fmt.Family.TryGetValue(fk, out var ff) ? ff : null);
             var align = Fmt.S(st?["align"]) switch { "center" => HorizontalAlignment.Center, "right" => HorizontalAlignment.Right, _ => HorizontalAlignment.Left };
             int indent = (int)(Fmt.D(st?["indent"]) / 2 * c.S);
+            bool rtl = Fmt.IsRtl(Fmt.PlainText(p, original));
+            if (rtl && align == HorizontalAlignment.Left) align = HorizontalAlignment.Right;
             foreach (var (text, on) in Fmt.Runs(p, original))
             {
                 var fs = FontStyle.Regular;
                 if (Fmt.B(st?["bold"]) || on.Contains('b')) fs |= FontStyle.Bold;
                 if (Fmt.B(st?["italic"]) || on.Contains('i')) fs |= FontStyle.Italic;
                 if (Fmt.B(st?["underline"]) || on.Contains('u')) fs |= FontStyle.Underline;
-                c.Write(text, Theme.Ink, pt, fs, fam, align, indent);
+                c.Write(text, Theme.Ink, pt, fs, fam, align, indent, rtl);
             }
-            c.Write("\n", Theme.Ink, pt);
+            c.Write("\n", Theme.Ink, pt, align: align, indent: indent, rtl: rtl);
             c.Write("\n", Theme.Ink, 5f); // khoảng cách nhỏ giữa các đoạn
         }
         if (paras.Count > 0 && result?["warnings"] is JsonArray w && w.Count > 0)
