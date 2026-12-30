@@ -412,6 +412,37 @@ def test_render_translation_replaces_text_and_keeps_original():
     assert info["overflowParagraphs"] == 0
 
 
+def test_arabic_shaping_and_visual_order():
+    from modules.screen_translator.arabic import shape, visual_order
+
+    def vis(s):
+        return "".join(c for _i, c in visual_order(s))
+
+    assert shape("فشل") == "\ufed3\ufeb8\ufede"          # đầu – giữa – cuối
+    assert shape("الدفع") == "\ufe8d\ufedf\ufeaa\ufed3\ufeca"  # alef và dal không nối sang chữ sau
+    assert shape("سلام") == "\ufeb3\ufefc\ufee1"          # lam-alef một nét
+    assert shape("شكرًا") == shape("شكرا")
+    assert shape("Save 30%") == "Save 30%"
+    assert vis("ابج.") == ".جبا"
+    assert vis("ا support@example.com ب.") == ".ب support@example.com ا"
+    assert vis("ا iPhone 15 (ب) 12.5 ج 50%") == "50% ج 12.5 (ب) iPhone 15 ا"
+    assert vis("ا iPhone 15 (Pro) ب (OK)") == "(OK) ب iPhone 15 (Pro) ا"
+
+
+def test_render_arabic_is_right_aligned_in_place():
+    import numpy as np
+
+    from modules.screen_translator import render
+
+    if not os.path.isfile(os.path.join(render.FONT_DIR, "arial.ttf")):
+        pytest.skip("thiếu arial.ttf")
+    para = {"status": "ok", "translatedText": "فشل", "html": "<i>فشل</i>", "blockIds": ["b1"], "boundingBox": _bb(20, 20, 300, 30),
+            "lineBoxes": [_bb(20, 20, 300, 30)], "style": {"size": 24, "color": "#000000", "font": "sans", "italic": True}}
+    out, info = render.render_translation(Image.new("RGB", (400, 80), "white"), [para], "ar")
+    xs = np.where((np.asarray(out).sum(2) < 300).any(0))[0]
+    assert 250 < xs.min() and 310 < xs.max() <= 321 and info["overflowParagraphs"] == 0
+
+
 # ── api ──────────────────────────────────────────────────────
 @pytest.fixture
 def client(tmp_path, monkeypatch):

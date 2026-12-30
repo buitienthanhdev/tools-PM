@@ -173,6 +173,20 @@ def _layout(words, family, size, width, lang):
     return lines
 
 
+def _rtl_line(ln):
+    """Dòng chữ Ả Rập → các mẩu theo thứ tự vẽ từ trái sang phải."""
+    from .arabic import visual_order
+
+    owner = [t for t in ln for _ in t[0]]
+    out = []
+    for i, ch in visual_order("".join(t[0] for t in ln)):
+        _w, b, it, u, f, _ww = owner[i]
+        if out and out[-1][1:5] == (b, it, u, f):
+            ch = out.pop()[0] + ch
+        out.append((ch, b, it, u, f, f.getlength(ch)))
+    return out
+
+
 def _fit(words, family, size, box_w, box_h, max_h, lang):
     """Cỡ lớn nhất ≤ cỡ gốc mà đoạn vừa khung; không vừa ở MIN_SIZE thì cho cao tới max_h."""
     s = max(MIN_SIZE, int(size))
@@ -192,7 +206,7 @@ def render_translation(img, paragraphs, target=None):
     → (PIL ảnh dịch, thông tin {masked, inpainted, overflow})."""
     from PIL import Image, ImageDraw
 
-    from . import fonts
+    from . import arabic, fonts
 
     arr = np.asarray(img.convert("RGB"))
     todo = [p for p in paragraphs if p.get("translatedText") and p.get("status") == "ok"]
@@ -215,6 +229,9 @@ def render_translation(img, paragraphs, target=None):
         box_w = max(b["width"], 20)
         size = st.get("size") or max(10, round(b["height"] / max(1, len(p.get("blockIds") or [1])) * 0.8))
         words = _runs(p)
+        rtl = any(arabic.ARABIC.search(w[0]) for w in words)
+        if rtl:  # bản nghiêng của Arial, Times… không có chữ Ả Rập
+            words = [(arabic.shape(w), wb, False, u, sp) for w, wb, _i, u, sp in words]
         family = st.get("font", "sans")
         fn = st.get("fontName")
         # vẽ bằng đúng phông gốc nếu phông đó có đủ nét cho bản dịch (vd Georgia không có chữ Việt → lùi về họ phông)
@@ -228,12 +245,17 @@ def render_translation(img, paragraphs, target=None):
             if wide > box_w * 1.15:
                 box_w = wide
                 s, lines, lh, fits = _fit(words, family, size, box_w, b["height"], max_h, lang)
+        align = st.get("align")
+        if rtl:
+            lines = [_rtl_line(ln) for ln in lines]
+            align = "center" if align == "center" else "right"
+            box_w = max(b["width"], *(sum(t[5] for t in ln) for ln in lines))  # khung đã nới: chỉ lấy đủ dòng dài nhất
         overflow += 0 if fits else 1
         color = _hex_rgb(st.get("color"))
         y = b["y"] + max(0, (b["height"] - len(lines) * lh) // 2) if len(lines) == 1 else b["y"]
         for ln in lines:
             lw = sum(t[5] for t in ln)
-            x = b["x"] + ((box_w - lw) / 2 if st.get("align") == "center" else (box_w - lw) if st.get("align") == "right" else 0)
+            x = b["x"] + ((box_w - lw) / 2 if align == "center" else (box_w - lw) if align == "right" else 0)
             for w, bold, it, ul, f, ww in ln:
                 draw.text((x, y + (lh - s * 1.15) / 2), w, font=f, fill=color)
                 if ul:

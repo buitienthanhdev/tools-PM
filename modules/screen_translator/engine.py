@@ -756,7 +756,7 @@ def render_translation(p, translated):
     return {"translatedText": plain, "html": html}
 
 
-NO_RENDER = {"ar", "hi", "lo", "km"}  # chữ phải nối/xếp nét: Pillow ở đây không có libraqm nên vẽ ra sai chữ
+NO_RENDER = {"hi", "lo", "km"}  # chữ phải xếp nét: Pillow ở đây không có libraqm nên vẽ ra sai chữ (Ả Rập: xem arabic.py)
 
 
 def run_pipeline(data: bytes, target: str, *, settings=None, on_state=None, should_abort=None, deadline=None):
