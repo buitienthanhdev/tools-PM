@@ -6,7 +6,7 @@
 import { pageHero, panelHead } from '../../components/pageHero.js';
 
 const API = '/api/screen-translator';
-const LANGS = { vi: 'Tiếng Việt', en: 'English', zh: '中文', ja: '日本語', ko: '한국어', fr: 'Français', de: 'Deutsch', es: 'Español', th: 'ไทย' };
+const LANGS = { vi: 'Tiếng Việt', en: 'English', zh: '中文', ja: '日本語', ko: '한국어', fr: 'Français', de: 'Deutsch', es: 'Español', th: 'ไทย', id: 'Bahasa Indonesia', pt: 'Português', it: 'Italiano', ru: 'Русский', ar: 'العربية', hi: 'हिन्दी', lo: 'ລາວ', km: 'ខ្មែរ' };
 const STAGES = { CREATED: 'Đang chuẩn bị…', PREPROCESSING: 'Đang xử lý ảnh…', OCR_PROCESSING: 'Đang đọc chữ…', LANGUAGE_DETECTION: 'Đang nhận diện ngôn ngữ…', TRANSLATING: 'AI đang dịch…', RESULT_MAPPING: 'Đang ghép kết quả…', RENDERING: 'Đang dựng ảnh dịch…' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -267,7 +267,7 @@ export const screenTranslatorModule = {
           const bb = p.boundingBox;
           const d = box({ x: bb.x + off.x, y: bb.y + off.y, w: Math.max(bb.width, 20), h: bb.height }, 'st-ovb');
           d.style.height = 'auto'; d.style.minHeight = `${bb.height * k()}px`;
-          d.innerHTML = paraHtml(p, s.showOriginal); d.title = s.showOriginal ? (p.translatedText || '') : p.text;
+          d.dir = 'auto'; d.innerHTML = paraHtml(p, s.showOriginal); d.title = s.showOriginal ? (p.translatedText || '') : p.text;
           d.style.cssText += `;${paraCss(p, 10, 40)}${paraColors(p)}`;
           stage.appendChild(d);
           let fs = Math.max(10, Math.min(40, (p.style?.size || (bb.height / Math.max(1, p.blockIds.length) * 0.8)) * k()));
@@ -329,7 +329,7 @@ export const screenTranslatorModule = {
         <span class="st-seg" role="group" aria-label="Xem ảnh"><button data-view="tr" class="${(s.view || 'tr') === 'tr' ? 'on' : ''}">Bản dịch</button><button data-view="orig" class="${s.view === 'orig' ? 'on' : ''}">Gốc</button><button data-view="cmp" class="${s.view === 'cmp' ? 'on' : ''}">So sánh</button></span>
         ${s.view === 'cmp' ? `<input type="range" id="stCmp" min="0" max="100" value="${s.cmp ?? 50}" aria-label="Thanh so sánh trước/sau" style="width:140px">` : ''}
         <button class="btn btn-secondary btn-sm" id="stCopyImg">Chép ảnh</button><a class="btn btn-secondary btn-sm" id="stSave" href="${r.translatedImage}" download="ban-dich.png">Lưu ảnh</a></div>` : ''}
-      <div class="st-out">${paras.length ? paras.map((p) => `<p style="${paraCss(p, 12, 20, 0.8)}">${paraHtml(p, s.showOriginal)}</p>`).join('') : '<span class="st-muted">Không tìm thấy chữ.</span>'}</div>
+      <div class="st-out">${paras.length ? paras.map((p) => `<p dir="auto" style="${paraCss(p, 12, 20, 0.8)}">${paraHtml(p, s.showOriginal)}</p>`).join('') : '<span class="st-muted">Không tìm thấy chữ.</span>'}</div>
       ${r.warnings.length ? `<div class="st-warn">${r.warnings.map(esc).join('<br>')}</div>` : ''}
       <div class="st-row" style="margin-top:12px">
         <button class="btn btn-primary btn-sm" id="stCopy" ${paras.some((p) => p.translatedText) ? '' : 'disabled'}>Sao chép bản dịch</button>

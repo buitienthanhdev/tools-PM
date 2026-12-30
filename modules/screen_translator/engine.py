@@ -29,7 +29,11 @@ UPSCALE_BELOW = 1600  # cạnh dài < 1600px → phóng 2x: chữ giao diện 12
 
 OCR_LANGS = ("en", "vi")  # EasyOCR Reader(["vi","en"]) dùng chung với Kế toán/Legal
 LANG_NAMES = {"vi": "Tiếng Việt", "en": "English", "zh": "中文", "ja": "日本語", "ko": "한국어", "fr": "Français",
-              "de": "Deutsch", "es": "Español", "th": "ไทย"}
+              "de": "Deutsch", "es": "Español", "th": "ไทย", "id": "Bahasa Indonesia", "pt": "Português", "it": "Italiano",
+              "ru": "Русский", "ar": "العربية", "hi": "हिन्दी", "lo": "ລາວ", "km": "ខ្មែរ"}
+LANG_EN = {"vi": "Vietnamese", "en": "English", "zh": "Chinese", "ja": "Japanese", "ko": "Korean", "fr": "French", "de": "German",
+           "es": "Spanish", "th": "Thai", "id": "Indonesian", "pt": "Portuguese", "it": "Italian", "ru": "Russian", "ar": "Arabic",
+           "hi": "Hindi", "lo": "Lao", "km": "Khmer"}
 _VI_CHARS = set("ăâđêôơưĂÂĐÊÔƠƯ")
 _VI_TONES = {"\u0300", "\u0301", "\u0303", "\u0309", "\u0323"}  # huyền sắc ngã hỏi nặng sau NFD
 
@@ -455,7 +459,10 @@ def protected_tokens(text: str):
 
 
 def missing_tokens(source: str, translated: str):
-    return [t for t in protected_tokens(source) if t not in translated]
+    """Chữ số bản địa (Ả Rập, Hindi…) và dấu phẩy thập phân (12.5 → 12,5) là cách viết đúng của ngôn ngữ đích."""
+    text = "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in translated).replace("\u066b", ",")
+    return [t for t in protected_tokens(source)
+            if t not in text and not (re.fullmatch(r"\d+\.\d+", t) and t.replace(".", ",") in text)]
 
 
 # ── LLM cục bộ ───────────────────────────────────────────────
@@ -484,11 +491,16 @@ def ensure_local_llm(model: str):
     return info
 
 
-DEFAULT_MODEL = "qwen3:4b-instruct"  # model nhỏ (~2.3 GB): nạp vài giây, dịch nhanh, đủ đa ngôn ngữ
+HY_MODEL = "hf.co/tencent/Hy-MT3-1.8B-GGUF:Q4_K_M"  # chuyên dịch, 102 ngôn ngữ, ~2 GB VRAM (docs/screen-translator/README.md)
+DEFAULT_MODEL = "qwen3:4b-instruct"  # dự phòng khi chưa cài hoặc Hy-MT3 không dịch được đoạn nào đó
+
+
+def model_label(model):
+    return "Hy-MT3-1.8B" if model == HY_MODEL else model
 
 
 def translation_model():
-    """Model trong cấu hình; không có thì model nhỏ mặc định nếu đã cài, cuối cùng là model chat chung."""
+    """Model trong cấu hình; không có thì Hy-MT3 rồi model nhỏ dự phòng nếu đã cài, cuối cùng là model chat chung."""
     import requests
 
     from routes.workspace import LOCKED_CHAT_MODEL
@@ -499,8 +511,10 @@ def translation_model():
     try:
         tags = requests.get(f"{config.get().get('ollama_url', 'http://127.0.0.1:11434')}/api/tags", timeout=3,
                             proxies={"http": None, "https": None}).json().get("models", [])
-        if any(t.get("name") == DEFAULT_MODEL for t in tags):
-            return DEFAULT_MODEL
+        names = {t.get("name") for t in tags}
+        for name in (HY_MODEL, DEFAULT_MODEL):
+            if name in names:
+                return name
     except (requests.RequestException, ValueError):
         pass
     return LOCKED_CHAT_MODEL
@@ -610,6 +624,8 @@ def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=
             used.append(providers.name(pid))
 
     for pid in providers.ready():
+        if not providers.supports(pid, target):
+            continue
         if len(out) == len(paras) or time.monotonic() > end - LOCAL_RESERVE:
             break
         via(pid, end - LOCAL_RESERVE + 5)
@@ -628,12 +644,74 @@ def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=
     return out, " + ".join(used)
 
 
+def _tags(text):
+    return sorted(re.findall(r"</?[biu]>", text or ""))
+
+
+def _translate_hy(paras, target, glossary, preserve, end):
+    """Hy-MT3: mỗi đoạn một lệnh theo đúng khuôn của Tencent (khuôn Ollama tự suy ra làm rơi mất câu cần dịch).
+    Đoạn trống, mất số/link hoặc hỏng thẻ được dịch lại một lần, giữ bản ít lỗi hơn. → {id: bản dịch}, có thể thiếu đoạn."""
+    from core import llm
+
+    terms = {**(glossary or {}), **{w: w for w in preserve or []}}
+
+    def prompt(p):
+        text = p.get("tagged") or p["text"]
+        refs = [f"{k} translates to {v}" for k, v in terms.items() if k.lower() in p["text"].lower()][:60]
+        head = "Reference the following translations:\n" + "\n".join(refs) + "\n\n" if refs else ""
+        return (f"<｜hy_begin▁of▁sentence｜><｜hy_User｜>{head}Translate the following text into {LANG_EN[target]}. Note that you should "
+                f"only output the translated result without any additional explanation:\n\n{text}<｜hy_Assistant｜>")
+
+    def faults(p, t):
+        return len(missing_tokens(p["text"], t)) + (_tags(t) != _tags(p.get("tagged")) if "<" in (p.get("tagged") or "") else 0)
+
+    out, todo = {}, list(paras)
+    for temperature in (0, 0.5):
+        left = int(end - time.monotonic())
+        if not todo or (temperature and left < 10):
+            break
+        got = llm.complete_raw(HY_MODEL, [prompt(p) for p in todo], max_tokens=[min(4096, 128 + len(p["text"]) * 4) for p in todo],
+                               options={"temperature": temperature, "top_p": 0.6, "top_k": 20, "repeat_penalty": 1.05, "num_ctx": 8192,
+                                        "stop": ["<｜hy_place▁holder▁no▁2｜>"]},
+                               name="screen-translator", timeout=max(10, left))
+        for p, t in zip(todo, got):
+            if t and (p["id"] not in out or faults(p, t) < faults(p, out[p["id"]])):
+                out[p["id"]] = t
+        todo = [p for p in todo if p["id"] not in out or faults(p, out[p["id"]])]
+    return out
+
+
 def _translate_local(paras, target, *, source, glossary, preserve, end):
-    """Dịch một lượt bằng Ollama trên máy chủ (giữ ngữ cảnh chung). → ({id: bản dịch}, model)."""
+    """Dịch bằng Ollama trên máy chủ: Hy-MT3 trước, đoạn nào nó không dịch được thì model dự phòng. → ({id: bản dịch}, tên model)."""
     from core import llm
 
     model = translation_model()
     ensure_local_llm(model)
+    if model != HY_MODEL:
+        return _translate_chat(model, paras, target, source=source, glossary=glossary, preserve=preserve, end=end)
+    out, used = {}, []
+    try:
+        out = _translate_hy(paras, target, glossary, preserve, end)
+        used = [model_label(model)] if out else []
+    except llm.LLMError as e:
+        _log(f"[screen-translator] Hy-MT3 lỗi, dùng {DEFAULT_MODEL}: {e}")
+    rest = [p for p in paras if p["id"] not in out]
+    if rest:
+        try:
+            ensure_local_llm(DEFAULT_MODEL)
+            got, name = _translate_chat(DEFAULT_MODEL, rest, target, source=source, glossary=glossary, preserve=preserve, end=end)
+            out.update(got)
+            used += [name] if got else []
+        except TranslatorError:
+            if not out:
+                raise
+    return out, " + ".join(used)
+
+
+def _translate_chat(model, paras, target, *, source, glossary, preserve, end):
+    """Một model chat đa năng: cả lô trong một lệnh, trả JSON (giữ ngữ cảnh chung). → ({id: bản dịch}, model)."""
+    from core import llm
+
     rules = _rules(target, source, glossary, preserve)
 
     def once(batch, temperature, timeout):
@@ -676,6 +754,9 @@ def render_translation(p, translated):
     if marker:
         plain, html = f"{marker} {plain}", f"{html_escape(marker)} {html}"
     return {"translatedText": plain, "html": html}
+
+
+NO_RENDER = {"ar", "hi", "lo", "km"}  # chữ phải nối/xếp nét: Pillow ở đây không có libraqm nên vẽ ra sai chữ
 
 
 def run_pipeline(data: bytes, target: str, *, settings=None, on_state=None, should_abort=None, deadline=None):
@@ -737,7 +818,9 @@ def run_pipeline(data: bytes, target: str, *, settings=None, on_state=None, shou
             else:
                 result["paragraphs"].append({**p, "translatedText": None, "status": "not_translated"})
                 result["warnings"].append(f"Đoạn {p['id'][1:]} chưa được AI dịch (hiển thị chữ gốc).")
-    if any(p.get("status") == "ok" for p in result["paragraphs"]):
+    if target in NO_RENDER:
+        result["warnings"].append(f"Chưa vẽ được chữ {LANG_NAMES[target]} vào ảnh; hiển thị bản dịch dạng chữ.")
+    elif any(p.get("status") == "ok" for p in result["paragraphs"]):
         step("RENDERING")
         t = time.perf_counter()
         try:

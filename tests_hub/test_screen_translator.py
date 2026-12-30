@@ -133,6 +133,56 @@ def test_translate_retries_missing_and_truncated(monkeypatch):
     assert len(out) == 3 and calls == [["p1", "p2", "p3"], ["p3"]]
 
 
+def test_hy_mt3_prompt_retry_and_fallback(monkeypatch):
+    """Hy-MT3: đúng khuôn gốc, đoạn mất số/hỏng thẻ dịch lại một lần và giữ bản tốt hơn, đoạn không dịch được thì model dự phòng."""
+    from core import llm
+
+    monkeypatch.setattr(engine, "translation_model", lambda: engine.HY_MODEL)
+    monkeypatch.setattr(engine, "ensure_local_llm", lambda m: None)
+    monkeypatch.setattr(engine, "_resident_ctx", lambda m: 4096)
+    paras = [{"id": "p1", "text": "It costs 19.99"}, {"id": "p2", "text": "Press Delete now", "tagged": "Press <b>Delete</b> now"},
+             {"id": "p3", "text": "Apply the primer"}, {"id": "p4", "text": "Lost"}]
+    calls = []
+
+    def raw(model, prompts, **k):
+        calls.append(prompts)
+        assert model == engine.HY_MODEL and len(prompts) == len(k["max_tokens"])
+        return [["Giá 19,99", "Nhấn Xoá <b", "Thoa sơn lót", None], ["Nhấn <b>Xoá</b> ngay", None]][len(calls) - 1]
+
+    monkeypatch.setattr(llm, "complete_raw", raw)
+    monkeypatch.setattr(llm, "_chat_one", lambda model, msgs, **k: json.dumps({"translations": [{"id": "p4", "text": "Mất"}]}))
+    out, used = engine.translate_paragraphs(paras, "vi", glossary={"primer": "sơn lót"})
+    assert out == {"p1": "Giá 19,99", "p2": "Nhấn <b>Xoá</b> ngay", "p3": "Thoa sơn lót", "p4": "Mất"}
+    assert used == f"Hy-MT3-1.8B + {engine.DEFAULT_MODEL}" and [len(c) for c in calls] == [4, 2]
+    assert calls[0][0].startswith("<｜hy_begin▁of▁sentence｜><｜hy_User｜>Translate the following text into Vietnamese")
+    assert calls[0][0].endswith("It costs 19.99<｜hy_Assistant｜>") and "primer translates to sơn lót" in calls[0][2]
+
+    def dead(*a, **k):
+        raise llm.LLMError("hỏng")
+
+    monkeypatch.setattr(llm, "complete_raw", dead)
+    assert engine.translate_paragraphs(paras[3:], "vi") == ({"p4": "Mất"}, engine.DEFAULT_MODEL)
+
+
+def test_missing_tokens_accepts_native_number_style():
+    assert engine.missing_tokens("up 12.5% in 2026", "tăng 12,5% năm 2026") == []
+    assert engine.missing_tokens("30 days, 2.4", "٣٠ يومًا، ٢٫٤") == [] and engine.missing_tokens("30 days", "vài ngày") == ["30"]
+
+
+def test_all_clients_offer_the_same_languages():
+    import re
+    from pathlib import Path
+
+    root = Path(engine.__file__).parents[2]
+    assert set(engine.LANG_NAMES) == set(engine.LANG_EN)
+    for f in ("static/modules/screen_translator/screenTranslatorModule.js", "modules/screen_translator/extension/content.js",
+              "modules/screen_translator/extension/options.js", "modules/screen_translator/desktop/zx_screen_translator.py",
+              "modules/screen_translator/desktop-cs/Core.cs"):
+        text = (root / f).read_text(encoding="utf-8")
+        for name in engine.LANG_NAMES.values():
+            assert re.search(rf"""['"]{name}['"]""", text), (f, name)
+
+
 def test_model_added_tags_stripped_when_source_untagged():
     p = {"text": "Account settings", "tagged": "Account settings", "style": {"bold": True}}
     out = engine.render_translation(p, "<b>Cài đặt tài khoản</b>")

@@ -3,7 +3,7 @@
 (() => {
   if (window.__zxST) return; // đã nạp: background gửi tiếp tin 'start'
 
-  const LANGS = { vi: 'Tiếng Việt', en: 'English', zh: '中文', ja: '日本語', ko: '한국어', fr: 'Français', de: 'Deutsch', es: 'Español', th: 'ไทย' };
+  const LANGS = { vi: 'Tiếng Việt', en: 'English', zh: '中文', ja: '日本語', ko: '한국어', fr: 'Français', de: 'Deutsch', es: 'Español', th: 'ไทย', id: 'Bahasa Indonesia', pt: 'Português', it: 'Italiano', ru: 'Русский', ar: 'العربية', hi: 'हिन्दी', lo: 'ລາວ', km: 'ខ្មែរ' };
   const STAGES = { CREATED: 'Đang chuẩn bị…', PREPROCESSING: 'Đang xử lý ảnh…', OCR_PROCESSING: 'Đang đọc chữ…', LANGUAGE_DETECTION: 'Đang nhận diện ngôn ngữ…', TRANSLATING: 'AI đang dịch…', RESULT_MAPPING: 'Đang ghép kết quả…', RENDERING: 'Đang dựng ảnh dịch…' };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // Định dạng gốc của đoạn (server phân tích từ ảnh): phông, cỡ, đậm/nghiêng/gạch chân, màu, canh lề, thụt lề.
@@ -230,7 +230,7 @@
       const res = st.result;
       const orig = !!st.showOriginal;
       body = res.paragraphs.length
-        ? res.paragraphs.map((p) => `<p class="p" style="${paraCss(p)}">${paraHtml(p, orig)}</p>`).join('')
+        ? res.paragraphs.map((p) => `<p class="p" dir="auto" style="${paraCss(p)}">${paraHtml(p, orig)}</p>`).join('')
         : '<div class="muted">Không tìm thấy chữ trong vùng đã chọn.</div>';
       if (res.warnings?.length) warn = `<div class="warn">${res.warnings.map(esc).join('<br>')}</div>`;
       foot = `<button class="btn pri" data-a="copy">Sao chép bản dịch</button><button class="btn" data-a="copyo">Sao chép gốc</button>
@@ -289,7 +289,7 @@
       el.className = 'ovb';
       const w = Math.max(24, bb.width / scale), h = Math.max(14, bb.height / scale);
       Object.assign(el.style, { left: `${bb.x / scale}px`, top: `${bb.y / scale}px`, width: `${w}px`, minHeight: `${h}px` });
-      el.innerHTML = paraHtml(p, original);
+      el.dir = 'auto'; el.innerHTML = paraHtml(p, original);
       el.style.cssText += `;${paraCss(p, 10, 40)}${paraColors(p)}`;
       el.title = original ? (p.translatedText || '') : p.text;
       ov.appendChild(el);

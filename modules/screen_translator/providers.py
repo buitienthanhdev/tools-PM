@@ -55,7 +55,7 @@ SPECS = {
                          "Nhập email thì có thể nâng mức chặn lên 50 nghìn."},
 }
 FIELDS = ("api_key", "model", "limit", "enabled", "account_id", "region", "email")
-_LANG = {"azure": {"zh": "zh-Hans"}, "deepl": {"en": "EN-US", "zh": "ZH-HANS"}, "google": {"zh": "zh-CN"},
+_LANG = {"azure": {"zh": "zh-Hans"}, "deepl": {"en": "EN-US", "zh": "ZH-HANS", "pt": "PT-BR"}, "google": {"zh": "zh-CN"},
          "mymemory": {"zh": "zh-CN"}}
 _CF_NEURONS = (9091, 27273)  # neuron / 1 triệu token vào, ra của model mặc định
 
@@ -202,6 +202,11 @@ def state(pid):
 def ready():
     """Các dịch vụ có key đang dùng được, theo thứ tự ưu tiên (không gồm MyMemory: chỉ dùng sau Ollama)."""
     return [pid for pid in SPECS if not SPECS[pid].get("keyless") and state(pid)[0]]
+
+
+def supports(pid, target):
+    """DeepL không chắc nhận các ngôn ngữ này: bỏ qua để một mã lạ không làm cả dịch vụ bị nghỉ."""
+    return pid != "deepl" or target not in ("hi", "lo", "km")
 
 
 def external():

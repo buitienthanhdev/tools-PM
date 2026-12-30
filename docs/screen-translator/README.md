@@ -65,6 +65,14 @@ nếu sau này đóng lại:
 - Tiện ích: dùng chung phiên web của trình duyệt (`credentials: include` + `host_permissions`).
 - Bản Python/tkinter cũ: như ứng dụng Windows, dùng chung tệp phiên nên đăng nhập ở một bản là đủ.
 
+### Model dịch trên máy chủ (2026-12-30)
+Cài: `ollama pull hf.co/tencent/Hy-MT3-1.8B-GGUF:Q4_K_M` (1,35 GB, Apache 2.0, ~2 GB VRAM). Chưa cài thì tự dùng `qwen3:4b-instruct`.
+- Khuôn hội thoại Ollama tự suy ra từ GGUF này bị hỏng (câu cần dịch không tới model), nên gọi `/api/generate` với `raw` và khuôn gốc của
+  Tencent (`llm.complete_raw`), mỗi đoạn một lệnh, 4 lệnh song song trong một lượt GPU.
+- Đoạn mất số/link hoặc hỏng thẻ được dịch lại một lần, giữ bản ít lỗi hơn; đoạn không có kết quả thì qwen3 dịch.
+- 17 ngôn ngữ đích. Ả Rập, Hindi, Lào, Khmer chỉ hiện dạng chữ, không vẽ vào ảnh (Pillow không có libraqm). Tiếng Lào còn lẫn từ Thái.
+- Bộ đọc chữ không đọc được chữ Nga, Ả Rập, Hindi, Lào, Khmer: các ngôn ngữ này chỉ dùng làm đích.
+
 ### Dịch qua API ngoài (2026-12-26, `providers.py`)
 Thay cho quy tắc "không có đường dịch nào ra ngoài" ở trên. Thứ tự: Gemini → Groq → Cloudflare → OpenRouter → Azure → DeepL →
 Google (chỉ dịch vụ đã nhập key) → Ollama → MyMemory (không cần key, chỉ khi Ollama lỗi). Hết hạn mức/lỗi thì dịch vụ kế tiếp

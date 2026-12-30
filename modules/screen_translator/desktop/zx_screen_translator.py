@@ -48,7 +48,8 @@ HUB_PAGE = BASE + "/screen-translator"
 STATE_PATH = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "ZEROXAI", "screen_translator_desktop.json")
 LOGIN_PATH = os.path.join(os.path.dirname(STATE_PATH), "screen_translator.login")  # dùng chung với bản C#
 LANGS = {"vi": "Tiếng Việt", "en": "English", "zh": "中文", "ja": "日本語", "ko": "한국어", "fr": "Français",
-         "de": "Deutsch", "es": "Español", "th": "ไทย"}
+         "de": "Deutsch", "es": "Español", "th": "ไทย", "id": "Bahasa Indonesia", "pt": "Português",
+         "it": "Italiano", "ru": "Русский", "ar": "العربية", "hi": "हिन्दी", "lo": "ລາວ", "km": "ខ្មែរ"}
 STAGES = {"CREATED": "Đang chuẩn bị…", "PREPROCESSING": "Đang xử lý ảnh…", "OCR_PROCESSING": "Đang đọc chữ…",
           "LANGUAGE_DETECTION": "Đang nhận diện ngôn ngữ…", "TRANSLATING": "AI đang dịch…", "RESULT_MAPPING": "Đang ghép kết quả…",
           "RENDERING": "Đang dựng ảnh dịch…"}

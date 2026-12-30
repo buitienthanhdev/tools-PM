@@ -204,7 +204,9 @@ class App
             if (my != seq) return;
             busy = false;
             result = res;
-            if (state.Mode == "overlay") { CloseCard(); ShowOverlay(false, null); }
+            // chữ Ả Rập, Hindi, Lào, Khmer: máy chủ không vẽ được vào ảnh → hiện khung chữ
+            bool textOnly = Fmt.TranslatedPng(res) == null && Fmt.Paras(res).Any(p => !string.IsNullOrEmpty(Fmt.S(p["translatedText"])));
+            if (state.Mode == "overlay" && !textOnly) { CloseCard(); ShowOverlay(false, null); }
             else ShowResult(false);
         }
         catch (OperationCanceledException) { }

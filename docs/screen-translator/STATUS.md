@@ -8,7 +8,7 @@ Trạng thái: **DONE_WITH_LIMITATIONS**
   `%LOCALAPPDATA%\ZEROXAI\st-ocr\venv` qua tiến trình `ocr_worker.py`; EasyOCR (vi+en) cho dòng tiếng Việt và làm dự phòng.
 - Phân tích định dạng: `style.py` (OpenCV) — cỡ, màu chữ/nền, đậm, nghiêng, gạch chân, có chân/không chân, ký hiệu đầu dòng, canh lề, thụt lề.
 - Dịch: API ngoài miễn phí nếu đã nhập key (xem README mục 4), hết hạn mức thì về Ollama.
-- Dịch cục bộ: Ollama loopback, mặc định `qwen3:4b-instruct`; chặn model cloud/host từ xa (`ensure_local_llm`).
+- Dịch cục bộ: Ollama loopback, mặc định `Hy-MT3-1.8B` (từ 2026-12-30), dự phòng `qwen3:4b-instruct`; chặn model cloud/host từ xa (`ensure_local_llm`).
 - Dựng ảnh dịch: `render.py` — mặt nạ nét chữ, nền phẳng tô màu / nền phức tạp `cv2.inpaint` (Telea), vẽ bản dịch bằng
   Arial/Times (đậm/nghiêng), Microsoft YaHei/MS Gothic/Malgun cho đích Trung/Nhật/Hàn; ngắt dòng, nới khung, co chữ tới 9px.
 - Hiển thị: app Windows C# (WinForms .NET 10, `desktop-cs/`, bản tải về; bản tkinter cũ `desktop/` giữ để đối chiếu)

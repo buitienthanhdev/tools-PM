@@ -27,7 +27,7 @@ bp = Blueprint("screen_translator", __name__, url_prefix="/api/screen-translator
 EXTENSION_IDS = {"lnacgemoahmgcjnfamcbaiopapnlgeen"}
 SETTINGS_PATH = os.path.join(config.DATA_DIR, "screen_translator", "settings.json")
 TOKEN_PATH = os.path.join(os.path.dirname(auth.SECRET_PATH) or ".", "screen_translator.token")
-TARGETS = ("vi", "en", "zh", "ja", "ko", "fr", "de", "es", "th")
+TARGETS = tuple(engine.LANG_NAMES)
 DEFAULTS = {"target_lang": "vi", "display_mode": "overlay", "glossary": {}, "preserve_terms": [], "verified": {}}
 JOB_TIMEOUT = 180
 MAX_JOBS = 50
@@ -215,13 +215,14 @@ def pair():
 def capabilities():
     s = load_settings()
     model = engine.translation_model()
+    label = engine.model_label(model)
     try:
         engine.ensure_local_llm(model)
-        llm = {"ok": True, "model": model}
+        llm = {"ok": True, "model": label}
     except engine.TranslatorError as e:
-        llm = {"ok": False, "model": model, "code": e.code, "error": str(e)}
+        llm = {"ok": False, "model": label, "code": e.code, "error": str(e)}
     ready = providers.ready() or ([] if llm["ok"] or not providers.state("mymemory")[0] else ["mymemory"])
-    known = {model, *(providers.name(p) for p in providers.SPECS)}
+    known = {label, *(providers.name(p) for p in providers.SPECS)}
     llm["local"] = not ready
     if ready:
         llm = {"ok": True, "model": providers.name(ready[0]), "local": False}

@@ -266,6 +266,36 @@ def _chat_one(
     return text
 
 
+RAW_PARALLEL = 4
+
+
+@llm_usage.tracked("chat")
+def complete_raw(model, prompts, *, max_tokens, options, name="raw", timeout=120):
+    """Hoàn thành nhiều prompt đã có sẵn khuôn hội thoại (model mà Ollama đọc sai khuôn), song song trong một lượt GPU.
+    → danh sách chữ theo thứ tự; prompt lỗi hoặc bị cắt giữa chừng → None. Mất kết nối/GPU tắt → LLMError."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    st = status(model, MIN_TIMEOUT)
+    if not st["ok"]:
+        raise LLMError(st["error"])
+
+    def one(job):
+        prompt, n = job
+        r = _post("/api/generate", {"model": model, "raw": True, "stream": False, "prompt": prompt,
+                                    "options": {**options, "num_predict": n}}, timeout)
+        if r.status_code != 200:
+            raise LLMError(f"Ollama lỗi HTTP {r.status_code}: {r.text[:200]}")
+        return r.json()
+
+    try:
+        with _turn(model, name), ThreadPoolExecutor(RAW_PARALLEL) as ex:
+            got = list(ex.map(one, zip(prompts, max_tokens)))
+    except requests.RequestException as e:
+        raise LLMError(f"Không gọi được Ollama: {e}") from None
+    llm_usage.note_tokens({k: sum(int(d.get(k) or 0) for d in got) for k in ("prompt_eval_count", "eval_count")})
+    return [None if d.get("done_reason") == "length" else (d.get("response") or "").strip() or None for d in got]
+
+
 def _chat_stream(
     model,
     messages,
