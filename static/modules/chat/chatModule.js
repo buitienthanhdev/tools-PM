@@ -675,6 +675,9 @@ export const chatModule = {
               <div class="sx-voice-bar" id="chatVoiceBar" style="display:${(this._voice?.state || 'idle') !== 'idle' || this._voice?.handsFree ? 'flex' : 'none'};">
                 <span class="sx-voice-dot"></span>
                 <span id="chatVoiceStatus">${esc(VOICE_LABELS[this._voice?.state || 'idle'] || (this._voice?.handsFree ? '🎧 Rảnh tay đang bật' : ''))}</span>
+                <select id="chatVoiceStt" class="sx-composer-select" title="Công cụ nghe và chép lời">
+                  ${[['whisper', '👂 Nghe: Whisper'], ['tinyasr', '👂 Nghe: TinyASR']].map(([k, l]) => `<option value="${k}" ${(this._voice?.stt || localStorage.getItem('zx_voice_stt') || 'whisper') === k ? 'selected' : ''}>${l}</option>`).join('')}
+                </select>
                 <select id="chatVoiceTts" class="sx-composer-select" title="Cách đọc câu trả lời">
                   ${[['voxcpm', '🔊 Giọng AI (VoxCPM)'], ['browser', '⚡ Giọng máy (nhanh)'], ['off', '🔇 Không đọc']].map(([k, l]) => `<option value="${k}" ${(this._voice?.tts || localStorage.getItem('zx_voice_tts') || 'voxcpm') === k ? 'selected' : ''}>${l}</option>`).join('')}
                 </select>
@@ -1057,6 +1060,7 @@ export const chatModule = {
     containerEl.querySelector('#chatMicBtn')?.addEventListener('click', () => this._ensureVoice(containerEl).toggleMic());
     containerEl.querySelector('#chatHandsFreeBtn')?.addEventListener('click', () => this._ensureVoice(containerEl).toggleHandsFree());
     containerEl.querySelector('#chatVoiceStop')?.addEventListener('click', () => this._voice?.stop());
+    containerEl.querySelector('#chatVoiceStt')?.addEventListener('change', (e) => this._ensureVoice(containerEl).setStt(e.target.value));
     containerEl.querySelector('#chatVoiceTts')?.addEventListener('change', (e) => this._ensureVoice(containerEl).setTts(e.target.value));
     containerEl.querySelector('#chatExpertSel')?.addEventListener('change', (e) => { this._expert = e.target.value; });
     containerEl.querySelector('#chatRecipeSel')?.addEventListener('change', (e) => {

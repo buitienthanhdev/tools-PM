@@ -4,7 +4,7 @@ Bộ công cụ AI chạy trên máy chủ GPU riêng, phục vụ tại `https:
 
 | Công cụ | Route | Chạy bằng |
 | --- | --- | --- |
-| Whisper Speech AI | `/Whisper` | OpenAI Whisper (cần ffmpeg, đã gói qua `imageio-ffmpeg`) |
+| Whisper Speech AI | `/Whisper` | OpenAI Whisper (cần ffmpeg, đã gói qua `imageio-ffmpeg`); lựa chọn thứ hai TinyASR chạy CPU (`scripts/setup_tinyasr.ps1`) |
 | VoxCPM Voice AI | `/VoxCPM` | VoxCPM2 (`core/voxengine.py`, không cần gradio) |
 | Nét Ảnh AI | `/Image` | Real-ESRGAN ncnn-vulkan (`modules/image_enhancer/bin`) |
 | Báo cáo tiến độ | `/genreport` | Ollama (`models.genreport`) + mẫu Word |

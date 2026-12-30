@@ -12,11 +12,12 @@ const MAX_TURN_MS = 45000;
 // Whisper hay "nghe" ra mấy câu này từ tiếng ồn/khoảng lặng
 const HALLUCINATION = /^(?:hãy )?(?:subscribe|đăng ký|cảm ơn (?:các bạn|bạn) đã (?:theo dõi|xem|lắng nghe))|^(?:\W|\s)*$|^(?:ừm?|à|ờ|hmm+)\W*$/i;
 const TTS_KEY = 'zx_voice_tts';
+const STT_KEY = 'zx_voice_stt';
 
 export const VOICE_LABELS = {
   idle: '',
   listening: '🎙️ Đang nghe… (nói xong ngừng một nhịp)',
-  transcribing: '✍️ Đang chép lời (Whisper)…',
+  transcribing: '✍️ Đang chép lời…',
   thinking: '🧠 ZEROXAI đang trả lời…',
   speaking: '🔊 Đang đọc câu trả lời…',
 };
@@ -30,6 +31,7 @@ export class VoiceMode {
     this.state = 'idle';
     this.handsFree = false;
     this.tts = localStorage.getItem(TTS_KEY) || 'voxcpm'; // voxcpm | browser | off
+    this.stt = localStorage.getItem(STT_KEY) || 'whisper'; // whisper | tinyasr
     this._stream = null;
     this._rec = null;
     this._audio = null;
@@ -44,6 +46,11 @@ export class VoiceMode {
   setTts(v) {
     this.tts = v;
     localStorage.setItem(TTS_KEY, v);
+  }
+
+  setStt(v) {
+    this.stt = v;
+    localStorage.setItem(STT_KEY, v);
   }
 
   _set(state, extra = '') {
@@ -211,6 +218,7 @@ export class VoiceMode {
   async _transcribe(blob, run) {
     const fd = new FormData();
     fd.append('audio', blob, blob.type.includes('mp4') ? 'voice.m4a' : blob.type.includes('ogg') ? 'voice.ogg' : 'voice.webm');
+    fd.append('engine', this.stt);
     const r = await fetch('/api/voice/listen', { method: 'POST', body: fd });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);

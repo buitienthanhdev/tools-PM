@@ -9,7 +9,7 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 
-from core import gpu, gpu_worker
+from core import gpu, gpu_worker, tiny_asr
 from core.jobs import UPLOAD_DIR, jobs, new_job
 from core.jobs import gpu_wait_msg as _gpu_wait_msg
 
@@ -93,13 +93,13 @@ def _worker_whisper_inner(job_id, audio_path, opts):
         task = opts.get("task", "transcribe")
 
         jobs[job_id].update(
-            {"progress": 10, "message": "[1/4] Đang xếp hàng & cấp phát GPU CUDA..."}
+            {"progress": 10, "message": "[1/4] Đang chuẩn bị (CPU)..." if model_name == "tinyasr" else "[1/4] Đang xếp hàng & cấp phát GPU CUDA..."}
         )
 
         jobs[job_id].update(
             {
                 "progress": 25,
-                "message": f"[2/4] Nạp mô hình OpenAI Whisper ({model_name})...",
+                "message": f"[2/4] Nạp mô hình {'TinyASR' if model_name == 'tinyasr' else f'OpenAI Whisper ({model_name})'}...",
             }
         )
         jobs[job_id].update(
@@ -124,7 +124,10 @@ def _worker_whisper_inner(job_id, audio_path, opts):
             decode_opts["language"] = lang
 
         t0 = time.time()
-        result = gpu_worker.transcribe(audio_path, model_name, **decode_opts)
+        if model_name == "tinyasr":
+            result = gpu_worker.run("tinyasr", {"path": audio_path, "language": lang})
+        else:
+            result = gpu_worker.transcribe(audio_path, model_name, **decode_opts)
         elapsed = round(time.time() - t0, 2)
 
         jobs[job_id].update(
@@ -165,7 +168,7 @@ def _worker_whisper_inner(job_id, audio_path, opts):
             context_bus.publish_standalone(
                 tool="whisper.transcribe",
                 module="whisper",
-                summary=f"Whisper ({model_name}) đã bóc băng âm thanh ({len(full_txt)} ký tự)",
+                summary=f"{'TinyASR' if model_name == 'tinyasr' else f'Whisper ({model_name})'} đã bóc băng âm thanh ({len(full_txt)} ký tự)",
                 output_text=full_txt,
                 owner_email=jobs[job_id].get("owner"),
                 source_label="Whisper Speech AI",
@@ -187,7 +190,13 @@ def _worker_whisper_inner(job_id, audio_path, opts):
             pass
 
 
+_tiny_lock = threading.Lock()  # TinyASR chạy CPU nên không xếp hàng GPU, nhưng mỗi lúc chỉ bóc một file
+
+
 def worker_whisper(job_id, audio_path, opts):
+    if opts.get("model") == "tinyasr":
+        with _tiny_lock:
+            return _worker_whisper_inner(job_id, audio_path, opts)
     try:
         with gpu.task(f"whisper:{job_id}", "whisper", on_wait=_gpu_wait_msg(job_id)):
             _worker_whisper_inner(job_id, audio_path, opts)
@@ -484,6 +493,16 @@ def api_transcribe():
         "language": request.form.get("language", "auto"),
         "task": request.form.get("task", "transcribe"),
     }
+    if opts["model"] == "tinyasr":
+        error = None
+        if not tiny_asr.available():
+            error = "TinyASR chưa được cài trên máy chủ, hãy chọn Whisper."
+        elif opts["task"] != "transcribe":
+            error = "TinyASR chỉ chép lời, không dịch được. Hãy chọn Whisper để dịch."
+        elif opts["language"] not in (*tiny_asr.LANGS, "auto"):
+            error = "TinyASR chưa hỗ trợ ngôn ngữ này, hãy chọn Whisper."
+        if error:
+            return jsonify({"error": error}), 400
     threading.Thread(
         target=worker_whisper, args=(job_id, save_path, opts), daemon=True
     ).start()
@@ -552,8 +571,17 @@ _stt_idle = {"timer": None}
 STT_IDLE_SECONDS = 600  # 10 phút không ai nói → nhả RAM của Whisper CPU
 
 
-def worker_voice_stt(job_id, audio_path, lang):
-    """Chép lời một câu nói: Whisper CPU giữ sẵn trong RAM (nhanh, không đụng GPU); lỗi thì quay về Whisper GPU."""
+_tiny_svc = gpu_worker.Service("tinyasr")
+
+
+def _stop_stt():
+    _stt_svc.stop()
+    _tiny_svc.stop()
+
+
+def worker_voice_stt(job_id, audio_path, lang, engine="whisper"):
+    """Chép lời một câu nói: Whisper CPU (hoặc TinyASR nếu người dùng chọn) giữ sẵn trong RAM (nhanh, không đụng GPU);
+    lỗi thì quay về Whisper GPU."""
     decode = {"task": "transcribe", "condition_on_previous_text": False,
               "initial_prompt": "Đây là cuộc trò chuyện bằng Tiếng Việt với trợ lý ZEROXAI."}
     if lang in ("vi", "en"):
@@ -563,18 +591,21 @@ def worker_voice_stt(job_id, audio_path, lang):
         t = _stt_idle["timer"]
         if t:
             t.cancel()
-        res = _stt_svc.call({"path": audio_path, "model": "turbo", "decode": decode}, timeout=120)
+        if engine == "tinyasr":
+            res = _tiny_svc.call({"path": audio_path, "language": lang, "candidates": ["vi", "en"]}, timeout=120)
+        else:
+            res = _stt_svc.call({"path": audio_path, "model": "turbo", "decode": decode}, timeout=120)
         jobs[job_id].update(status="completed", progress=100, message="Xong",
-                            result={"text": (res.get("text") or "").strip(), "language": res.get("language"), "engine": "whisper-cpu"})
+                            result={"text": (res.get("text") or "").strip(), "language": res.get("language"), "engine": "tinyasr" if engine == "tinyasr" else "whisper-cpu"})
         try:
             os.remove(audio_path)
         except OSError:
             pass
     except Exception as e:
-        print(f"[voice] Whisper CPU lỗi, dùng GPU: {e}")
+        print(f"[voice] {engine} (CPU) lỗi, dùng Whisper GPU: {e}")
         worker_whisper(job_id, audio_path, {"model": "turbo", "language": lang, "task": "transcribe", "quiet": True})
     finally:
-        t = threading.Timer(STT_IDLE_SECONDS, _stt_svc.stop)
+        t = threading.Timer(STT_IDLE_SECONDS, _stop_stt)
         t.daemon = True
         _stt_idle["timer"] = t
         t.start()
@@ -599,7 +630,8 @@ def api_voice_listen():
     save_path = str(UPLOAD_DIR / f"voice_{job_id}{ext}")
     with open(save_path, "wb") as out:
         out.write(data)
-    threading.Thread(target=worker_voice_stt, args=(job_id, save_path, lang if lang in ("vi", "en") else "auto"), daemon=True).start()
+    engine = "tinyasr" if request.form.get("engine") == "tinyasr" and tiny_asr.available() else "whisper"
+    threading.Thread(target=worker_voice_stt, args=(job_id, save_path, lang if lang in ("vi", "en") else "auto", engine), daemon=True).start()
     return jsonify({"job_id": job_id, "status": "queued"})
 
 

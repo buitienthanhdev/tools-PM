@@ -72,6 +72,14 @@ export const whisperModule = {
             </div>
 
             <div class="form-group">
+              <label class="form-label" for="whisperEngine">Công cụ chép lời</label>
+              <select class="form-select" id="whisperEngine">
+                <option value="whisper" selected>Whisper — nhiều ngôn ngữ, dịch được sang tiếng Anh</option>
+                <option value="tinyasr">TinyASR — mạnh tiếng Việt, nhẹ, không cần GPU</option>
+              </select>
+            </div>
+
+            <div class="form-group" id="whisperModelGroup">
               <label class="form-label">Mô hình AI</label>
               <select class="form-select" id="whisperModel">
                 <option value="turbo" selected>Turbo — nhanh & chính xác nhất (khuyên dùng)</option>
@@ -289,6 +297,22 @@ export const whisperModule = {
 
     btnStart?.addEventListener('click', () => this.startTranscribe(containerEl));
 
+    // TinyASR chỉ có một cỡ model và không dịch được
+    const engineSel = containerEl.querySelector('#whisperEngine');
+    const applyEngine = () => {
+      const tiny = engineSel.value === 'tinyasr';
+      const task = containerEl.querySelector('#whisperTask');
+      containerEl.querySelector('#whisperModelGroup').style.display = tiny ? 'none' : '';
+      task.querySelector('option[value="translate"]').disabled = tiny;
+      if (tiny) task.value = 'transcribe';
+    };
+    engineSel.value = localStorage.getItem('zx_stt_engine') === 'tinyasr' ? 'tinyasr' : 'whisper';
+    applyEngine();
+    engineSel.addEventListener('change', () => {
+      localStorage.setItem('zx_stt_engine', engineSel.value);
+      applyEngine();
+    });
+
     containerEl.querySelector('#whisperSegSearch')?.addEventListener('input', (e) => {
       this.state.searchQuery = e.target.value;
       if (this.state.resultData) this.renderResult(this.state.resultData, containerEl.querySelector('#resultText'));
@@ -393,7 +417,7 @@ export const whisperModule = {
     if (progressText) progressText.textContent = 'Đang tải file lên server...';
     if (resultText) resultText.textContent = 'Đang tiến hành bóc băng âm thanh...';
 
-    const model = containerEl.querySelector('#whisperModel').value;
+    const model = containerEl.querySelector('#whisperEngine').value === 'tinyasr' ? 'tinyasr' : containerEl.querySelector('#whisperModel').value;
     const language = containerEl.querySelector('#whisperLang').value;
     const task = containerEl.querySelector('#whisperTask').value;
 
@@ -403,7 +427,7 @@ export const whisperModule = {
         id: jobRes.job_id,
         module: 'whisper',
         route: '/Whisper',
-        title: `Whisper Bóc Băng (${this.state.selectedFile.name})`,
+        title: `${model === 'tinyasr' ? 'TinyASR' : 'Whisper'} Bóc Băng (${this.state.selectedFile.name})`,
       });
       eventBus.emit('toast:show', { message: '🚀 Tác vụ đã chạy ngầm! Bạn có thể chuyển trang thoải mái.' });
     } catch (err) {

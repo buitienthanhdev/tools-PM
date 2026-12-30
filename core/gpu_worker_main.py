@@ -20,7 +20,13 @@ def _whisper(p):
     return {"text": res.get("text", ""), "language": res.get("language", "unknown"), "segments": segs}
 
 
-KINDS = {"whisper": _whisper}
+def _tinyasr(p):
+    from core import tiny_asr
+
+    return tiny_asr.transcribe(p["path"], p.get("language", "auto"), p.get("candidates"))
+
+
+KINDS = {"whisper": _whisper, "tinyasr": _tinyasr}
 
 _ocr = None
 
@@ -76,7 +82,7 @@ def _whisper_cpu(p):
     return {"text": res.get("text", ""), "language": res.get("language", "unknown")}
 
 
-SERVICES = {"easyocr": _easyocr, "voxcpm": _voxcpm, "whisper_cpu": _whisper_cpu}
+SERVICES = {"easyocr": _easyocr, "voxcpm": _voxcpm, "whisper_cpu": _whisper_cpu, "tinyasr": _tinyasr}
 
 
 def serve(kind):
@@ -90,6 +96,8 @@ def serve(kind):
 
 
 def main():
+    sys.stdin.reconfigure(encoding="utf-8")  # web đọc/ghi UTF-8; mặc định của Windows (cp1252) không in được tiếng Việt
+    sys.stdout.reconfigure(encoding="utf-8")
     kind = sys.argv[1]
     if len(sys.argv) > 2 and sys.argv[2] == "--serve":
         return serve(kind)
