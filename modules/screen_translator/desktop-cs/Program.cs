@@ -11,6 +11,8 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // Cần văn hoá thật để ô chữ đổi bàn phím theo ngôn ngữ (chế độ invariant làm nó ném lỗi), nhưng số luôn viết dạng 10.5
+        System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
         ApplicationConfiguration.Initialize();
         // Lỗi bất ngờ: ghi nhật ký, không bật hộp thoại .NET giữa màn hình người dùng
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
