@@ -439,6 +439,24 @@ def test_render_translation_replaces_text_and_keeps_original():
     assert info["overflowParagraphs"] == 0
 
 
+def test_onnx_rec_reads_like_paddle_and_is_optional(monkeypatch, tmp_path):
+    from PIL import ImageDraw, ImageFont
+
+    from modules.screen_translator import onnx_rec, paddle_ocr, render
+
+    calls = []
+    monkeypatch.setattr(paddle_ocr._worker, "run", lambda img, boxes_only=False: calls.append(boxes_only) or [{"box": [10, 5, 330, 40]}])
+    with monkeypatch.context() as m:
+        m.setattr(onnx_rec, "_dir", lambda: tmp_path)
+        assert not onnx_rec.available() and paddle_ocr.recognize(None) == [{"box": [10, 5, 330, 40]}] and calls == [False]
+    if not onnx_rec.available() or not os.path.isfile(os.path.join(render.FONT_DIR, "arial.ttf")):
+        pytest.skip("chưa tải model ONNX")
+    img = Image.new("RGB", (360, 50), "white")
+    ImageDraw.Draw(img).text((16, 8), "Save changes 2027", font=ImageFont.truetype(os.path.join(render.FONT_DIR, "arial.ttf"), 30), fill="black")
+    ln = paddle_ocr.recognize(img)[0]
+    assert calls[-1] is True and ln["lat"][0] == ln["ch"][0] == "Save changes 2027" and ln["lat"][1] > 0.9 and "ko" in ln
+
+
 def test_caps_vietnamese_is_translated_in_lowercase(monkeypatch):
     seen = []
 

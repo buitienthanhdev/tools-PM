@@ -5,6 +5,7 @@ Kết quả cho mỗi dòng chữ tìm thấy: khung (poly) + chữ đọc bởi
   ch  — PP-OCRv5 (Trung giản/phồn, Nhật, Anh)
   lat — latin PP-OCRv5 (Anh, châu Âu; giữ tốt dấu câu, ký hiệu •, -, +)
   ko  — korean PP-OCRv5 (chỉ chạy cho dòng không có chữ Hán/Kana)
+Có tệp ONNX thì bên gọi chỉ xin khung ("boxes_only") rồi tự nhận dạng, nhanh hơn ~20 lần.
 Bên gọi (engine.py) chọn kết quả theo bộ chữ và dùng EasyOCR cho tiếng Việt.
 """
 
@@ -52,7 +53,9 @@ def main():
                 crops.append(img[y0:y1, x0:x1])
                 boxes.append([int(x0), int(y0), int(x1 - x0), int(y1 - y0)])
             res = []
-            if crops:
+            if req.get("boxes_only"):  # bên gọi tự nhận dạng bằng ONNX (onnx_rec.py)
+                res = [{"box": b} for b in boxes]
+            elif crops:
                 ch = rec_ch.predict(crops)
                 lat = rec_lat.predict(crops)
                 for i, (c, l) in enumerate(zip(ch, lat)):

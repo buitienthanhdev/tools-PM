@@ -154,7 +154,7 @@ def _rows_tight(a):
     return a[ys.min():ys.max() + 1] if ys.size else a
 
 
-def match_font(ink, text, bold, italic):
+def match_font(ink, text, bold, italic, prefer=None, only=None):
     """Nhận tên phông: vẽ lại chính dòng chữ OCR bằng từng phông đã cài (đúng kiểu đậm/nghiêng), so với ảnh dòng chữ.
     Điểm = tương quan hình (đã co về cùng khung, làm mờ nhẹ cho chịu lệch vài pixel) trừ phạt lệch tỉ lệ rộng/cao
     (bề rộng chữ là dấu hiệu mạnh nhất phân biệt Arial/Segoe/Verdana…); so cả dòng và từng từ, lấy điểm cao hơn.
@@ -163,6 +163,10 @@ def match_font(ink, text, bold, italic):
     → (tên, họ, điểm, điểm phông thứ hai, chiều cao dòng / cỡ chữ của phông đó) hoặc None."""
     from . import fonts
 
+    if prefer and prefer[0]:  # (tên phông, điểm đủ nhận): phông đã gặp ở dòng khác trong cùng ảnh: khớp chắc thì khỏi so cả danh mục (~0.2 giây mỗi dòng)
+        m = match_font(ink, text, bold, italic, only=prefer[0])
+        if m and m[2] >= prefer[1]:
+            return m
     text = text.strip()  # giữ cả ký hiệu đầu dòng: nét của nó cũng nằm trong ảnh dòng
     h, w = ink.shape
     letters = [c for c in text if c.isalpha()]
@@ -177,6 +181,8 @@ def match_font(ink, text, bold, italic):
     # Vòng loại nhanh: cả dòng, vẽ cỡ nhỏ, chỉ độ đậm đo được; chỉ TOP_K phông dẫn đầu vào vòng so kỹ bên dưới
     pre = []
     for name, fam in fonts.installed():
+        if only is not None and name not in only:
+            continue
         p = fonts.file_for(name, bold, italic)
         s = _shape_score(ink, _render_tight(text, p, PRE_SIZE), sig) if p else None
         if s is not None:
@@ -219,9 +225,10 @@ ASPECT_W = 0.5  # trọng số phạt lệch tỉ lệ rộng/cao (chỉnh trên
 SIG_DIV = 28  # độ mờ khi so hình = chiều cao dòng / SIG_DIV
 BOTH_WEIGHTS = True
 WEIGHT_PEN = 0.02  # phạt nhẹ khi khớp bằng độ đậm khác với độ đậm đo được
+MATCH_SURE = 0.9  # từ ngưỡng này coi như đúng phông (phông khác cùng loại chỉ tới ~0.86)
 MATCH_MIN = 0.55  # dưới ngưỡng này coi như không nhận được (ảnh nhoè, OCR sai nhiều) → dùng ước lượng có chân/không chân
 
-def analyze_line(img, box, scale=1.0, text=None):
+def analyze_line(img, box, scale=1.0, text=None, prefer=None):
     """img: mảng RGB (ảnh đã phóng), box: [x, y, w, h] theo toạ độ ảnh đó; text: chữ OCR của dòng (dùng để nhận
     phông chữ nghiêng). → dict định dạng của dòng."""
     import cv2
@@ -233,7 +240,7 @@ def analyze_line(img, box, scale=1.0, text=None):
     if crop.size and 6 <= y1 - y0 < 40:  # chữ nhỏ: phóng 2× để đo nét/chân chữ (ngưỡng chỉnh ở độ phân giải này)
         win = img[y0:min(H, y1 + max(3, h // 5)), x0:x1]
         big = cv2.resize(win, (win.shape[1] * 2, win.shape[0] * 2), interpolation=cv2.INTER_LANCZOS4)
-        return analyze_line(big, [0, 0, (x1 - x0) * 2, (y1 - y0) * 2], scale * 2, text)
+        return analyze_line(big, [0, 0, (x1 - x0) * 2, (y1 - y0) * 2], scale * 2, text, prefer)
     if crop.size == 0 or h < 6 or w < 6:
         return {"size": max(8, round(h / scale * 0.8))}
     gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
@@ -292,7 +299,7 @@ def analyze_line(img, box, scale=1.0, text=None):
     bold = bold_ratio >= (0.207 if size < 17 else 0.195)
     # Ước lượng họ phông khi không nhận được tên (chữ nhỏ hơn 16px: răng cưa làm giả chân chữ; chữ nghiêng: không đo được)
     serif = foot_ratio >= 1.9 and size >= 16 and not italic
-    m = match_font(ink_body, text, bold, italic) if text else None
+    m = match_font(ink_body, text, bold, italic, prefer) if text else None
     name = None
     if m and m[2] >= MATCH_MIN:
         name, fam = m[0], m[1]
@@ -310,7 +317,7 @@ def analyze_line(img, box, scale=1.0, text=None):
     return out
 
 
-def outlined(img, box, scale, text):
+def outlined(img, box, scale, text, prefer=None):
     """Chữ có viền (phụ đề, ảnh bìa video): tách ruột chữ khỏi viền để đo đúng màu, phông, cỡ.
     → kiểu như analyze_line kèm "stroke" (màu viền), hoặc None nếu chữ không có viền."""
     import cv2
@@ -336,7 +343,7 @@ def outlined(img, box, scale, text):
         if min(np.abs(ring - bg).sum(), np.abs(ring - color).sum(), np.abs(color - bg).sum()) < 90:
             continue  # quanh ruột chữ là nền luôn → không có viền
         page = np.where(fill[..., None], 0, 255).astype(np.uint8).repeat(3, 2)
-        st = analyze_line(page, [0, 0, page.shape[1], page.shape[0]], scale, text)
+        st = analyze_line(page, [0, 0, page.shape[1], page.shape[0]], scale, text, prefer)
         return {**st, "color": _hex(color), "bg": _hex(bg), "stroke": _hex(ring), "underline": False}
     return None
 

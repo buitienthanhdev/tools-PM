@@ -86,7 +86,7 @@ class _Worker:
             self.proc.kill()
         self.proc = None
 
-    def run(self, img):
+    def run(self, img, boxes_only=False):
         """img: PIL RGB → danh sách dòng {box, ch, lat, ko?} theo toạ độ của img."""
         with self.lock:
             if self.dead:
@@ -101,7 +101,7 @@ class _Worker:
             buf = io.BytesIO()
             img.save(buf, format="PNG")
             self.seq += 1
-            req = {"id": self.seq, "png_b64": base64.b64encode(buf.getvalue()).decode()}
+            req = {"id": self.seq, "png_b64": base64.b64encode(buf.getvalue()).decode(), "boxes_only": boxes_only}
             try:
                 self.proc.stdin.write(json.dumps(req) + "\n")
                 self.proc.stdin.flush()
@@ -118,7 +118,11 @@ _worker = _Worker()
 
 
 def recognize(img):
-    return _worker.run(img)
+    from . import onnx_rec
+
+    if not onnx_rec.available():
+        return _worker.run(img)
+    return onnx_rec.read_lines(img, [ln["box"] for ln in _worker.run(img, boxes_only=True)])
 
 
 def warm():

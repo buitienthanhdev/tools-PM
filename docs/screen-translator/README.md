@@ -76,6 +76,7 @@ Cài: `ollama pull hf.co/tencent/Hy-MT3-1.8B-GGUF:Q4_K_M` (1,35 GB, Apache 2.0, 
   Tencent (`llm.complete_raw`), mỗi đoạn một lệnh, 4 lệnh song song trong một lượt GPU.
 - Đoạn mất số/link hoặc hỏng thẻ được dịch lại một lần, giữ bản ít lỗi hơn; đoạn không có kết quả thì qwen3 dịch.
 - 17 ngôn ngữ đích. Hindi, Lào, Khmer chỉ hiện dạng chữ, không vẽ vào ảnh (Pillow không có libraqm). Ả Rập vẽ được nhờ `arabic.py`, nhưng trong ảnh bỏ dấu nguyên âm ngắn. Tiếng Lào còn lẫn từ Thái.
+- Nhận dạng PP-OCRv5 chạy bằng ONNX Runtime (`onnx_rec.py`, model trong `%LOCALAPPDATA%\ZEROXAI\st-ocr\onnx`): giống hệt bản Paddle, nhanh hơn ~20 lần. Thiếu tệp thì tự dùng Paddle.
 - Bộ đọc chữ không đọc được chữ Nga, Ả Rập, Hindi, Lào, Khmer: các ngôn ngữ này chỉ dùng làm đích.
 
 ### Dịch qua API ngoài (2026-12-26, `providers.py`)

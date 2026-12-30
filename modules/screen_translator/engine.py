@@ -268,13 +268,19 @@ def ocr(arr, scale=1.0, should_abort=None):
             xs = [float(p[0]) for p in pts]
             ys = [float(p[1]) for p in pts]
             raw.append(([min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)], text, conf))
-    blocks = []
+    blocks, sure_fonts, all_fonts = [], set(), set()
     for (x, y, w, h), text, conf in raw:
         text = str(text).strip()
         if not text:
             continue
+        # Một màn hình chỉ dùng vài phông: sau 8 dòng đầu chỉ so với các phông đã gặp
+        known = (all_fonts, style.MATCH_MIN) if len(blocks) >= 8 else (sure_fonts, style.MATCH_SURE)
         try:
-            st = style.outlined(arr, [x, y, w, h], scale, text) or style.analyze_line(arr, [x, y, w, h], scale, text)
+            st = style.outlined(arr, [x, y, w, h], scale, text, known) or style.analyze_line(arr, [x, y, w, h], scale, text, known)
+            if st.get("fontName"):
+                all_fonts.add(st["fontName"])
+                if st["_match"] >= style.MATCH_SURE:
+                    sure_fonts.add(st["fontName"])
         except Exception as e:  # noqa: BLE001 — định dạng chỉ là phần thêm, không được làm hỏng lượt dịch
             _log(f"[screen-translator] bỏ qua phân tích định dạng: {e}")
             st = {"size": max(8, round(h / scale * 0.8))}
