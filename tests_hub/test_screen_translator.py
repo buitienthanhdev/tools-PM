@@ -153,7 +153,7 @@ def test_hy_mt3_prompt_retry_and_fallback(monkeypatch):
     monkeypatch.setattr(llm, "_chat_one", lambda model, msgs, **k: json.dumps({"translations": [{"id": "p4", "text": "Mất"}]}))
     out, used = engine.translate_paragraphs(paras, "vi", glossary={"primer": "sơn lót"})
     assert out == {"p1": "Giá 19,99", "p2": "Nhấn <b>Xoá</b> ngay", "p3": "Thoa sơn lót", "p4": "Mất"}
-    assert used == f"Hy-MT3-1.8B + {engine.DEFAULT_MODEL}" and [len(c) for c in calls] == [4, 2]
+    assert used == f"Hy-MT3-1.8B + {engine.GEMMA_MODEL}" and [len(c) for c in calls] == [4, 2]
     assert calls[0][0].startswith("<｜hy_begin▁of▁sentence｜><｜hy_User｜>Translate the following text into Vietnamese")
     assert calls[0][0].endswith("It costs 19.99<｜hy_Assistant｜>") and "primer translates to sơn lót" in calls[0][2]
 
@@ -161,7 +161,34 @@ def test_hy_mt3_prompt_retry_and_fallback(monkeypatch):
         raise llm.LLMError("hỏng")
 
     monkeypatch.setattr(llm, "complete_raw", dead)
-    assert engine.translate_paragraphs(paras[3:], "vi") == ({"p4": "Mất"}, engine.DEFAULT_MODEL)
+    assert engine.translate_paragraphs(paras[3:], "vi") == ({"p4": "Mất"}, engine.GEMMA_MODEL)
+
+
+def test_gemma_sees_screenshot_then_falls_back(monkeypatch):
+    from core import llm
+
+    monkeypatch.setattr(engine, "translation_model", lambda: engine.GEMMA_MODEL)
+    monkeypatch.setattr(engine, "ensure_local_llm", lambda m: None)
+    monkeypatch.setattr(engine, "_resident_ctx", lambda m: 4096)
+    monkeypatch.setattr("modules.screen_translator.providers.ready", lambda: [])
+    seen = []
+
+    def chat(model, msgs, **k):
+        seen.append((model, "images" in msgs[1]))
+        return json.dumps({"translations": [{"id": "p1", "text": "<b style='x'>Lion</b>\nwins \U0001f602"}]})
+
+    monkeypatch.setattr(llm, "_chat_one", chat)
+    paras = [{"id": "p1", "text": "sư tử hơn", "tagged": "<b>sư tử</b> hơn"}]
+    img = Image.new("RGB", (300, 60), "white")
+    assert engine.translate_paragraphs(paras, "en", image=img) == ({"p1": "<b>Lion</b> wins"}, engine.GEMMA_MODEL)
+    assert seen == [(engine.GEMMA_MODEL, True)]
+
+    def dead(*a, **k):
+        raise llm.LLMError("hết VRAM")
+
+    monkeypatch.setattr(llm, "_chat_one", dead)
+    monkeypatch.setattr(llm, "complete_raw", lambda model, prompts, **k: ["Lion wins"])
+    assert engine.translate_paragraphs([{"id": "p1", "text": "sư tử hơn"}], "en", image=img) == ({"p1": "Lion wins"}, "Hy-MT3-1.8B")
 
 
 def test_missing_tokens_accepts_native_number_style():

@@ -66,6 +66,11 @@ nếu sau này đóng lại:
 - Bản Python/tkinter cũ: như ứng dụng Windows, dùng chung tệp phiên nên đăng nhập ở một bản là đủ.
 
 ### Model dịch trên máy chủ (2026-12-30)
+Thứ tự (`engine.MODELS`): `gemma4:12b` → Hy-MT3-1.8B → `qwen3:4b-instruct`; model chưa cài hoặc lỗi thì sang model kế tiếp.
+- `gemma4:12b` (`ollama pull gemma4:12b`, 8 GB, Apache 2.0, ~10 GB VRAM) dịch cả màn hình một lượt và xem kèm ảnh vùng chụp nên tự sửa được chữ
+  OCR đọc sai. Ảnh chỉ đưa cho Ollama trên máy chủ, không gửi API ngoài. Đo: ~0,5 giây khi đã nạp, ~6 giây khi phải nạp lại.
+
+Hy-MT3-1.8B (dự phòng):
 Cài: `ollama pull hf.co/tencent/Hy-MT3-1.8B-GGUF:Q4_K_M` (1,35 GB, Apache 2.0, ~2 GB VRAM). Chưa cài thì tự dùng `qwen3:4b-instruct`.
 - Khuôn hội thoại Ollama tự suy ra từ GGUF này bị hỏng (câu cần dịch không tới model), nên gọi `/api/generate` với `raw` và khuôn gốc của
   Tencent (`llm.complete_raw`), mỗi đoạn một lệnh, 4 lệnh song song trong một lượt GPU.

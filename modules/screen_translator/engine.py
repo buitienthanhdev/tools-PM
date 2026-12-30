@@ -569,8 +569,10 @@ def ensure_local_llm(model: str):
     return info
 
 
-HY_MODEL = "hf.co/tencent/Hy-MT3-1.8B-GGUF:Q4_K_M"  # chuyên dịch, 102 ngôn ngữ, ~2 GB VRAM (docs/screen-translator/README.md)
-DEFAULT_MODEL = "qwen3:4b-instruct"  # dự phòng khi chưa cài hoặc Hy-MT3 không dịch được đoạn nào đó
+GEMMA_MODEL = "gemma4:12b"  # model chính: hiểu thành ngữ, chịu được chữ đọc sai, xem cả màn hình một lượt; ~10 GB VRAM
+HY_MODEL = "hf.co/tencent/Hy-MT3-1.8B-GGUF:Q4_K_M"  # dự phòng 1: chuyên dịch, 102 ngôn ngữ, ~2 GB VRAM (docs/screen-translator/README.md)
+DEFAULT_MODEL = "qwen3:4b-instruct"  # dự phòng 2
+MODELS = (GEMMA_MODEL, HY_MODEL, DEFAULT_MODEL)
 
 
 def model_label(model):
@@ -578,7 +580,7 @@ def model_label(model):
 
 
 def translation_model():
-    """Model trong cấu hình; không có thì Hy-MT3 rồi model nhỏ dự phòng nếu đã cài, cuối cùng là model chat chung."""
+    """Model trong cấu hình; không có thì model đầu tiên trong MODELS đã cài, cuối cùng là model chat chung."""
     import requests
 
     from routes.workspace import LOCKED_CHAT_MODEL
@@ -590,7 +592,7 @@ def translation_model():
         tags = requests.get(f"{config.get().get('ollama_url', 'http://127.0.0.1:11434')}/api/tags", timeout=3,
                             proxies={"http": None, "https": None}).json().get("models", [])
         names = {t.get("name") for t in tags}
-        for name in (HY_MODEL, DEFAULT_MODEL):
+        for name in MODELS:
             if name in names:
                 return name
     except (requests.RequestException, ValueError):
@@ -624,8 +626,9 @@ def _rules(target, source, glossary, preserve):
     tname = LANG_NAMES.get(target, target)
     rules = [
         f"Dịch từng đoạn sang {tname} ({target}), tự nhiên và đúng nghĩa; các đoạn là chữ đọc được trên cùng một màn hình.",
+        "Các đoạn liền nhau có thể là một câu bị ngắt giữa chừng: hiểu cả câu rồi mới dịch từng đoạn, sao cho đọc nối lại vẫn đúng nghĩa.",
         "Giữ nguyên: số, đơn vị, URL, email, mã sản phẩm, tên biến/hàm/lệnh, phím tắt, tên riêng và thương hiệu.",
-        "Chữ nguồn đọc bằng OCR nên có thể sai dấu câu (dấu phẩy thành ';', dấu chấm thành ':', '-' hay '_'): "
+        "Chữ nguồn đọc bằng OCR nên có thể sai dấu tiếng Việt, dính chữ hoặc sai dấu câu (dấu phẩy thành ';', dấu chấm thành ':', '-' hay '_'): "
         "dịch theo nghĩa đúng và dùng dấu câu chuẩn trong bản dịch.",
         "Đoạn có thẻ <b>, <i>, <u> (đậm, nghiêng, gạch chân): giữ đúng các thẻ đó quanh phần dịch tương ứng; "
         "đoạn không có thẻ thì không tự thêm thẻ.",
@@ -686,8 +689,9 @@ def translate_with(pid, paras, target, out, *, source=None, glossary=None, prese
     return providers.attempt(pid, run)
 
 
-def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=None, timeout=120):
+def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=None, timeout=120, image=None):
     """Dịch mọi đoạn: API ngoài còn hạn mức → Ollama → MyMemory; dịch vụ sau chỉ dịch các đoạn còn thiếu.
+    image: ảnh PIL của vùng chụp, chỉ đưa cho model cục bộ xem được ảnh, không bao giờ gửi cho API ngoài.
     → ({id: bản dịch}, tên các dịch vụ đã dùng). Đoạn không ai dịch được → không có khoá (báo lỗi riêng)."""
     from . import providers
 
@@ -712,7 +716,7 @@ def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=
         via(pid, end - LOCAL_RESERVE + 5)
     if len(out) < len(paras):
         try:
-            got, model = _translate_local([p for p in paras if p["id"] not in out], target, end=end, **kw)
+            got, model = _translate_local([p for p in paras if p["id"] not in out], target, end=end, image=image, **kw)
             out.update(got)
             if got:
                 used.append(model)
@@ -768,38 +772,61 @@ def _translate_hy(paras, target, glossary, preserve, end):
     return out
 
 
-def _translate_local(paras, target, *, source, glossary, preserve, end):
-    """Dịch bằng Ollama trên máy chủ: Hy-MT3 trước, đoạn nào nó không dịch được thì model dự phòng. → ({id: bản dịch}, tên model)."""
+def _translate_local(paras, target, *, source, glossary, preserve, end, image=None):
+    """Dịch bằng Ollama trên máy chủ: model chính trước, đoạn nào nó không dịch được thì model dự phòng kế tiếp trong MODELS.
+    → ({id: bản dịch}, tên các model đã dùng)."""
     from core import llm
 
-    model = translation_model()
-    ensure_local_llm(model)
-    if model != HY_MODEL:
-        return _translate_chat(model, paras, target, source=source, glossary=glossary, preserve=preserve, end=end)
-    out, used = {}, []
-    try:
-        out = _translate_hy(paras, target, glossary, preserve, end)
-        used = [model_label(model)] if out else []
-    except llm.LLMError as e:
-        _log(f"[screen-translator] Hy-MT3 lỗi, dùng {DEFAULT_MODEL}: {e}")
-    rest = [p for p in paras if p["id"] not in out]
-    if rest:
+    first = translation_model()
+    chain = [first] + [m for m in MODELS if m != first] if first in MODELS else [first]
+    out, used, err = {}, [], None
+    for model in chain:
+        rest = [p for p in paras if p["id"] not in out]
+        if not rest or (err and time.monotonic() > end - 10):
+            break
         try:
-            ensure_local_llm(DEFAULT_MODEL)
-            got, name = _translate_chat(DEFAULT_MODEL, rest, target, source=source, glossary=glossary, preserve=preserve, end=end)
+            ensure_local_llm(model)
+            if model == HY_MODEL:
+                got = _translate_hy(rest, target, glossary, preserve, end)
+            else:
+                got, _ = _translate_chat(model, rest, target, source=source, glossary=glossary, preserve=preserve, end=end,
+                                         image=image if model == GEMMA_MODEL else None)
             out.update(got)
-            used += [name] if got else []
-        except TranslatorError:
-            if not out:
-                raise
+            used += [model_label(model)] if got else []
+        except (llm.LLMError, TranslatorError) as e:
+            _log(f"[screen-translator] {model} không dịch được: {e}")
+            err = err or (e if isinstance(e, TranslatorError) else TranslatorError("translate_failed", f"AI dịch cục bộ chưa trả lời được: {e}"))
+    if not out and err:
+        raise err
     return out, " + ".join(used)
 
 
-def _translate_chat(model, paras, target, *, source, glossary, preserve, end):
+def _shot(img):
+    """Ảnh vùng chụp → JPEG base64 cạnh dài 768–1280px cho model xem được ảnh."""
+    import base64
+
+    side = max(img.size)
+    k = min(max(side, 768), 1280) / side
+    buf = io.BytesIO()
+    img.resize((max(1, round(img.width * k)), max(1, round(img.height * k)))).save(buf, "JPEG", quality=92)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def _plain_like(source, text):
+    """Bỏ những thứ model tự thêm khi nhìn ảnh: thẻ có thuộc tính, xuống dòng, biểu tượng cảm xúc không có trong chữ gốc."""
+    text = re.sub(r"<(/?[biu])\s[^<>]*>", r"<\1>", text)
+    text = "".join(c for c in text if c in source or not (unicodedata.category(c) == "So" or c in "\u200d\ufe0f"))
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _translate_chat(model, paras, target, *, source, glossary, preserve, end, image=None):
     """Một model chat đa năng: cả lô trong một lệnh, trả JSON (giữ ngữ cảnh chung). → ({id: bản dịch}, model)."""
     from core import llm
 
     rules = _rules(target, source, glossary, preserve)
+    if image is not None:
+        rules += "\nCó kèm ảnh chụp màn hình: nhìn ảnh để biết chữ đúng khi đoạn bị đọc sai, và để hiểu ngữ cảnh. Chỉ dịch các đoạn đã cho."
+        image = _shot(image)
 
     def once(batch, temperature, timeout):
         chars = sum(len(p["text"]) for p in batch)
@@ -808,10 +835,15 @@ def _translate_chat(model, paras, target, *, source, glossary, preserve, end):
             "type": "array", "items": {"type": "object", "required": ["id", "text"], "properties": {
                 "id": {"type": "string", "enum": [p["id"] for p in batch]}, "text": {"type": "string"}}}}}}
         # _chat_one: gọi đúng model đã kiểm tra là cục bộ, không đi qua danh sách model dự phòng
-        text = llm._chat_one(model, _messages(rules, batch), fmt=schema, temperature=temperature,
+        msgs = _messages(rules, batch)
+        if image:
+            msgs[1]["images"] = [image]
+        text = llm._chat_one(model, msgs, fmt=schema, temperature=temperature,
                              num_predict=min(8192, 256 + chars * 4), num_ctx=_resident_ctx(model), timeout=timeout,
                              name="screen-translator")
-        return _parse_translations(text, batch)
+        got = _parse_translations(text, batch)
+        src = {p["id"]: p.get("tagged") or p["text"] for p in batch}
+        return {k: _plain_like(src[k], t) for k, t in got.items()} if image else got
 
     out, err = {}, None
     for temperature in (0.1, 0.3):  # lần 2: chỉ dịch lại các đoạn còn thiếu (hoặc cả lô nếu lần 1 hỏng/bị cắt)
@@ -891,7 +923,7 @@ def run_pipeline(data: bytes, target: str, *, settings=None, on_state=None, shou
         t = time.perf_counter()
         remaining = max(10, int(deadline - time.monotonic())) if deadline else 120
         tr, model = translate_paragraphs(paras, target, source=source, glossary=settings.get("glossary"),
-                                         preserve=settings.get("preserve_terms"), timeout=remaining)
+                                         preserve=settings.get("preserve_terms"), timeout=remaining, image=img)
         m["translationMs"] = round((time.perf_counter() - t) * 1000)
         result["translationModel"] = model
         step("RESULT_MAPPING")
