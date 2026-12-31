@@ -74,8 +74,8 @@ export const whisperModule = {
             <div class="form-group">
               <label class="form-label" for="whisperEngine">Công cụ chép lời</label>
               <select class="form-select" id="whisperEngine">
-                <option value="whisper" selected>Whisper — nhiều ngôn ngữ, dịch được sang tiếng Anh</option>
-                <option value="tinyasr">TinyASR — mạnh tiếng Việt, nhẹ, không cần GPU</option>
+                <option value="tinyasr">TinyASR — tốt nhất cho tiếng Việt, không cần GPU</option>
+                <option value="whisper">Whisper — nhiều ngôn ngữ, dịch được sang tiếng Anh</option>
               </select>
             </div>
 
@@ -306,10 +306,16 @@ export const whisperModule = {
       task.querySelector('option[value="translate"]').disabled = tiny;
       if (tiny) task.value = 'transcribe';
     };
-    engineSel.value = localStorage.getItem('zx_stt_engine') === 'tinyasr' ? 'tinyasr' : 'whisper';
-    applyEngine();
+    // Chưa tự chọn thì tiếng Việt dùng TinyASR, tiếng khác dùng Whisper
+    const langSel = containerEl.querySelector('#whisperLang');
+    const defaultEngine = () => {
+      engineSel.value = localStorage.getItem('zx_stt_choice') || (langSel.value === 'vi' ? 'tinyasr' : 'whisper');
+      applyEngine();
+    };
+    defaultEngine();
+    langSel.addEventListener('change', defaultEngine);
     engineSel.addEventListener('change', () => {
-      localStorage.setItem('zx_stt_engine', engineSel.value);
+      localStorage.setItem('zx_stt_choice', engineSel.value);
       applyEngine();
     });
 

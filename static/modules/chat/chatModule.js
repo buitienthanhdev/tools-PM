@@ -16,7 +16,7 @@ import { svgIcon } from '../../components/icons.js';
 import { agentStage } from '../../components/agentStage.js';
 import { brainStudioModal } from '../../components/brainStudioModal.js';
 import { SwarmWorkspace } from '../../components/swarmWorkspace.js';
-import { VoiceMode, VOICE_LABELS } from './voiceMode.js';
+import { STT_KEY, VoiceMode, VOICE_LABELS } from './voiceMode.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -676,7 +676,7 @@ export const chatModule = {
                 <span class="sx-voice-dot"></span>
                 <span id="chatVoiceStatus">${esc(VOICE_LABELS[this._voice?.state || 'idle'] || (this._voice?.handsFree ? '🎧 Rảnh tay đang bật' : ''))}</span>
                 <select id="chatVoiceStt" class="sx-composer-select" title="Công cụ nghe và chép lời">
-                  ${[['whisper', '👂 Nghe: Whisper'], ['tinyasr', '👂 Nghe: TinyASR']].map(([k, l]) => `<option value="${k}" ${(this._voice?.stt || localStorage.getItem('zx_voice_stt') || 'whisper') === k ? 'selected' : ''}>${l}</option>`).join('')}
+                  ${[['tinyasr', '👂 Nghe: TinyASR'], ['whisper', '👂 Nghe: Whisper']].map(([k, l]) => `<option value="${k}" ${(this._voice?.stt || localStorage.getItem(STT_KEY) || 'tinyasr') === k ? 'selected' : ''}>${l}</option>`).join('')}
                 </select>
                 <select id="chatVoiceTts" class="sx-composer-select" title="Cách đọc câu trả lời">
                   ${[['voxcpm', '🔊 Giọng AI (VoxCPM)'], ['browser', '⚡ Giọng máy (nhanh)'], ['off', '🔇 Không đọc']].map(([k, l]) => `<option value="${k}" ${(this._voice?.tts || localStorage.getItem('zx_voice_tts') || 'voxcpm') === k ? 'selected' : ''}>${l}</option>`).join('')}

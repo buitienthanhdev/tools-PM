@@ -75,3 +75,26 @@ def test_real_worker(tmp_path):
     txt.write_text("not audio")
     with pytest.raises(gpu_worker.WorkerError, match="Không đọc được"):
         gpu_worker.run("tinyasr", {"path": str(txt), "language": "vi"}, timeout=60)
+
+
+def test_assistant_tool_uses_tinyasr_for_vietnamese_then_whisper(monkeypatch, tmp_path):
+    from contextlib import nullcontext
+
+    from core import tool_registry as tr
+
+    (tmp_path / "a.wav").write_bytes(b"x")
+    monkeypatch.setattr(tr, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(tr, "_resolve_file_from_ctx", lambda *a, **k: {"name": "a.wav", "stored_name": "a.wav"})
+    monkeypatch.setattr(tr.gpu, "task", lambda *a, **k: nullcontext())
+    monkeypatch.setattr(tiny_asr, "available", lambda: True)
+    monkeypatch.setattr(gpu_worker, "run", lambda kind, p: {"text": "tiny", "segments": []})
+    monkeypatch.setattr(gpu_worker, "transcribe", lambda *a, **k: {"text": "whisper", "segments": []})
+    ctx = {"register_artifact": lambda *a, **k: {}}
+    assert tr._tool_whisper_transcribe({}, ctx)["output_text"] == "tiny"
+    assert tr._tool_whisper_transcribe({"language": "en"}, ctx)["output_text"] == "whisper"
+
+    def boom(*a):
+        raise gpu_worker.WorkerError("hỏng")
+
+    monkeypatch.setattr(gpu_worker, "run", boom)
+    assert tr._tool_whisper_transcribe({}, ctx)["output_text"] == "whisper"

@@ -195,10 +195,17 @@ def _tool_whisper_transcribe(args: dict, ctx: dict):
 
     lang = args.get("language") or "vi"
     fid = uuid.uuid4().hex[:10]
-    with gpu.task(f"whisper:zeroxai:{fid}", "whisper"):
-        from core import gpu_worker
+    from core import gpu_worker, tiny_asr
 
-        res = gpu_worker.transcribe(str(src_path), "turbo", language=None if lang == "auto" else lang, task="transcribe")
+    res = None
+    if lang == "vi" and tiny_asr.available():  # tiếng Việt: TinyASR chép đúng hơn và không cần GPU
+        try:
+            res = gpu_worker.run("tinyasr", {"path": str(src_path), "language": "vi"})
+        except gpu_worker.WorkerError as e:
+            print(f"[whisper.transcribe] TinyASR lỗi, dùng Whisper: {e}")
+    if res is None:
+        with gpu.task(f"whisper:zeroxai:{fid}", "whisper"):
+            res = gpu_worker.transcribe(str(src_path), "turbo", language=None if lang == "auto" else lang, task="transcribe")
     text = (res.get("text") or "").strip()
     out_stored = f"ws_out_{fid}.txt"
     (Path(UPLOAD_DIR) / out_stored).write_text(text, encoding="utf-8")
