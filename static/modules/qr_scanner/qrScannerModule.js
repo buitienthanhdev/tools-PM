@@ -1,6 +1,6 @@
 /**
  * ZEROXAI — QR Screen Snip (route /qr-scanner)
- * Đồng bộ hệ thống giao diện macOS Light & Dark (theme.css + module.css).
+ * Giao diện tối giản chuẩn macOS Light & Dark đồng bộ toàn hệ thống (theme.css + module.css).
  */
 
 import { pageHero, panelHead, svgIcon } from '../../components/pageHero.js';
@@ -17,60 +17,55 @@ const isHttpUrl = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
 const toast = (message, type = 'info') => eventBus.emit('toast:show', { message, type });
 
 const CSS = `
-.qr-launch{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-.qr-fab-badge{width:46px;height:46px;border-radius:var(--radius-full);background:var(--accent-tint);color:var(--accent-primary);border:1px solid var(--border-accent);display:grid;place-items:center;flex:none}
-.qr-launch-info{flex:1;min-width:240px}
-.qr-launch-info strong{display:block;font-size:15px;font-weight:600;color:var(--text-primary)}
-.qr-launch-info span{display:block;margin-top:3px;font-size:13px;color:var(--text-secondary);line-height:1.5}
+.qr-shell{display:flex;flex-direction:column;gap:16px}
+.qr-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.qr-tabs{display:inline-flex;gap:3px;padding:3px;border-radius:var(--radius-sm);background:var(--bg-surface-secondary);border:1px solid var(--border-primary)}
+.qr-tabs button{border:0;background:transparent;padding:6px 14px;border-radius:var(--radius-xs);font:inherit;font-size:13px;font-weight:500;color:var(--text-secondary);cursor:pointer;white-space:nowrap;transition:all var(--transition-fast)}
+.qr-tabs button:hover{color:var(--text-primary)}
+.qr-tabs button.on{background:var(--bg-surface);color:var(--text-primary);font-weight:600;box-shadow:var(--shadow-xs)}
 .qr-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(320px,1fr);gap:16px;align-items:start}
 @media(max-width:1100px){.qr-grid{grid-template-columns:1fr}}
-.qr-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
-.qr-stage-wrap{display:flex;flex-direction:column;gap:8px;align-items:center}
+.qr-stage-wrap{display:flex;flex-direction:column;gap:10px;align-items:center}
 .qr-stage{position:relative;display:inline-block;max-width:100%;user-select:none;touch-action:none;cursor:crosshair;line-height:0;border-radius:var(--radius-sm);overflow:hidden;border:1px solid var(--border-primary);background:var(--bg-surface-secondary)}
-.qr-stage img{display:block;max-width:100%;max-height:62vh;pointer-events:none}
+.qr-stage img{display:block;max-width:100%;max-height:60vh;pointer-events:none}
 .qr-sel{position:absolute;border:2px solid var(--accent-primary);box-shadow:0 0 0 9999px rgba(0,0,0,.48);pointer-events:none;z-index:3}
 .qr-sel-dim{position:absolute;top:-24px;left:0;background:var(--bg-surface);color:var(--accent-primary);border:1px solid var(--border-accent);font-size:11px;font-weight:600;padding:2px 7px;border-radius:var(--radius-xs);white-space:nowrap;line-height:1.3;box-shadow:var(--shadow-xs)}
 .qr-bbox{position:absolute;border:2.5px solid var(--status-success);background:var(--status-success-tint);border-radius:4px;z-index:2;transition:transform var(--transition-fast);cursor:pointer}
 .qr-bbox:hover{transform:scale(1.02)}
-.qr-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);background:var(--bg-surface-secondary);font-size:13px;color:var(--text-primary);cursor:pointer;margin-bottom:14px}
-.qr-toggle code{font-family:var(--font-mono);font-size:12px;color:var(--accent-primary)}
-.qr-toggle input{width:16px;height:16px;accent-color:var(--accent-primary);cursor:pointer;flex:none}
+.qr-switch{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-secondary);cursor:pointer;user-select:none}
+.qr-switch input{position:absolute;opacity:0;width:0;height:0}
+.qr-track{position:relative;width:34px;height:20px;border-radius:999px;background:var(--border-strong);transition:background var(--transition-fast);flex:none}
+.qr-track::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform var(--transition-fast)}
+.qr-switch input:checked + .qr-track{background:var(--accent-primary)}
+.qr-switch input:checked + .qr-track::after{transform:translateX(14px)}
 .qr-cards{display:flex;flex-direction:column;gap:10px}
-.qr-card{border:1px solid var(--border-primary);border-radius:var(--radius-md);padding:13px 14px;background:var(--bg-surface-secondary);display:flex;flex-direction:column;gap:8px}
+.qr-card{border:1px solid var(--border-primary);border-radius:var(--radius-md);padding:14px 16px;background:var(--bg-surface-secondary);display:flex;flex-direction:column;gap:10px}
 .qr-card.primary{border-color:var(--border-accent);background:var(--bg-surface);box-shadow:var(--shadow-xs)}
 .qr-badges{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .qr-pill{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:var(--radius-full);background:var(--accent-tint);color:var(--accent-primary)}
 .qr-pill.ok{background:var(--status-success-tint);color:var(--status-success)}
 .qr-pill.warn{background:var(--status-warning-tint);color:var(--status-warning)}
 .qr-pill.bad{background:var(--status-error-tint);color:var(--status-error)}
-.qr-url{font-family:var(--font-mono);font-size:12.5px;line-height:1.5;word-break:break-all;color:var(--text-primary);background:var(--bg-input);padding:8px 10px;border-radius:var(--radius-sm);border:1px solid var(--border-primary)}
+.qr-url{font-family:var(--font-mono);font-size:12.5px;line-height:1.55;word-break:break-all;color:var(--text-primary);background:var(--bg-input);padding:9px 11px;border-radius:var(--radius-sm);border:1px solid var(--border-primary)}
 .qr-warn-box{font-size:12px;line-height:1.45;padding:7px 10px;border-radius:var(--radius-sm);background:var(--status-warning-tint);color:var(--status-warning)}
 .qr-warn-box.bad{background:var(--status-error-tint);color:var(--status-error)}
 .qr-auto-banner{font-size:12.5px;font-weight:500;padding:8px 12px;border-radius:var(--radius-sm);background:var(--status-success-tint);color:var(--status-success);margin-bottom:10px}
-.qr-actions{display:flex;gap:7px;flex-wrap:wrap}
-.qr-hist-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:18px;padding-top:14px;border-top:1px solid var(--border-subtle)}
-.qr-hist{display:flex;flex-direction:column;gap:6px;max-height:240px;overflow:auto;margin-top:10px}
-.qr-hist-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);background:var(--bg-surface-secondary);font-size:12.5px}
-.qr-hist-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-primary)}
-.qr-hist-item small{color:var(--text-muted);display:block;font-size:11px;margin-top:1px}
+.qr-actions{display:flex;gap:8px;flex-wrap:wrap}
+.qr-kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid var(--border-strong);background:var(--bg-surface);font-family:var(--font-mono);font-size:11.5px;color:var(--text-primary)}
+.qr-steps{margin:8px 0 0 18px;padding:0;font-size:13.5px;line-height:1.85;color:var(--text-secondary)}
+.qr-steps b{color:var(--text-primary)}
 .qr-muted{font-size:12.5px;color:var(--text-secondary)}
 `;
 
-function loadAutoOpen() {
-  try { return localStorage.getItem(AUTO_OPEN_KEY) === '1'; } catch { return false; }
-}
-function saveAutoOpen(v) {
-  try { localStorage.setItem(AUTO_OPEN_KEY, v ? '1' : '0'); } catch { /* ignore */ }
-}
+function loadAutoOpen() { try { return localStorage.getItem(AUTO_OPEN_KEY) === '1'; } catch { return false; } }
+function saveAutoOpen(v) { try { localStorage.setItem(AUTO_OPEN_KEY, v ? '1' : '0'); } catch { /* ignore */ } }
 function loadHistory() {
   try {
     const arr = JSON.parse(localStorage.getItem(HIST_KEY) || '[]');
     return Array.isArray(arr) ? arr : [];
   } catch { return []; }
 }
-function saveHistory(arr) {
-  try { localStorage.setItem(HIST_KEY, JSON.stringify(arr.slice(0, 20))); } catch { /* ignore */ }
-}
+function saveHistory(arr) { try { localStorage.setItem(HIST_KEY, JSON.stringify(arr.slice(0, 20))); } catch { /* ignore */ } }
 
 export const qrScannerModule = {
   id: 'qr_scanner',
@@ -92,8 +87,9 @@ export const qrScannerModule = {
       document.head.appendChild(st);
     }
 
-    const s = (this._s = {
+    this._s = {
       el,
+      tab: 'scan',
       imgDataUrl: null,
       imgW: 0,
       imgH: 0,
@@ -106,66 +102,10 @@ export const qrScannerModule = {
       autoOpen: loadAutoOpen(),
       history: loadHistory(),
       statusMsg: '',
-    });
-
-    el.innerHTML = `
-      ${pageHero(this, {
-        title: 'QR Screen <span class="thin">Snip</span>',
-        sub: 'Chụp trực tiếp màn hình hoặc dán ảnh (Ctrl+V từ Win+Shift+S), kéo khoanh vùng như Snipping Tool để quét mã QR và mở link an toàn ngay lập tức.',
-        word: 'QR Snip',
-        meta: ['Snipping trực tiếp', 'Đa lớp OpenCV', 'Chặn link độc hại'],
-      })}
-      <div class="mp-body">
-        <div class="mp-panel qr-launch">
-          <div class="qr-fab-badge">${svgIcon('qr_scanner', 22, 1.9)}</div>
-          <div class="qr-launch-info">
-            <strong>Nút nổi quét QR mọi nơi</strong>
-            <span>Bấm nút tròn nổi (hoặc <b>Ctrl+Alt+Q</b> trên Windows) → màn hình phủ tối → kéo chọn vùng chứa QR → xem trước tên miền & mở link an toàn.</span>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-sm" id="qr-launch-win">${svgIcon('pin', 14, 2)} Bật nút nổi Windows</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="qr-show-web-fab">${svgIcon('eye', 14, 2)} Hiện nút nổi Web</button>
-            <a href="${API}/download/desktop" class="btn btn-secondary btn-sm" download="QRScreenSnip_Windows.zip">${svgIcon('download', 14, 2)} Tải .zip</a>
-          </div>
-        </div>
-
-        <div class="qr-grid">
-          <div class="mp-panel">
-            ${panelHead('01', 'Chụp &', 'khoanh vùng QR')}
-            <div class="qr-toolbar">
-              <button type="button" class="btn btn-primary btn-sm" id="qr-capture">${svgIcon('eye', 14, 2)} Chụp màn hình</button>
-              <input type="file" id="qr-file" accept="image/*" hidden />
-              <button type="button" class="btn btn-secondary btn-sm" id="qr-pick">${svgIcon('upload', 14, 2)} Chọn ảnh</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="qr-scan-full" disabled>${svgIcon('search', 14, 2)} Quét toàn ảnh</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="qr-clear" disabled>${svgIcon('trash', 14, 2)} Xóa ảnh</button>
-            </div>
-            <div id="qr-stage-host"></div>
-            <div id="qr-status-line" class="qr-muted" style="margin-top:10px;"></div>
-          </div>
-
-          <div class="mp-panel">
-            ${panelHead('02', 'Kết quả &', 'mở link')}
-            <label class="qr-toggle">
-              <span><strong>Tự động mở link</strong> (chỉ áp dụng <code>http/https</code> khi ra 1 URL)</span>
-              <input type="checkbox" id="qr-auto-open" ${s.autoOpen ? 'checked' : ''} />
-            </label>
-            <div id="qr-auto-banner"></div>
-            <div id="qr-results"></div>
-
-            <div class="qr-hist-head">
-              <strong style="font-size:13px;color:var(--text-primary);">Lịch sử quét gần đây (<span id="qr-hist-count">0</span>)</strong>
-              <button type="button" class="btn btn-secondary btn-sm" id="qr-hist-clear">Xóa lịch sử</button>
-            </div>
-            <div class="qr-hist" id="qr-hist"></div>
-          </div>
-        </div>
-      </div>`;
+    };
 
     this._bindGlobalPaste();
-    this._bindControls();
-    this._renderStage();
-    this._renderResults();
-    this._renderHistory();
+    this._draw();
   },
 
   unmount(el) {
@@ -181,67 +121,201 @@ export const qrScannerModule = {
     if (this._onPaste) document.removeEventListener('paste', this._onPaste);
     this._onPaste = (e) => {
       if (!this._s) return;
-      const items = Array.from(e.clipboardData?.files || []);
-      const img = items.find((f) => f.type.startsWith('image/'));
+      const img = Array.from(e.clipboardData?.files || []).find((f) => f.type.startsWith('image/'));
       if (img) {
         e.preventDefault();
+        this._s.tab = 'scan';
         this._loadFile(img, true);
       }
     };
     document.addEventListener('paste', this._onPaste);
   },
 
-  _bindControls() {
+  _draw() {
     const s = this._s;
-    const $ = (id) => s.el.querySelector('#' + id);
+    if (!s) return;
 
-    $('qr-capture')?.addEventListener('click', () => this._captureScreen());
-    $('qr-pick')?.addEventListener('click', () => $('qr-file')?.click());
-    $('qr-file')?.addEventListener('change', (e) => {
+    const tabs = [
+      ['scan', 'Quét QR'],
+      ['history', `Lịch sử${s.history.length ? ` (${s.history.length})` : ''}`],
+      ['desktop', 'Nút nổi & App Windows'],
+    ];
+
+    s.el.innerHTML = `
+      <div class="qr-shell">
+        ${pageHero(this, {
+          title: 'QR Screen <span class="thin">Snip</span>',
+          sub: 'Chụp màn hình hoặc dán ảnh (Ctrl+V), kéo chọn vùng như Snipping Tool để giải mã QR và mở liên kết an toàn.',
+          word: 'QR',
+          meta: ['Snipping trực tiếp', 'OpenCV đa lớp', 'Chặn link độc hại'],
+        })}
+
+        <div class="qr-bar">
+          <div class="qr-tabs" role="tablist">
+            ${tabs.map(([k, label]) => `<button type="button" role="tab" aria-selected="${s.tab === k}" data-qr-tab="${k}" class="${s.tab === k ? 'on' : ''}">${label}</button>`).join('')}
+          </div>
+          <div class="qr-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="qr-quick-win">${svgIcon('pin', 14, 2)} Bật nút nổi Windows</button>
+          </div>
+        </div>
+
+        <div id="qr-tab-body"></div>
+      </div>`;
+
+    s.el.querySelectorAll('[data-qr-tab]').forEach((b) => {
+      b.onclick = () => { s.tab = b.dataset.qrTab; this._draw(); };
+    });
+    s.el.querySelector('#qr-quick-win')?.addEventListener('click', () => launchWindowsQrFab({ snip: false }));
+
+    const body = s.el.querySelector('#qr-tab-body');
+    if (s.tab === 'scan') this._drawScanTab(body);
+    else if (s.tab === 'history') this._drawHistoryTab(body);
+    else this._drawDesktopTab(body);
+  },
+
+  _drawScanTab(body) {
+    const s = this._s;
+    const leftActions = s.imgDataUrl
+      ? `<button type="button" class="btn btn-primary btn-sm" id="qr-capture" ${s.busy ? 'disabled' : ''}>${svgIcon('eye', 14, 2)} Chụp lại</button>
+         <button type="button" class="btn btn-secondary btn-sm" id="qr-scan-full" ${s.busy ? 'disabled' : ''}>${svgIcon('search', 14, 2)} Quét toàn ảnh</button>
+         <button type="button" class="btn btn-secondary btn-sm" id="qr-clear" ${s.busy ? 'disabled' : ''}>${svgIcon('trash', 14, 2)} Xóa</button>`
+      : `<button type="button" class="btn btn-primary btn-sm" id="qr-capture">${svgIcon('eye', 14, 2)} Chụp màn hình</button>
+         <button type="button" class="btn btn-secondary btn-sm" id="qr-pick">${svgIcon('upload', 14, 2)} Chọn ảnh</button>`;
+
+    const autoSwitch = `
+      <label class="qr-switch" title="Tự động mở trình duyệt khi quét ra 1 liên kết http/https">
+        <span>Tự mở link</span>
+        <input type="checkbox" id="qr-auto-open" ${s.autoOpen ? 'checked' : ''} />
+        <span class="qr-track"></span>
+      </label>`;
+
+    body.innerHTML = `
+      <div class="qr-grid">
+        <div class="mp-panel">
+          ${panelHead('01', 'Vùng quét', 'QR', leftActions)}
+          <input type="file" id="qr-file" accept="image/*" hidden />
+          <div id="qr-stage-host"></div>
+          ${s.statusMsg ? `<div class="qr-muted" style="margin-top:10px;">${esc(s.statusMsg)}</div>` : ''}
+        </div>
+
+        <div class="mp-panel">
+          ${panelHead('02', 'Kết quả', '', autoSwitch)}
+          <div id="qr-auto-banner"></div>
+          <div id="qr-results"></div>
+        </div>
+      </div>`;
+
+    body.querySelector('#qr-capture')?.addEventListener('click', () => this._captureScreen());
+    body.querySelector('#qr-pick')?.addEventListener('click', () => body.querySelector('#qr-file')?.click());
+    body.querySelector('#qr-file')?.addEventListener('change', (e) => {
       const f = e.target.files?.[0];
       if (f) this._loadFile(f, true);
       e.target.value = '';
     });
-    $('qr-scan-full')?.addEventListener('click', () => this._scan(null));
-    $('qr-clear')?.addEventListener('click', () => {
-      s.imgDataUrl = null;
-      s.imgW = 0;
-      s.imgH = 0;
-      s.selRect = null;
-      s.lastScanRect = null;
-      s.results = [];
-      s.autoOpenedUrl = null;
-      s.statusMsg = '';
-      this._syncButtons();
-      this._renderStage();
-      this._renderResults();
+    body.querySelector('#qr-scan-full')?.addEventListener('click', () => this._scan(null));
+    body.querySelector('#qr-clear')?.addEventListener('click', () => {
+      Object.assign(s, { imgDataUrl: null, imgW: 0, imgH: 0, selRect: null, lastScanRect: null, results: [], autoOpenedUrl: null, statusMsg: '' });
+      this._draw();
     });
-    $('qr-auto-open')?.addEventListener('change', (e) => {
+    body.querySelector('#qr-auto-open')?.addEventListener('change', (e) => {
       s.autoOpen = !!e.target.checked;
       saveAutoOpen(s.autoOpen);
       toast(s.autoOpen ? 'Đã bật tự động mở link (http/https).' : 'Đã tắt tự động mở link.', 'info');
     });
-    $('qr-hist-clear')?.addEventListener('click', () => {
+
+    this._renderStage(body.querySelector('#qr-stage-host'));
+    this._renderResults(body.querySelector('#qr-results'), body.querySelector('#qr-auto-banner'));
+  },
+
+  _drawHistoryTab(body) {
+    const s = this._s;
+    const clearBtn = s.history.length
+      ? '<button type="button" class="btn btn-secondary btn-sm" id="qr-hist-clear">Xóa lịch sử</button>'
+      : '';
+    body.innerHTML = `
+      <div class="mp-panel">
+        ${panelHead('01', 'Lịch sử', 'quét gần đây', clearBtn)}
+        ${s.history.length ? `
+          <div style="overflow-x:auto;">
+            <table class="mp-table">
+              <thead><tr><th>Nội dung / Tên miền</th><th>Loại</th><th>Thời gian</th><th style="text-align:right">Thao tác</th></tr></thead>
+              <tbody>
+                ${s.history.map((h, i) => `
+                  <tr>
+                    <td style="max-width:460px;word-break:break-all;">
+                      ${h.domain ? `<b>${esc(h.domain)}</b><div class="qr-muted" style="font-size:12px;">${esc(h.text)}</div>` : esc(h.text)}
+                    </td>
+                    <td><span class="qr-pill">${esc((h.kind || 'text').toUpperCase())}</span></td>
+                    <td class="qr-muted" style="white-space:nowrap;">${esc(h.at)}</td>
+                    <td style="text-align:right;white-space:nowrap;">
+                      ${isHttpUrl(h.safe_url) ? `<a class="btn btn-primary btn-sm" href="${esc(h.safe_url)}" target="_blank" rel="noopener noreferrer">${svgIcon('arrow', 12, 2)} Mở</a>` : ''}
+                      <button type="button" class="btn btn-secondary btn-sm" data-hist-copy="${i}">${svgIcon('copy', 12, 2)} Chép</button>
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>` : `
+          <div class="mp-empty">
+            <div class="mp-drop-ic">${svgIcon('clock', 22, 1.7)}</div>
+            <div>Chưa có lịch sử quét nào trong phiên trình duyệt này.</div>
+          </div>`}
+      </div>`;
+
+    body.querySelector('#qr-hist-clear')?.addEventListener('click', () => {
       s.history = [];
       saveHistory([]);
-      this._renderHistory();
+      this._draw();
     });
-    $('qr-launch-win')?.addEventListener('click', () => launchWindowsQrFab({ snip: false }));
-    $('qr-show-web-fab')?.addEventListener('click', () => {
-      showQrFloatingFab();
-      toast('Đã hiển thị lại nút nổi QR góc phải dưới màn hình Web!', 'success');
+    body.querySelectorAll('[data-hist-copy]').forEach((b) => {
+      b.onclick = async () => {
+        const h = s.history[Number(b.dataset.histCopy)];
+        if (!h) return;
+        await navigator.clipboard.writeText(h.text).catch(() => {});
+        toast('Đã sao chép!', 'success');
+      };
     });
   },
 
-  _syncButtons() {
-    const s = this._s;
-    if (!s) return;
-    const fullBtn = s.el.querySelector('#qr-scan-full');
-    const clrBtn = s.el.querySelector('#qr-clear');
-    const statusLine = s.el.querySelector('#qr-status-line');
-    if (fullBtn) fullBtn.disabled = !s.imgDataUrl || s.busy;
-    if (clrBtn) clrBtn.disabled = !s.imgDataUrl || s.busy;
-    if (statusLine) statusLine.textContent = s.statusMsg || (s.imgDataUrl ? `Ảnh ${s.imgW}×${s.imgH} px — Kéo chuột trên ảnh để khoanh vùng mã QR.` : '');
+  _drawDesktopTab(body) {
+    body.innerHTML = `
+      <div class="qr-grid">
+        <div class="mp-panel">
+          ${panelHead('01', 'Nút nổi Windows', 'quét trên mọi ứng dụng')}
+          <p class="qr-muted" style="line-height:1.6;">
+            Nút tròn nổi luôn nằm trên mọi cửa sổ Windows (Zalo, PDF, Word, trình duyệt khác…). Bấm 1 cái hoặc nhấn <span class="qr-kbd">Ctrl+Alt+Q</span> để kéo chọn vùng và mở link ngay.
+          </p>
+          <ol class="qr-steps">
+            <li>Trên máy này: bấm <b>Bật nút nổi Windows</b> bên dưới để chạy ngay.</li>
+            <li>Trên máy khác: tải gói <b>.zip</b>, giải nén và chạy <b>QRScannerSnip.vbs</b>.</li>
+            <li>Chuột phải vào nút tròn để bật <b>Tự mở link</b> hoặc <b>Khởi động cùng Windows</b>.</li>
+          </ol>
+          <div class="qr-actions" style="margin-top:16px;">
+            <button type="button" class="btn btn-primary btn-sm" id="qr-launch-win">${svgIcon('pin', 14, 2)} Bật nút nổi Windows</button>
+            <a href="${API}/download/desktop" class="btn btn-secondary btn-sm" download="QRScreenSnip_Windows.zip">${svgIcon('download', 14, 2)} Tải gói Windows (.zip)</a>
+          </div>
+        </div>
+
+        <div class="mp-panel">
+          ${panelHead('02', 'Nút nổi Web', 'trên mọi trang Hub')}
+          <p class="qr-muted" style="line-height:1.6;">
+            Nút nổi tròn góc phải dưới màn hình cho phép chụp và quét QR từ bất kỳ trang nào trong PM Hub mà không cần chuyển sang trang này.
+          </p>
+          <ol class="qr-steps">
+            <li>Bấm 1 cái vào nút tròn để mở khung cắt vùng trực tiếp.</li>
+            <li>Kéo thả nút tròn tới bất kỳ vị trí nào bạn thích.</li>
+            <li>Chuột phải vào nút tròn để ẩn nếu tạm chưa cần dùng.</li>
+          </ol>
+          <div class="qr-actions" style="margin-top:16px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="qr-show-web-fab">${svgIcon('eye', 14, 2)} Hiện lại nút nổi Web</button>
+          </div>
+        </div>
+      </div>`;
+
+    body.querySelector('#qr-launch-win')?.addEventListener('click', () => launchWindowsQrFab({ snip: false }));
+    body.querySelector('#qr-show-web-fab')?.addEventListener('click', () => {
+      showQrFloatingFab();
+      toast('Đã hiển thị lại nút nổi QR góc phải dưới màn hình Web!', 'success');
+    });
   },
 
   async _captureScreen() {
@@ -253,33 +327,29 @@ export const qrScannerModule = {
     }
     let stream = null;
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { cursor: 'never' },
-        audio: false,
-      });
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: { cursor: 'never' }, audio: false });
       const video = document.createElement('video');
       video.srcObject = stream;
       video.muted = true;
       await video.play();
       await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
-      const w = video.videoWidth;
-      const h = video.videoHeight;
+      const w = video.videoWidth, h = video.videoHeight;
       if (!w || !h) throw new Error('Không lấy được khung hình màn hình.');
       const canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
       canvas.getContext('2d').drawImage(video, 0, 0, w, h);
-      s.imgDataUrl = canvas.toDataURL('image/png');
-      s.imgW = w;
-      s.imgH = h;
-      s.selRect = null;
-      s.lastScanRect = null;
-      s.results = [];
-      s.autoOpenedUrl = null;
-      s.statusMsg = `Đã chụp màn hình (${w}×${h} px). Kéo chuột khoanh vùng mã QR để quét nhanh.`;
-      this._syncButtons();
-      this._renderStage();
-      this._renderResults();
+      Object.assign(s, {
+        imgDataUrl: canvas.toDataURL('image/png'),
+        imgW: w,
+        imgH: h,
+        selRect: null,
+        lastScanRect: null,
+        results: [],
+        autoOpenedUrl: null,
+        statusMsg: `Đã chụp màn hình (${w}×${h} px). Kéo chuột khoanh vùng mã QR để quét nhanh.`,
+      });
+      this._draw();
       this._scan(null, { silentEmpty: true });
     } catch (err) {
       if (err?.name !== 'AbortError' && err?.name !== 'NotAllowedError') {
@@ -299,17 +369,17 @@ export const qrScannerModule = {
       const img = new Image();
       img.onload = () => {
         if (this._s !== s) return;
-        s.imgDataUrl = dataUrl;
-        s.imgW = img.naturalWidth;
-        s.imgH = img.naturalHeight;
-        s.selRect = null;
-        s.lastScanRect = null;
-        s.results = [];
-        s.autoOpenedUrl = null;
-        s.statusMsg = `Đã nạp ${file.name || 'ảnh dán'} (${s.imgW}×${s.imgH} px).`;
-        this._syncButtons();
-        this._renderStage();
-        this._renderResults();
+        Object.assign(s, {
+          imgDataUrl: dataUrl,
+          imgW: img.naturalWidth,
+          imgH: img.naturalHeight,
+          selRect: null,
+          lastScanRect: null,
+          results: [],
+          autoOpenedUrl: null,
+          statusMsg: `Ảnh ${img.naturalWidth}×${img.naturalHeight} px — Kéo chuột khoanh vùng để quét lại nếu cần.`,
+        });
+        this._draw();
         if (autoScan) this._scan(null);
       };
       img.src = dataUrl;
@@ -317,18 +387,16 @@ export const qrScannerModule = {
     reader.readAsDataURL(file);
   },
 
-  _renderStage() {
+  _renderStage(host) {
     const s = this._s;
-    if (!s) return;
-    const host = s.el.querySelector('#qr-stage-host');
-    if (!host) return;
+    if (!s || !host) return;
 
     if (!s.imgDataUrl) {
       host.innerHTML = `
         <div class="mp-drop" id="qr-drop">
           <div class="mp-drop-ic">${svgIcon('qr_scanner', 24, 1.8)}</div>
-          <div class="mp-drop-title">Dán ảnh chụp màn hình (<u>Ctrl+V</u>) hoặc <u>bấm chọn ảnh</u></div>
-          <div class="mp-drop-sub">Mẹo nhanh trên Windows: nhấn Win + Shift + S rồi dán thẳng vào trang này — hệ thống tự quét ngay.</div>
+          <div class="mp-drop-title">Dán ảnh chụp màn hình (<span class="qr-kbd">Ctrl+V</span>) hoặc <u>bấm chọn ảnh</u></div>
+          <div class="mp-drop-sub">Mẹo Windows: nhấn <span class="qr-kbd">Win+Shift+S</span> cắt vùng QR rồi dán thẳng vào đây để quét ngay.</div>
         </div>`;
       const drop = host.querySelector('#qr-drop');
       drop?.addEventListener('click', () => s.el.querySelector('#qr-file')?.click());
@@ -352,9 +420,8 @@ export const qrScannerModule = {
         const top = (base.y + by * base.h) * 100;
         const width = bw * base.w * 100;
         const height = bh * base.h * 100;
-        const title = item.domain || item.text || 'QR';
         const urlAttr = isHttpUrl(item.safe_url) ? `data-open-url="${esc(item.safe_url)}"` : '';
-        return `<div class="qr-bbox" ${urlAttr} title="${esc(title)}" style="left:${left}%;top:${top}%;width:${width}%;height:${height}%;"></div>`;
+        return `<div class="qr-bbox" ${urlAttr} title="${esc(item.domain || item.text || 'QR')}" style="left:${left}%;top:${top}%;width:${width}%;height:${height}%;"></div>`;
       })
       .join('');
 
@@ -365,7 +432,6 @@ export const qrScannerModule = {
           ${boxesHtml}
           <div class="qr-sel" id="qr-sel" style="display:none;"><span class="qr-sel-dim" id="qr-sel-dim"></span></div>
         </div>
-        <div class="qr-muted">Kéo chuột trực tiếp lên ảnh để khoanh vùng (Snipping) và quét chính xác hơn.</div>
       </div>`;
 
     const stage = host.querySelector('#qr-stage');
@@ -383,12 +449,7 @@ export const qrScannerModule = {
     let start = null;
     const relPos = (ev) => {
       const r = stage.getBoundingClientRect();
-      return {
-        x: Math.max(0, Math.min(r.width, ev.clientX - r.left)),
-        y: Math.max(0, Math.min(r.height, ev.clientY - r.top)),
-        rw: r.width,
-        rh: r.height,
-      };
+      return { x: Math.max(0, Math.min(r.width, ev.clientX - r.left)), y: Math.max(0, Math.min(r.height, ev.clientY - r.top)), rw: r.width, rh: r.height };
     };
 
     stage.addEventListener('pointerdown', (e) => {
@@ -405,10 +466,8 @@ export const qrScannerModule = {
     stage.addEventListener('pointermove', (e) => {
       if (!start) return;
       const cur = relPos(e);
-      const lx = Math.min(start.x, cur.x);
-      const ty = Math.min(start.y, cur.y);
-      const w = Math.abs(cur.x - start.x);
-      const h = Math.abs(cur.y - start.y);
+      const lx = Math.min(start.x, cur.x), ty = Math.min(start.y, cur.y);
+      const w = Math.abs(cur.x - start.x), h = Math.abs(cur.y - start.y);
       selEl.style.left = `${lx}px`;
       selEl.style.top = `${ty}px`;
       selEl.style.width = `${w}px`;
@@ -419,15 +478,10 @@ export const qrScannerModule = {
     stage.addEventListener('pointerup', (e) => {
       if (!start) return;
       const end = relPos(e);
-      const lx = Math.min(start.x, end.x);
-      const ty = Math.min(start.y, end.y);
-      const w = Math.abs(end.x - start.x);
-      const h = Math.abs(end.y - start.y);
+      const lx = Math.min(start.x, end.x), ty = Math.min(start.y, end.y);
+      const w = Math.abs(end.x - start.x), h = Math.abs(end.y - start.y);
       start = null;
-      if (w < 12 || h < 12 || !end.rw || !end.rh) {
-        selEl.style.display = 'none';
-        return;
-      }
+      if (w < 12 || h < 12 || !end.rw || !end.rh) { selEl.style.display = 'none'; return; }
       const normRect = {
         x: Math.max(0, Math.min(1, lx / end.rw)),
         y: Math.max(0, Math.min(1, ty / end.rh)),
@@ -437,10 +491,7 @@ export const qrScannerModule = {
       s.selRect = normRect;
       this._scan(normRect);
     });
-    stage.addEventListener('pointercancel', () => {
-      start = null;
-      selEl.style.display = 'none';
-    });
+    stage.addEventListener('pointercancel', () => { start = null; selEl.style.display = 'none'; });
   },
 
   async _scan(rect = null, { silentEmpty = false } = {}) {
@@ -449,7 +500,7 @@ export const qrScannerModule = {
     s.busy = true;
     s.autoOpenedUrl = null;
     s.statusMsg = rect ? 'Đang quét mã QR trong vùng đã chọn…' : 'Đang quét mã QR trên toàn ảnh…';
-    this._syncButtons();
+    this._draw();
 
     try {
       const res = await fetch(`${API}/scan`, {
@@ -465,7 +516,7 @@ export const qrScannerModule = {
       s.elapsedMs = data.elapsed_ms;
       s.statusMsg = s.results.length
         ? `Tìm thấy ${s.results.length} mã QR (${data.elapsed_ms} ms).`
-        : (silentEmpty ? `Ảnh ${s.imgW}×${s.imgH} px — Kéo chuột khoanh vùng mã QR để quét chi tiết hơn.` : 'Chưa tìm thấy mã QR trong vùng vừa quét — thử khoanh rộng thêm viền trắng.');
+        : (silentEmpty ? `Ảnh ${s.imgW}×${s.imgH} px — Kéo chuột khoanh vùng mã QR để quét chi tiết hơn.` : 'Chưa thấy mã QR trong vùng vừa quét — thử khoanh rộng thêm viền trắng.');
 
       if (s.results.length) {
         this._pushHistory(s.results);
@@ -485,9 +536,7 @@ export const qrScannerModule = {
       toast(err.message, 'error');
     } finally {
       s.busy = false;
-      this._syncButtons();
-      this._renderStage();
-      this._renderResults();
+      this._draw();
     }
   },
 
@@ -498,35 +547,27 @@ export const qrScannerModule = {
     let hist = [...s.history];
     for (const item of items) {
       hist = hist.filter((h) => h.text !== item.text);
-      hist.unshift({
-        text: item.text,
-        kind: item.kind,
-        domain: item.domain || null,
-        safe_url: isHttpUrl(item.safe_url) ? item.safe_url : null,
-        at: now,
-      });
+      hist.unshift({ text: item.text, kind: item.kind, domain: item.domain || null, safe_url: isHttpUrl(item.safe_url) ? item.safe_url : null, at: now });
     }
     s.history = hist.slice(0, 20);
     saveHistory(s.history);
-    this._renderHistory();
   },
 
-  _renderResults() {
+  _renderResults(host, banner) {
     const s = this._s;
-    if (!s) return;
-    const banner = s.el.querySelector('#qr-auto-banner');
-    const host = s.el.querySelector('#qr-results');
+    if (!s || !host) return;
     if (banner) {
       banner.innerHTML = s.autoOpenedUrl
         ? `<div class="qr-auto-banner">Đã tự động mở liên kết: ${esc(s.autoOpenedUrl)}</div>`
         : '';
     }
-    if (!host) return;
 
     if (!s.results.length) {
-      host.innerHTML = `<div class="qr-muted" style="line-height:1.6;padding:6px 0;">
-        Chưa có kết quả quét. Hãy chụp màn hình, dán ảnh (<b>Ctrl+V</b>) hoặc kéo chọn vùng chứa mã QR ở khung bên trái.
-      </div>`;
+      host.innerHTML = `
+        <div class="mp-empty">
+          <div class="mp-drop-ic">${svgIcon('search', 22, 1.7)}</div>
+          <div>Chụp màn hình, dán ảnh hoặc kéo chọn vùng QR bên trái để xem kết quả.</div>
+        </div>`;
       return;
     }
 
@@ -544,7 +585,6 @@ export const qrScannerModule = {
       } else {
         badges += `<span class="qr-pill">${esc((item.kind || 'text').toUpperCase())}</span>`;
       }
-      if (item.pass) badges += `<span style="font-size:11px;color:var(--text-muted);margin-left:auto;">${esc(item.pass)}</span>`;
 
       const bodyHtml = item.kind === 'wifi' && item.parsed
         ? `<div class="qr-url"><b>Tên Wi-Fi:</b> ${esc(item.parsed.ssid)}<br><b>Bảo mật:</b> ${esc(item.parsed.security)}<br><b>Mật khẩu:</b> ${esc(item.parsed.password || '(không)')}</div>`
@@ -563,7 +603,7 @@ export const qrScannerModule = {
             ${safeUrl ? `<a class="btn btn-primary btn-sm" href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">${svgIcon('arrow', 13, 2)} Mở link ngay</a>` : ''}
             <button type="button" class="btn btn-secondary btn-sm" data-copy-idx="${idx}">${svgIcon('copy', 13, 2)} Sao chép</button>
             ${item.kind === 'wifi' && item.parsed?.password ? `<button type="button" class="btn btn-secondary btn-sm" data-copy-pw="${idx}">Chép mật khẩu</button>` : ''}
-            ${safeUrl ? `<button type="button" class="btn btn-secondary btn-sm" data-ask-ai="${idx}">${svgIcon('spark', 13, 2)} Hỏi AI về link này</button>` : ''}
+            ${safeUrl ? `<button type="button" class="btn btn-secondary btn-sm" data-ask-ai="${idx}">${svgIcon('spark', 13, 2)} Hỏi AI</button>` : ''}
           </div>
         </div>`;
     }).join('')}</div>`;
@@ -593,39 +633,6 @@ export const qrScannerModule = {
           attachments: [],
         };
         router.navigate('/chat');
-      };
-    });
-  },
-
-  _renderHistory() {
-    const s = this._s;
-    if (!s) return;
-    const cnt = s.el.querySelector('#qr-hist-count');
-    const host = s.el.querySelector('#qr-hist');
-    if (cnt) cnt.textContent = String(s.history.length);
-    if (!host) return;
-    if (!s.history.length) {
-      host.innerHTML = '<div class="qr-muted" style="padding:4px 0;">Chưa có lịch sử quét.</div>';
-      return;
-    }
-    host.innerHTML = s.history.map((h, i) => `
-      <div class="qr-hist-item">
-        <div class="qr-hist-txt" title="${esc(h.text)}">
-          ${esc(h.domain || h.text)}
-          <small>${esc(h.at)} · ${esc(h.kind || 'text')}</small>
-        </div>
-        <div style="display:flex;gap:4px;flex-shrink:0;">
-          ${isHttpUrl(h.safe_url) ? `<a class="mac-icon-btn" href="${esc(h.safe_url)}" target="_blank" rel="noopener noreferrer" title="Mở link">${svgIcon('arrow', 13, 2)}</a>` : ''}
-          <button type="button" class="mac-icon-btn" data-hist-copy="${i}" title="Sao chép">${svgIcon('copy', 13, 2)}</button>
-        </div>
-      </div>`).join('');
-
-    host.querySelectorAll('[data-hist-copy]').forEach((b) => {
-      b.onclick = async () => {
-        const h = s.history[Number(b.dataset.histCopy)];
-        if (!h) return;
-        await navigator.clipboard.writeText(h.text).catch(() => {});
-        toast('Đã sao chép!', 'success');
       };
     });
   },
