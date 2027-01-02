@@ -214,8 +214,8 @@ class FabForm : Form
 {
     public event Action Activated2, Moved;
     public ContextMenuStrip RightMenu;
-    public Action Hotkey;
-    protected override void WndProc(ref Message m) { if (m.Msg == 0x312) Hotkey?.Invoke(); base.WndProc(ref m); }
+    public Action<int> Hotkey;
+    protected override void WndProc(ref Message m) { if (m.Msg == 0x312) Hotkey?.Invoke(m.WParam.ToInt32()); base.WndProc(ref m); }
     readonly float s;
     readonly int size, margin;
     bool hover, dragging;

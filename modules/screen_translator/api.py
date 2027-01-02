@@ -8,14 +8,18 @@ Bảo vệ:
 3. Token ngẫu nhiên (header X-ST-Token) cho mọi thao tác, lấy qua /pair (cũng chỉ cho 3 nguồn trên).
 """
 
+import hashlib
 import json
 import os
 import secrets
+import subprocess
+import sys
 import threading
 import time
 import uuid
+from collections import OrderedDict
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request, stream_with_context
 
 from core import auth, config
 
@@ -31,14 +35,19 @@ TARGETS = tuple(engine.LANG_NAMES)
 DEFAULTS = {"target_lang": "vi", "display_mode": "overlay", "glossary": {}, "preserve_terms": [], "verified": {}}
 JOB_TIMEOUT = 180
 MAX_JOBS = 50
-MAX_ACTIVE = 3
+MAX_ACTIVE = 6
+CACHE_MAX = 24
+CACHE_TTL = 600
+OCR_TTL = 600
+MAX_TEXT_CHARS = 10000
 _LOOPBACK = {"127.0.0.1", "::1"}
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 _TUNNEL_HEADERS = ("CF-Connecting-IP", "CF-Ray", "CF-Visitor", "X-Forwarded-For", "X-Forwarded-Host", "Forwarded")
 
 _lock = threading.Lock()
-_jobs = {}  # id -> job (chỉ siêu dữ liệu + kết quả; không giữ ảnh sau khi xử lý)
-_sem = threading.BoundedSemaphore(1)  # một lượt OCR+dịch tại một thời điểm (GPU dùng chung)
+_jobs = {}  # id -> job (chỉ giữ trong RAM tạm thời để đổi ngôn ngữ/sửa OCR nhanh; không ghi đĩa)
+_cache = OrderedDict()  # cache_key -> (timestamp, result)
+_ocr_sem = threading.BoundedSemaphore(1)  # chỉ khóa riêng bước OCR CPU; dịch qua API ngoài chạy song song
 
 
 # ── Cài đặt & token ──────────────────────────────────────────
@@ -104,7 +113,8 @@ def _deny(code, msg, status):
 
 # Cài đặt chung của máy chủ (thuật ngữ, ngôn ngữ mặc định, đánh dấu kiểm chứng): chỉ đổi từ chính máy chủ hoặc admin
 _SHARED_WRITE = ("screen_translator.update_settings", "screen_translator.selftest",
-                 "screen_translator.get_providers", "screen_translator.save_providers", "screen_translator.test_provider")
+                 "screen_translator.get_providers", "screen_translator.save_providers",
+                 "screen_translator.save_provider_order", "screen_translator.test_provider")
 
 
 @bp.before_request
@@ -134,10 +144,12 @@ def _cors(resp):
     return resp
 
 
-# ── Job ──────────────────────────────────────────────────────
+# ── Job & Cache helpers ──────────────────────────────────────
 def _public(job):
-    keys = ("id", "state", "created_at", "updated_at", "error", "code", "result", "target")
-    return {k: job.get(k) for k in keys}
+    keys = ("id", "state", "created_at", "updated_at", "error", "code", "result", "target", "preset", "ocr_preview", "can_retranslate")
+    out = {k: job.get(k) for k in keys}
+    out["can_retranslate"] = bool(job.get("_ocr"))
+    return out
 
 
 def _sweep():
@@ -145,9 +157,45 @@ def _sweep():
     for jid in [j for j, v in _jobs.items() if v["state"] in ("COMPLETED", "FAILED", "CANCELLED", "TIMEOUT")
                 and now - v["updated_at"] > 900]:
         _jobs.pop(jid, None)
+    for v in _jobs.values():
+        if v.get("_ocr") and now - v["updated_at"] > OCR_TTL:
+            v.pop("_ocr", None)
     while len(_jobs) > MAX_JOBS:
         oldest = min(_jobs.values(), key=lambda v: v["created_at"])
         _jobs.pop(oldest["id"], None)
+    for ck in [k for k, (ts, _) in _cache.items() if now - ts > CACHE_TTL]:
+        _cache.pop(ck, None)
+    while len(_cache) > CACHE_MAX:
+        _cache.popitem(last=False)
+
+
+def _merge_user_settings(base_settings, user_glossary=None, user_preserve=None):
+    merged = {
+        **base_settings,
+        "glossary": dict(base_settings.get("glossary") or {}),
+        "preserve_terms": list(base_settings.get("preserve_terms") or []),
+    }
+    if isinstance(user_glossary, dict):
+        for k, v in list(user_glossary.items())[:50]:
+            ks, vs = str(k or "").strip()[:80], str(v or "").strip()[:80]
+            if ks and vs:
+                merged["glossary"][ks] = vs
+    if isinstance(user_preserve, list):
+        seen = {x.lower() for x in merged["preserve_terms"]}
+        for item in user_preserve[:50]:
+            s = str(item or "").strip()[:80]
+            if s and s.lower() not in seen:
+                merged["preserve_terms"].append(s)
+                seen.add(s.lower())
+    return merged
+
+
+def _cache_key(data: bytes, target: str, preset: str, settings: dict):
+    digest = hashlib.sha256(data).hexdigest()
+    g_items = sorted((k, v) for k, v in (settings.get("glossary") or {}).items())
+    p_items = sorted(settings.get("preserve_terms") or [])
+    meta = json.dumps({"g": g_items, "p": p_items}, ensure_ascii=False, sort_keys=True)
+    return (digest, target, preset, hashlib.sha1(meta.encode("utf-8")).hexdigest()[:12])
 
 
 def _set(job, **kw):
@@ -155,32 +203,80 @@ def _set(job, **kw):
         job.update(kw, updated_at=time.time())
 
 
-def _run(job, data, target, settings):
+def _run(job, data, target, settings, preset="default", cache_key=None):
     deadline = time.monotonic() + JOB_TIMEOUT
     try:
-        while not _sem.acquire(timeout=1):
-            if job["cancel"]:
-                raise engine.TranslatorError("cancelled", "Đã huỷ.")
-            if time.monotonic() > deadline:
-                raise engine.TranslatorError("timeout", "Quá thời gian chờ lượt xử lý.")
-        try:
-            res = engine.run_pipeline(data, target, settings=settings, on_state=lambda s: _set(job, state=s),
-                                      should_abort=lambda: job["cancel"], deadline=deadline)
-        finally:
-            _sem.release()
+        def on_ocr(snap):
+            preview = [{"id": p["id"], "text": p["text"]} for p in snap["paras"]]
+            _set(job, _ocr=snap, ocr_preview=preview)
+
+        res = engine.run_pipeline(
+            data,
+            target,
+            settings=settings,
+            preset=preset,
+            on_state=lambda s: _set(job, state=s),
+            on_ocr=on_ocr,
+            ocr_lock=_ocr_sem,
+            should_abort=lambda: job["cancel"],
+            deadline=deadline,
+        )
+        if cache_key is not None and not res.get("warnings"):
+            with _lock:
+                _cache[cache_key] = (time.time(), res)
+                _cache.move_to_end(cache_key)
+                _sweep()
         _set(job, state="COMPLETED", result=res)
         print(f"[screen-translator] {job['id']} xong: {len(res['originalBlocks'])} block, {res['processingMetrics']}")
     except engine.TranslatorError as e:
         state = {"cancelled": "CANCELLED", "timeout": "TIMEOUT"}.get(e.code, "FAILED")
         _set(job, state=state, code=e.code, error=str(e))
         print(f"[screen-translator] {job['id']} {state}: {e.code}")
-    except Exception as e:  # lỗi ngoài dự kiến: báo ra, không nuốt
+    except Exception as e:
         import traceback
 
         traceback.print_exc()
         _set(job, state="FAILED", code="internal", error=f"{type(e).__name__}: {e}")
     finally:
         del data
+
+
+def _run_retranslate(job, ocr_snap, target, settings, preset="default", overrides=None):
+    deadline = time.monotonic() + JOB_TIMEOUT
+    try:
+        res = engine.retranslate_from_ocr(
+            ocr_snap["img"],
+            ocr_snap["paras"],
+            ocr_snap["source"],
+            target,
+            settings=settings,
+            preset=preset,
+            overrides=overrides,
+            qr_codes=ocr_snap.get("qr_codes"),
+            on_state=lambda s: _set(job, state=s),
+            should_abort=lambda: job["cancel"],
+            deadline=deadline,
+        )
+        # Keep updated OCR snapshot if user edited source lines
+        if overrides:
+            new_paras = []
+            for p in ocr_snap["paras"]:
+                nv = overrides.get(p["id"])
+                if isinstance(nv, str) and nv.strip():
+                    new_paras.append({**p, "text": nv.strip(), "tagged": engine.html_escape(nv.strip())})
+                else:
+                    new_paras.append(p)
+            ocr_snap = {**ocr_snap, "paras": new_paras}
+            _set(job, _ocr=ocr_snap, ocr_preview=[{"id": p["id"], "text": p["text"]} for p in new_paras])
+        _set(job, state="COMPLETED", result=res)
+    except engine.TranslatorError as e:
+        state = {"cancelled": "CANCELLED", "timeout": "TIMEOUT"}.get(e.code, "FAILED")
+        _set(job, state=state, code=e.code, error=str(e))
+    except Exception as e:
+        import traceback
+
+        traceback.print_exc()
+        _set(job, state="FAILED", code="internal", error=f"{type(e).__name__}: {e}")
 
 
 # ── Route ────────────────────────────────────────────────────
@@ -236,9 +332,35 @@ def capabilities():
         "external": providers.external(),
         "targets": [{"id": t, "name": engine.LANG_NAMES[t], "verified": t in verified,
                      "verified_at": (verified.get(t) or {}).get("at")} for t in TARGETS],
+        "presets": [{"id": k, "label": v["label"]} for k, v in engine.PRESETS.items()],
         "can_edit_settings": is_local_request() or auth.is_admin(),
+        "local": is_local_request(),
+        "exe_available": os.path.isfile(os.path.join(config.DATA_DIR, "screen_translator", "ZEROXAI-ScreenTranslator.exe")),
         "settings": {k: s[k] for k in ("target_lang", "display_mode", "glossary", "preserve_terms")},
     })
+
+
+@bp.route("/launch-desktop", methods=["POST"])
+def launch_desktop():
+    """Mở trực tiếp ứng dụng nổi Windows khi truy cập cục bộ (127.0.0.1 / không qua proxy)."""
+    if not is_local_request():
+        return _deny("local_only", "Chỉ mở trực tiếp được trên chính máy Windows (127.0.0.1). Hãy dùng nút Tải cho Windows (.exe) hoặc zeroxai-st://start.", 403)
+    exe = os.path.join(config.DATA_DIR, "screen_translator", "ZEROXAI-ScreenTranslator.exe")
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    if os.path.isfile(exe):
+        args, cwd = [exe], os.path.dirname(exe)
+    else:
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "desktop", "zx_screen_translator.py")
+        if not os.path.isfile(script):
+            return _deny("not_found", "Không tìm thấy ứng dụng Screen Translator trên máy.", 404)
+        venv_pyw = os.path.join(config.BASE_DIR, ".venv", "Scripts", "pythonw.exe")
+        py = venv_pyw if os.path.isfile(venv_pyw) else sys.executable
+        args, cwd = [py, script], os.path.dirname(script)
+    try:
+        subprocess.Popen(args, cwd=cwd, creationflags=flags, close_fds=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as exc:
+        return _deny("launch_failed", f"Không khởi chạy được ứng dụng Windows: {exc}", 500)
+    return jsonify({"ok": True, "launched": True})
 
 
 @bp.route("/settings", methods=["POST"])
@@ -312,6 +434,16 @@ def save_providers():
     return jsonify({"ok": True, "providers": providers.public()})
 
 
+@bp.route("/providers/order", methods=["POST"])
+def save_provider_order():
+    d = request.get_json(silent=True) or {}
+    try:
+        providers.save_order(d.get("order"))
+    except ValueError as e:
+        return _deny("bad_provider", str(e), 400)
+    return jsonify({"ok": True, "providers": providers.public()})
+
+
 @bp.route("/providers/test", methods=["POST"])
 def test_provider():
     """Dịch thật một câu bằng đúng dịch vụ này (tốn một lượt hạn mức)."""
@@ -327,6 +459,18 @@ def test_provider():
     return jsonify({"ok": True, "sample": out["p1"], "ms": round((time.perf_counter() - t) * 1000)})
 
 
+def _parse_json_field(raw, expected):
+    if isinstance(raw, expected):
+        return raw
+    if isinstance(raw, str) and raw.strip():
+        try:
+            obj = json.loads(raw)
+            return obj if isinstance(obj, expected) else None
+        except ValueError:
+            return None
+    return None
+
+
 @bp.route("/jobs", methods=["POST"])
 def create_job():
     f = request.files.get("image")
@@ -337,21 +481,136 @@ def create_job():
     target = request.form.get("target") or request.args.get("target") or s["target_lang"]
     if target not in TARGETS:
         return _deny("bad_lang", "Ngôn ngữ đích không hỗ trợ.", 400)
+    preset = request.form.get("preset") or request.args.get("preset") or "default"
+    if preset not in engine.PRESETS:
+        preset = "default"
+    user_gloss = _parse_json_field(request.form.get("glossary"), dict)
+    user_keep = _parse_json_field(request.form.get("preserve_terms"), list)
+    merged = _merge_user_settings(s, user_gloss, user_keep)
     try:
-        engine.load_image(data)  # kiểm tra sớm để trả 400 ngay, không xếp hàng ảnh hỏng
+        engine.load_image(data)
     except engine.TranslatorError as e:
         return _deny(e.code, str(e), 400)
+
+    ck = _cache_key(data, target, preset, merged)
+    with _lock:
+        _sweep()
+        cached = _cache.get(ck)
+        if cached and time.time() - cached[0] <= CACHE_TTL:
+            _cache.move_to_end(ck)
+            now = time.time()
+            job = {"id": uuid.uuid4().hex, "state": "COMPLETED", "created_at": now, "updated_at": now,
+                   "cancel": False, "target": target, "preset": preset, "result": {**cached[1], "cached": True},
+                   "error": None, "code": None}
+            _jobs[job["id"]] = job
+            return jsonify({"ok": True, "job": _public(job), "cached": True}), 202
+
+        active = sum(1 for j in _jobs.values() if j["state"] not in ("COMPLETED", "FAILED", "CANCELLED", "TIMEOUT"))
+        if active >= MAX_ACTIVE:
+            return _deny("busy", "Đang có quá nhiều yêu cầu dịch, thử lại sau.", 429)
+        now = time.time()
+        job = {"id": uuid.uuid4().hex, "state": "CREATED", "created_at": now, "updated_at": now, "cancel": False,
+               "target": target, "preset": preset, "result": None, "error": None, "code": None}
+        _jobs[job["id"]] = job
+    threading.Thread(target=_run, args=(job, data, target, merged, preset, ck), daemon=True, name=f"st-{job['id'][:8]}").start()
+    return jsonify({"ok": True, "job": _public(job)}), 202
+
+
+@bp.route("/jobs/<jid>/retranslate", methods=["POST"])
+def retranslate_job(jid):
+    """Dịch lại nhanh từ kết quả OCR đã lưu trong RAM (hỗ trợ đổi ngôn ngữ, preset, sửa chữ OCR)."""
+    orig = _get(jid)
+    if not orig or not orig.get("_ocr"):
+        return _deny("ocr_expired", "Kết quả OCR tạm thời đã hết hạn — hãy gửi lại ảnh.", 404)
+    body = request.get_json(silent=True) or {}
+    s = load_settings()
+    target = str(body.get("target") or orig.get("target") or s["target_lang"])
+    if target not in TARGETS:
+        return _deny("bad_lang", "Ngôn ngữ đích không hỗ trợ.", 400)
+    preset = str(body.get("preset") or orig.get("preset") or "default")
+    if preset not in engine.PRESETS:
+        preset = "default"
+    overrides = body.get("overrides") if isinstance(body.get("overrides"), dict) else None
+    merged = _merge_user_settings(s, body.get("glossary"), body.get("preserve_terms"))
+    ocr_snap = orig["_ocr"]
     with _lock:
         _sweep()
         active = sum(1 for j in _jobs.values() if j["state"] not in ("COMPLETED", "FAILED", "CANCELLED", "TIMEOUT"))
         if active >= MAX_ACTIVE:
             return _deny("busy", "Đang có quá nhiều yêu cầu dịch, thử lại sau.", 429)
         now = time.time()
-        job = {"id": uuid.uuid4().hex, "state": "CREATED", "created_at": now, "updated_at": now, "cancel": False,
-               "target": target, "result": None, "error": None, "code": None}
+        job = {"id": uuid.uuid4().hex, "state": "TRANSLATING", "created_at": now, "updated_at": now, "cancel": False,
+               "target": target, "preset": preset, "_ocr": ocr_snap,
+               "ocr_preview": [{"id": p["id"], "text": p["text"]} for p in ocr_snap["paras"]],
+               "result": None, "error": None, "code": None}
         _jobs[job["id"]] = job
-    threading.Thread(target=_run, args=(job, data, target, s), daemon=True, name=f"st-{job['id'][:8]}").start()
+    threading.Thread(
+        target=_run_retranslate,
+        args=(job, ocr_snap, target, merged, preset, overrides),
+        daemon=True,
+        name=f"st-re-{job['id'][:8]}",
+    ).start()
     return jsonify({"ok": True, "job": _public(job)}), 202
+
+
+@bp.route("/jobs/<jid>/events")
+def job_events(jid):
+    """SSE stream cập nhật trạng thái + chữ OCR ngay khi đọc xong trong lúc AI vẫn đang dịch."""
+    job = _get(jid)
+    if not job:
+        return _deny("not_found", "Không có tác vụ này.", 404)
+
+    def gen():
+        last_sig = None
+        deadline = time.monotonic() + JOB_TIMEOUT + 10
+        while time.monotonic() < deadline:
+            cur = _get(jid)
+            if not cur:
+                yield f"event: error\ndata: {json.dumps({'error': 'Không còn tác vụ này.'}, ensure_ascii=False)}\n\n"
+                return
+            state = cur["state"]
+            sig = (state, len(cur.get("ocr_preview") or []))
+            if sig != last_sig:
+                last_sig = sig
+                if state == "COMPLETED":
+                    yield f"event: done\ndata: {json.dumps({'job': _public(cur)}, ensure_ascii=False)}\n\n"
+                    return
+                if state in ("FAILED", "CANCELLED", "TIMEOUT"):
+                    yield f"event: error\ndata: {json.dumps({'job': _public(cur)}, ensure_ascii=False)}\n\n"
+                    return
+                yield f"event: state\ndata: {json.dumps({'job': _public(cur)}, ensure_ascii=False)}\n\n"
+            time.sleep(0.35)
+        yield f"event: error\ndata: {json.dumps({'error': 'Quá thời gian chờ SSE.'}, ensure_ascii=False)}\n\n"
+
+    return Response(
+        stream_with_context(gen()),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@bp.route("/translate-text", methods=["POST"])
+def translate_text():
+    """Dịch văn bản thuần (tính năng Ctrl+Alt+C dịch chữ vừa copy trên Windows / API nhanh)."""
+    body = request.get_json(silent=True) or {}
+    text = str(body.get("text") or "").strip()
+    if not text:
+        return _deny("empty_text", "Thiếu văn bản cần dịch.", 400)
+    if len(text) > MAX_TEXT_CHARS:
+        return _deny("too_large", f"Văn bản tối đa {MAX_TEXT_CHARS:,} ký tự.", 413)
+    s = load_settings()
+    target = str(body.get("target") or s["target_lang"])
+    if target not in TARGETS:
+        return _deny("bad_lang", "Ngôn ngữ đích không hỗ trợ.", 400)
+    preset = str(body.get("preset") or "default")
+    if preset not in engine.PRESETS:
+        preset = "default"
+    merged = _merge_user_settings(s, body.get("glossary"), body.get("preserve_terms"))
+    try:
+        res = engine.translate_plain_text(text, target, settings=merged, preset=preset)
+    except engine.TranslatorError as e:
+        return _deny(e.code, str(e), 503 if e.code != "empty_text" else 400)
+    return jsonify({"ok": True, **res})
 
 
 def _get(jid):

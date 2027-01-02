@@ -60,6 +60,7 @@ _LANG = {"azure": {"zh": "zh-Hans"}, "deepl": {"en": "EN-US", "zh": "ZH-HANS", "
 _CF_NEURONS = (9091, 27273)  # neuron / 1 triệu token vào, ra của model mặc định
 
 _lock = threading.Lock()
+_stats = {}  # pid -> {"ok": int, "fail": int, "total_ms": float} (rolling in-memory latency & health stats)
 
 
 class ProviderError(Exception):
@@ -199,9 +200,51 @@ def state(pid):
     return True, "", e["used"]
 
 
+def order():
+    """Thứ tự ưu tiên các dịch vụ có key (có thể tuỳ biến từ trang Cài đặt qua provider_order)."""
+    default = [pid for pid in SPECS if not SPECS[pid].get("keyless")]
+    raw = (config.get().get("screen_translator") or {}).get("provider_order") or []
+    seen, out = set(), []
+    for pid in raw:
+        if pid in default and pid not in seen:
+            out.append(pid)
+            seen.add(pid)
+    for pid in default:
+        if pid not in seen:
+            out.append(pid)
+    return out
+
+
+def save_order(ids):
+    """Lưu thứ tự ưu tiên dịch vụ (chỉ nhận các dịch vụ có key hợp lệ)."""
+    if not isinstance(ids, list):
+        raise ValueError("Danh sách thứ tự phải là mảng.")
+    valid = [pid for pid in SPECS if not SPECS[pid].get("keyless")]
+    seen, clean = set(), []
+    for pid in ids:
+        if isinstance(pid, str) and pid in valid and pid not in seen:
+            clean.append(pid)
+            seen.add(pid)
+    for pid in valid:
+        if pid not in seen:
+            clean.append(pid)
+    try:
+        with open(config.CONFIG_PATH, encoding="utf-8") as f:
+            cfg = json.load(f)
+    except FileNotFoundError:
+        cfg = {}
+    cfg.setdefault("screen_translator", {})["provider_order"] = clean
+    tmp = config.CONFIG_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, config.CONFIG_PATH)
+    config.reload()
+    return clean
+
+
 def ready():
     """Các dịch vụ có key đang dùng được, theo thứ tự ưu tiên (không gồm MyMemory: chỉ dùng sau Ollama)."""
-    return [pid for pid in SPECS if not SPECS[pid].get("keyless") and state(pid)[0]]
+    return [pid for pid in order() if state(pid)[0]]
 
 
 def supports(pid, target):
@@ -220,13 +263,20 @@ def name(pid):
 
 
 def public():
-    """Cho trang quản trị; key chỉ hiện 4 ký tự cuối."""
+    """Cho trang quản trị; key chỉ hiện 4 ký tự cuối, theo đúng thứ tự ưu tiên hiện tại."""
+    ordered = order() + [pid for pid in SPECS if SPECS[pid].get("keyless")]
     out = []
-    for pid, spec in SPECS.items():
+    with _lock:
+        stats_snap = {k: dict(v) for k, v in _stats.items()}
+    for pid in ordered:
+        spec = SPECS[pid]
         s, (ok, why, used) = settings(pid), state(pid)
+        st = stats_snap.get(pid) or {"ok": 0, "fail": 0, "total_ms": 0.0}
+        avg_ms = round(st["total_ms"] / st["ok"]) if st["ok"] else None
         key = s.pop("api_key")
         out.append({"id": pid, **{k: spec.get(k) for k in ("label", "kind", "unit", "period", "signup", "note", "keyless", "needs")},
-                    **s, "key": "••••" + key[-4:] if len(key) > 8 else ("••••" if key else ""), "ready": ok, "why": why, "used": round(used)})
+                    **s, "key": "••••" + key[-4:] if len(key) > 8 else ("••••" if key else ""), "ready": ok, "why": why,
+                    "used": round(used), "avg_ms": avg_ms, "ok_count": st["ok"], "fail_count": st["fail"]})
     return out
 
 
@@ -396,10 +446,19 @@ def machine_translate(pid, paras, target, source, glossary, preserve, out, end):
 
 def attempt(pid, fn):
     """Chạy fn() với dịch vụ pid; lỗi thì ghi thời gian nghỉ và trả về ProviderError thay vì ném."""
+    t0 = time.perf_counter()
     try:
         fn()
+        ms = (time.perf_counter() - t0) * 1000.0
+        with _lock:
+            st = _stats.setdefault(pid, {"ok": 0, "fail": 0, "total_ms": 0.0})
+            st["ok"] += 1
+            st["total_ms"] += ms
         return None
     except ProviderError as e:
+        with _lock:
+            st = _stats.setdefault(pid, {"ok": 0, "fail": 0, "total_ms": 0.0})
+            st["fail"] += 1
         _rest(pid, e)
         print(f"[screen-translator] {pid}: {str(e).encode('ascii', 'replace').decode()}")
         return e

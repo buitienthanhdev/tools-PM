@@ -34,6 +34,14 @@ LANG_NAMES = {"vi": "Tiếng Việt", "en": "English", "zh": "中文", "ja": "�
 LANG_EN = {"vi": "Vietnamese", "en": "English", "zh": "Chinese", "ja": "Japanese", "ko": "Korean", "fr": "French", "de": "German",
            "es": "Spanish", "th": "Thai", "id": "Indonesian", "pt": "Portuguese", "it": "Italian", "ru": "Russian", "ar": "Arabic",
            "hi": "Hindi", "lo": "Lao", "km": "Khmer"}
+PRESETS = {
+    "default": {"label": "Mặc định", "hint": ""},
+    "ui": {"label": "UI Phần mềm", "hint": "Phong cách giao diện phần mềm (UI/UX): dịch thật ngắn gọn, súc tích, đúng thuật ngữ nút bấm/menu để vừa khung hiển thị."},
+    "technical": {"label": "Kỹ thuật / Code", "hint": "Phong cách tài liệu kỹ thuật/lập trình: chính xác thuật ngữ IT, giữ nguyên tên hàm, cờ dòng lệnh, key JSON và cấu trúc code."},
+    "manga": {"label": "Truyện tranh / Thoại", "hint": "Phong cách hội thoại truyện tranh/phụ đề: tự nhiên, biểu cảm, ngắn gọn như lời nói đời thường."},
+    "business": {"label": "Kinh doanh / Pháp lý", "hint": "Phong cách văn bản doanh nghiệp/hợp đồng: trang trọng, mạch lạc, chuẩn xác thuật ngữ pháp lý và tài chính."},
+}
+_local_llm_sem = __import__("threading").BoundedSemaphore(1)  # bảo vệ GPU Ollama khi nhiều API ngoài chạy song song
 _VI_CHARS = set("ăâđêôơưĂÂĐÊÔƠƯ")
 _VI_TONES = {"\u0300", "\u0301", "\u0303", "\u0309", "\u0323"}  # huyền sắc ngã hỏi nặng sau NFD
 
@@ -309,8 +317,40 @@ def _ocr_easy(arr, should_abort=None):
         raise TranslatorError("busy", str(e)) from None
 
 
+def _is_vertical_cjk(blocks):
+    """Phát hiện cụm chữ dọc tiếng Nhật/Trung (chiều cao > 1.6× chiều rộng và chứa CJK/Hangul)."""
+    if len(blocks) < 2:
+        return False
+    vert = 0
+    for b in blocks:
+        bb = b["boundingBox"]
+        if bb["height"] > max(bb["width"], 1) * 1.6 and (_CJK.search(b.get("text", "")) or _HANGUL.search(b.get("text", ""))):
+            vert += 1
+    return vert >= max(2, len(blocks) * 0.6)
+
+
 def order_blocks(blocks):
-    """Thứ tự đọc: gom thành dòng theo trùng lặp chiều dọc, trong dòng xếp trái → phải; gán id b1, b2, ..."""
+    """Thứ tự đọc: mặc định gom dòng ngang trái → phải; nếu chủ yếu là chữ dọc CJK (manga/tài liệu Nhật-Trung)
+    thì gom thành cột dọc xếp phải → trái, trong cột từ trên → dưới."""
+    if _is_vertical_cjk(blocks):
+        cols = []
+        for b in sorted(blocks, key=lambda b: -(b["boundingBox"]["x"] + b["boundingBox"]["width"] / 2)):
+            bb = b["boundingBox"]
+            cx = bb["x"] + bb["width"] / 2
+            for col in cols:
+                if abs(col["cx"] - cx) <= max(col["w"], bb["width"]) * 0.65:
+                    col["items"].append(b)
+                    break
+            else:
+                cols.append({"cx": cx, "w": bb["width"], "items": [b]})
+        out = []
+        for col in cols:
+            for b in sorted(col["items"], key=lambda b: b["boundingBox"]["y"]):
+                b["readingOrder"] = len(out)
+                b["id"] = f"b{len(out) + 1}"
+                out.append(b)
+        return out
+
     rows = []
     for b in sorted(blocks, key=lambda b: b["boundingBox"]["y"] + b["boundingBox"]["height"] / 2):
         bb = b["boundingBox"]
@@ -372,7 +412,9 @@ def group_paragraphs(blocks, region_w=None):
             gap_x = bb["x"] - (last["x"] + last["width"])
             below = -lh * 0.5 <= bb["y"] - (last["y"] + last["height"]) <= lh * 0.9
             ub = p["boundingBox"]
-            overlap_x = min(ub["x"] + ub["width"], bb["x"] + bb["width"]) - max(ub["x"], bb["x"]) > 0
+            ov_px = min(ub["x"] + ub["width"], bb["x"] + bb["width"]) - max(ub["x"], bb["x"])
+            min_w = max(1, min(ub["width"], bb["width"]))
+            overlap_x = ov_px >= min_w * 0.2  # tránh gộp nhầm 2 cột sát nhau của bảng biểu
             # Dòng trên ngắn hơn hẳn dòng dưới (tiêu đề, dòng ngắt chủ động) hoặc cỡ chữ khác hẳn → đoạn mới
             similar_size = max(last["height"], bb["height"]) <= min(last["height"], bb["height"]) * 1.3
             line_full = ub["width"] >= bb["width"] * 0.6
@@ -628,7 +670,7 @@ def warm_up():
     paddle_ocr.warm()
 
 
-def _rules(target, source, glossary, preserve):
+def _rules(target, source, glossary, preserve, preset="default"):
     tname = LANG_NAMES.get(target, target)
     rules = [
         f"Dịch từng đoạn sang {tname} ({target}), tự nhiên và đúng nghĩa; các đoạn là chữ đọc được trên cùng một màn hình.",
@@ -641,6 +683,9 @@ def _rules(target, source, glossary, preserve):
         "Không thêm giải thích. Không gộp hay tách đoạn. Đoạn đã ở ngôn ngữ đích thì giữ nguyên.",
         'Trả về JSON đúng dạng {"translations":[{"id":"p1","text":"..."}]} với đủ mọi id.',
     ]
+    hint = (PRESETS.get(preset) or {}).get("hint")
+    if hint:
+        rules.insert(1, hint)
     if source:
         rules.insert(1, f"Ngôn ngữ nguồn (ước lượng): {LANG_NAMES.get(source, source)}.")
     if glossary:
@@ -675,7 +720,7 @@ def _parse_translations(text, batch):
 LOCAL_RESERVE = 60  # giây chừa lại cho Ollama khi các API ngoài đều chậm
 
 
-def translate_with(pid, paras, target, out, *, source=None, glossary=None, preserve=None, end):
+def translate_with(pid, paras, target, out, *, source=None, glossary=None, preserve=None, preset="default", end):
     """Dịch các đoạn còn thiếu bằng một dịch vụ ngoài, ghi vào `out`. → ProviderError nếu lỗi, None nếu xong."""
     from . import providers
 
@@ -685,7 +730,7 @@ def translate_with(pid, paras, target, out, *, source=None, glossary=None, prese
         if providers.SPECS[pid]["kind"] == "mt":
             return providers.machine_translate(pid, todo, target, source, glossary, preserve, out, end)
         chars = sum(len(p["text"]) for p in todo)
-        text = providers.chat(pid, _messages(_rules(target, source, glossary, preserve), todo),
+        text = providers.chat(pid, _messages(_rules(target, source, glossary, preserve, preset=preset), todo),
                               min(8192, 1024 + chars * 4), max(5, min(25, end - time.monotonic())))
         try:
             out.update(_parse_translations(text, todo))
@@ -695,7 +740,7 @@ def translate_with(pid, paras, target, out, *, source=None, glossary=None, prese
     return providers.attempt(pid, run)
 
 
-def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=None, timeout=120, image=None):
+def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=None, preset="default", timeout=120, image=None):
     """Dịch mọi đoạn: API ngoài còn hạn mức → Ollama → MyMemory; dịch vụ sau chỉ dịch các đoạn còn thiếu.
     image: ảnh PIL của vùng chụp, chỉ đưa cho model cục bộ xem được ảnh, không bao giờ gửi cho API ngoài.
     → ({id: bản dịch}, tên các dịch vụ đã dùng). Đoạn không ai dịch được → không có khoá (báo lỗi riêng)."""
@@ -705,7 +750,7 @@ def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=
     # Tiếng Việt viết HOA cả đoạn làm model nhỏ dịch sai hẳn ('HỔ ĐỰC…' → 'The bullet…'): dịch bản chữ thường rồi viết hoa lại
     caps = {p["id"] for p in paras if is_caps(p["text"]) and has_vietnamese(p["text"])}
     paras = [{**p, **{k: _recase(p[k], str.lower) for k in ("text", "tagged") if p.get(k)}} if p["id"] in caps else p for p in paras]
-    kw = {"source": source, "glossary": glossary, "preserve": preserve}
+    kw = {"source": source, "glossary": glossary, "preserve": preserve, "preset": preset}
     out, used, err = {}, [], None
 
     def via(pid, until):
@@ -722,7 +767,13 @@ def translate_paragraphs(paras, target, *, source=None, glossary=None, preserve=
         via(pid, end - LOCAL_RESERVE + 5)
     if len(out) < len(paras):
         try:
-            got, model = _translate_local([p for p in paras if p["id"] not in out], target, end=end, image=image, **kw)
+            wait_s = max(5, end - time.monotonic())
+            if not _local_llm_sem.acquire(timeout=wait_s):
+                raise TranslatorError("busy", "GPU AI cục bộ đang bận, thử lại sau ít giây.")
+            try:
+                got, model = _translate_local([p for p in paras if p["id"] not in out], target, end=end, image=image, **kw)
+            finally:
+                _local_llm_sem.release()
             out.update(got)
             if got:
                 used.append(model)
@@ -778,7 +829,7 @@ def _translate_hy(paras, target, glossary, preserve, end):
     return out
 
 
-def _translate_local(paras, target, *, source, glossary, preserve, end, image=None):
+def _translate_local(paras, target, *, source, glossary, preserve, preset="default", end, image=None):
     """Dịch bằng Ollama trên máy chủ: model chính trước, đoạn nào nó không dịch được thì model dự phòng kế tiếp trong MODELS.
     → ({id: bản dịch}, tên các model đã dùng)."""
     from core import llm
@@ -795,8 +846,8 @@ def _translate_local(paras, target, *, source, glossary, preserve, end, image=No
             if model == HY_MODEL:
                 got = _translate_hy(rest, target, glossary, preserve, end)
             else:
-                got, _ = _translate_chat(model, rest, target, source=source, glossary=glossary, preserve=preserve, end=end,
-                                         image=image if model == GEMMA_MODEL else None)
+                got, _ = _translate_chat(model, rest, target, source=source, glossary=glossary, preserve=preserve,
+                                         preset=preset, end=end, image=image if model == GEMMA_MODEL else None)
             out.update(got)
             used += [model_label(model)] if got else []
         except (llm.LLMError, TranslatorError) as e:
@@ -825,11 +876,11 @@ def _plain_like(source, text):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _translate_chat(model, paras, target, *, source, glossary, preserve, end, image=None):
+def _translate_chat(model, paras, target, *, source, glossary, preserve, preset="default", end, image=None):
     """Một model chat đa năng: cả lô trong một lệnh, trả JSON (giữ ngữ cảnh chung). → ({id: bản dịch}, model)."""
     from core import llm
 
-    rules = _rules(target, source, glossary, preserve)
+    rules = _rules(target, source, glossary, preserve, preset=preset)
     if image is not None:
         rules += "\nCó kèm ảnh chụp màn hình: nhìn ảnh để biết chữ đúng khi đoạn bị đọc sai, và để hiểu ngữ cảnh. Chỉ dịch các đoạn đã cho."
         image = _shot(image)
@@ -884,11 +935,22 @@ def render_translation(p, translated):
 NO_RENDER = {"hi", "lo", "km"}  # chữ phải xếp nét: Pillow ở đây không có libraqm nên vẽ ra sai chữ (Ả Rập: xem arabic.py)
 
 
-def run_pipeline(data: bytes, target: str, *, settings=None, on_state=None, should_abort=None, deadline=None):
-    """Toàn bộ đường xử lý cho một ảnh. on_state(state) báo tiến độ; should_abort() → huỷ giữa các bước."""
+def _detect_qr_codes(img):
+    """Dò mã QR an toàn ngay trong vùng chụp (không bao giờ làm hỏng lượt dịch nếu lỗi)."""
+    try:
+        from modules.qr_scanner import decoder as qr_decoder
+
+        res = qr_decoder.decode_pil(img)
+        return res.get("items") or []
+    except Exception:
+        return []
+
+
+def _finish_translation(img, paras, source, target, *, settings=None, preset="default", qr_codes=None, on_state=None,
+                        should_abort=None, deadline=None, t0=None, metrics=None, blocks=None):
     settings = settings or {}
-    t0 = time.perf_counter()
-    m = {}
+    t0 = t0 if t0 is not None else time.perf_counter()
+    m = dict(metrics or {})
 
     def step(state):
         if should_abort and should_abort():
@@ -898,25 +960,19 @@ def run_pipeline(data: bytes, target: str, *, settings=None, on_state=None, shou
         if on_state:
             on_state(state)
 
-    step("PREPROCESSING")
-    t = time.perf_counter()
-    img = load_image(data)
-    arr, scale = preprocess(img)
-    m["preprocessingMs"] = round((time.perf_counter() - t) * 1000)
-
-    step("OCR_PROCESSING")
-    t = time.perf_counter()
-    blocks = ocr(arr, scale, should_abort=should_abort)
-    m["ocrMs"] = round((time.perf_counter() - t) * 1000)
-
-    step("LANGUAGE_DETECTION")
-    full = "\n".join(b["text"] for b in blocks)
-    source = detect_language(full)
-    paras = group_paragraphs(blocks, img.width)
-
-    result = {"imageWidth": img.width, "imageHeight": img.height, "sourceLanguage": source, "targetLanguage": target,
-              "originalBlocks": blocks, "paragraphs": [], "warnings": [], "ocrEngine": ocr_engine_name()}
-    if not blocks:
+    result = {
+        "imageWidth": img.width,
+        "imageHeight": img.height,
+        "sourceLanguage": source,
+        "targetLanguage": target,
+        "preset": preset,
+        "originalBlocks": blocks if blocks is not None else [],
+        "paragraphs": [],
+        "warnings": [],
+        "ocrEngine": ocr_engine_name(),
+        "qrCodes": qr_codes or [],
+    }
+    if not paras:
         m["translationMs"] = 0
         result["warnings"].append("Không tìm thấy chữ trong vùng đã chọn.")
     elif source == target:
@@ -928,8 +984,16 @@ def run_pipeline(data: bytes, target: str, *, settings=None, on_state=None, shou
         step("TRANSLATING")
         t = time.perf_counter()
         remaining = max(10, int(deadline - time.monotonic())) if deadline else 120
-        tr, model = translate_paragraphs(paras, target, source=source, glossary=settings.get("glossary"),
-                                         preserve=settings.get("preserve_terms"), timeout=remaining, image=img)
+        tr, model = translate_paragraphs(
+            paras,
+            target,
+            source=source,
+            glossary=settings.get("glossary"),
+            preserve=settings.get("preserve_terms"),
+            preset=preset,
+            timeout=remaining,
+            image=img,
+        )
         m["translationMs"] = round((time.perf_counter() - t) * 1000)
         result["translationModel"] = model
         step("RESULT_MAPPING")
@@ -965,3 +1029,146 @@ def run_pipeline(data: bytes, target: str, *, settings=None, on_state=None, shou
     m["totalMs"] = round((time.perf_counter() - t0) * 1000)
     result["processingMetrics"] = m
     return result
+
+
+def retranslate_from_ocr(img, paras, source, target, *, settings=None, preset="default", overrides=None,
+                         qr_codes=None, on_state=None, should_abort=None, deadline=None):
+    """Dịch lại & dựng ảnh mới trực tiếp từ kết quả OCR đã có trong RAM (không chạy lại OCR)."""
+    edited = []
+    ov = overrides if isinstance(overrides, dict) else {}
+    for p in paras or []:
+        new_txt = ov.get(p["id"])
+        if isinstance(new_txt, str) and new_txt.strip() and new_txt.strip() != p.get("text"):
+            cleaned = new_txt.strip()
+            edited.append({**p, "text": cleaned, "tagged": html_escape(cleaned)})
+        else:
+            edited.append(dict(p))
+    if ov:
+        source = detect_language("\n".join(p["text"] for p in edited)) or source
+    return _finish_translation(
+        img,
+        edited,
+        source,
+        target,
+        settings=settings,
+        preset=preset,
+        qr_codes=qr_codes,
+        on_state=on_state,
+        should_abort=should_abort,
+        deadline=deadline,
+        metrics={"ocrMs": 0, "reusedOcr": True},
+    )
+
+
+def translate_plain_text(text: str, target: str, *, settings=None, preset="default", timeout=60):
+    """Dịch văn bản thuần (tính năng Ctrl+Alt+C dịch chữ đã sao chép, không cần OCR)."""
+    settings = settings or {}
+    t0 = time.perf_counter()
+    raw_paras = [ln.strip() for ln in re.split(r"\n{2,}|\r?\n", (text or "").strip()) if ln.strip()]
+    if not raw_paras:
+        raise TranslatorError("empty_text", "Không có nội dung văn bản cần dịch.")
+    paras = [{"id": f"p{i + 1}", "text": t, "tagged": html_escape(t)} for i, t in enumerate(raw_paras[:80])]
+    source = detect_language("\n".join(raw_paras))
+    if source == target:
+        return {
+            "sourceLanguage": source,
+            "targetLanguage": target,
+            "preset": preset,
+            "translatedText": "\n".join(raw_paras),
+            "paragraphs": [{"id": p["id"], "text": p["text"], "translatedText": p["text"], "status": "same_language"} for p in paras],
+            "translationModel": "same_language",
+            "ms": round((time.perf_counter() - t0) * 1000),
+        }
+    tr, model = translate_paragraphs(
+        paras,
+        target,
+        source=source,
+        glossary=settings.get("glossary"),
+        preserve=settings.get("preserve_terms"),
+        preset=preset,
+        timeout=timeout,
+    )
+    out_paras = []
+    out_lines = []
+    for p in paras:
+        t_out = tr.get(p["id"])
+        if t_out:
+            plain = re.sub(r"</?[biuBIU]>", "", t_out).strip()
+            out_paras.append({"id": p["id"], "text": p["text"], "translatedText": plain, "status": "ok"})
+            out_lines.append(plain)
+        else:
+            out_paras.append({"id": p["id"], "text": p["text"], "translatedText": None, "status": "not_translated"})
+            out_lines.append(p["text"])
+    return {
+        "sourceLanguage": source,
+        "targetLanguage": target,
+        "preset": preset,
+        "translatedText": "\n".join(out_lines),
+        "paragraphs": out_paras,
+        "translationModel": model,
+        "ms": round((time.perf_counter() - t0) * 1000),
+    }
+
+
+def run_pipeline(data: bytes, target: str, *, settings=None, preset="default", on_state=None, on_ocr=None,
+                 ocr_lock=None, should_abort=None, deadline=None):
+    """Toàn bộ đường xử lý cho một ảnh. on_state(state) báo tiến độ; on_ocr(snapshot) trả sớm chữ OCR trước khi dịch."""
+    t0 = time.perf_counter()
+    m = {}
+
+    def step(state):
+        if should_abort and should_abort():
+            raise TranslatorError("cancelled", "Đã huỷ.")
+        if deadline and time.monotonic() > deadline:
+            raise TranslatorError("timeout", "Quá thời gian xử lý.")
+        if on_state:
+            on_state(state)
+
+    step("PREPROCESSING")
+    t = time.perf_counter()
+    img = load_image(data)
+    arr, scale = preprocess(img)
+    m["preprocessingMs"] = round((time.perf_counter() - t) * 1000)
+
+    step("OCR_PROCESSING")
+    t = time.perf_counter()
+    if ocr_lock is not None:
+        while not ocr_lock.acquire(timeout=0.5):
+            if should_abort and should_abort():
+                raise TranslatorError("cancelled", "Đã huỷ.")
+            if deadline and time.monotonic() > deadline:
+                raise TranslatorError("timeout", "Quá thời gian chờ lượt OCR.")
+        try:
+            blocks = ocr(arr, scale, should_abort=should_abort)
+        finally:
+            ocr_lock.release()
+    else:
+        blocks = ocr(arr, scale, should_abort=should_abort)
+    m["ocrMs"] = round((time.perf_counter() - t) * 1000)
+
+    step("LANGUAGE_DETECTION")
+    full = "\n".join(b["text"] for b in blocks)
+    source = detect_language(full)
+    paras = group_paragraphs(blocks, img.width)
+    qr_codes = _detect_qr_codes(img)
+    if on_ocr:
+        try:
+            on_ocr({"img": img, "paras": paras, "source": source, "qr_codes": qr_codes, "blocks": blocks})
+        except Exception:
+            pass
+
+    return _finish_translation(
+        img,
+        paras,
+        source,
+        target,
+        settings=settings,
+        preset=preset,
+        qr_codes=qr_codes,
+        on_state=on_state,
+        should_abort=should_abort,
+        deadline=deadline,
+        t0=t0,
+        metrics=m,
+        blocks=blocks,
+    )

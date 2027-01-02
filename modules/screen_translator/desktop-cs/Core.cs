@@ -324,6 +324,23 @@ class Api
 
     public void Warm() => _ = Task.Run(async () => { try { await Call(HttpMethod.Post, "/warm"); } catch { } });
 
+    /// <summary>Dịch nhanh văn bản thuần (Ctrl+Alt+C dịch clipboard, không cần OCR).</summary>
+    public async Task<JsonNode> TranslateText(string text, string target, CancellationToken ct)
+    {
+        var payload = new JsonObject { ["text"] = text, ["target"] = target };
+        using var body = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
+        var d = await Call(HttpMethod.Post, "/translate-text", body, ct: ct);
+        return new JsonObject
+        {
+            ["sourceLanguage"] = d["sourceLanguage"]?.DeepClone(),
+            ["targetLanguage"] = d["targetLanguage"]?.DeepClone(),
+            ["paragraphs"] = d["paragraphs"]?.DeepClone() ?? new JsonArray(),
+            ["warnings"] = new JsonArray(),
+            ["qrCodes"] = new JsonArray(),
+            ["processingMetrics"] = new JsonObject { ["totalMs"] = d["ms"]?.DeepClone() ?? 0 }
+        };
+    }
+
     /// <summary>Gửi ảnh vùng chọn, báo từng giai đoạn thật của máy chủ, trả kết quả (JSON).</summary>
     public async Task<JsonNode> Translate(byte[] png, string target, Action<string> onState, CancellationToken ct)
     {

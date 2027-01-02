@@ -612,7 +612,7 @@ def test_job_lifecycle_and_cancel(client, monkeypatch):
 
     gate = threading.Event()
 
-    def fake(data, target, *, settings, on_state, should_abort, deadline):
+    def fake(data, target, *, settings, on_state, should_abort, deadline, **_kw):
         on_state("OCR_PROCESSING")
         gate.wait(5)
         if should_abort():
@@ -838,3 +838,135 @@ def test_provider_api_admin_only_and_key_never_returned(client, prov):
     assert r.status_code == 200 and "SECRET" not in r.get_data(as_text=True) and "9876" in r.get_data(as_text=True)
     c = client.get("/api/screen-translator/capabilities", base_url="https://sonxit.io.vn", environ_base=LOCAL, headers=pub).get_json()
     assert c["translation"]["ok"] and "Groq" in c["translation"]["model"] and "Groq" in c["external"]
+
+
+def test_launch_desktop_and_capabilities_flags(client, monkeypatch):
+    import subprocess
+
+    base, h = "http://127.0.0.1:5000", {"X-ST-Token": _tok(client)}
+    pub = {**h, "CF-Connecting-IP": "1.2.3.4"}
+
+    c_local = client.get("/api/screen-translator/capabilities", base_url=base, environ_base=LOCAL, headers=h).get_json()
+    assert c_local["local"] is True
+    assert isinstance(c_local["exe_available"], bool)
+
+    c_pub = client.get("/api/screen-translator/capabilities", base_url="https://sonxit.io.vn", environ_base=LOCAL, headers=pub).get_json()
+    assert c_pub["local"] is False
+
+    # Remote request blocked with 403
+    r_pub = client.post("/api/screen-translator/launch-desktop", base_url="https://sonxit.io.vn", environ_base=LOCAL, headers=pub)
+    assert r_pub.status_code == 403
+
+    # Local loopback launches detached process
+    launched = []
+    monkeypatch.setattr(subprocess, "Popen", lambda args, **kw: launched.append(args) or object())
+    r_loc = client.post("/api/screen-translator/launch-desktop", base_url=base, environ_base=LOCAL, headers=h)
+    assert r_loc.status_code == 200 and r_loc.get_json() == {"ok": True, "launched": True}
+    assert len(launched) == 1
+
+
+def test_presets_vertical_cjk_and_qr_in_pipeline(monkeypatch):
+    # 1. Presets injected into _rules
+    r_ui = engine._rules("vi", "en", None, None, preset="ui")
+    assert "UI/UX" in r_ui
+    r_manga = engine._rules("vi", "ja", None, None, preset="manga")
+    assert "truyện tranh" in r_manga
+
+    # 2. Vertical CJK ordering: right-to-left columns, top-to-bottom within column
+    blocks = [
+        {"text": "お", "boundingBox": {"x": 200, "y": 10, "width": 30, "height": 120}},
+        {"text": "は", "boundingBox": {"x": 200, "y": 140, "width": 30, "height": 120}},
+        {"text": "よ", "boundingBox": {"x": 100, "y": 10, "width": 30, "height": 120}},
+    ]
+    ordered = engine.order_blocks(blocks)
+    assert [b["text"] for b in ordered] == ["お", "は", "よ"]
+
+    # 3. QR auto-detection inside run_pipeline
+    from modules.qr_scanner import decoder as qr_decoder
+
+    qr_img = qr_decoder.make_sample_qr_image("https://sonxit.io.vn/from-st", scale=6, quiet=24)
+    buf = io.BytesIO()
+    qr_img.save(buf, format="PNG")
+    monkeypatch.setattr(engine, "ocr", lambda arr, scale=1.0, should_abort=None: [])
+    res = engine.run_pipeline(buf.getvalue(), "vi")
+    assert len(res["qrCodes"]) == 1
+    assert res["qrCodes"][0]["safe_url"] == "https://sonxit.io.vn/from-st"
+
+
+def test_translate_text_retranslate_sse_and_provider_order(client, prov, monkeypatch):
+    import time
+
+    providers, _ = prov
+    base, h = "http://127.0.0.1:5000", {"X-ST-Token": _tok(client)}
+    pub = {**h, "CF-Connecting-IP": "1.2.3.4"}
+
+    # Mock translation so tests run deterministically offline
+    monkeypatch.setattr(
+        engine,
+        "translate_paragraphs",
+        lambda paras, target, **kw: ({p["id"]: f"[{target}:{kw.get('preset', 'default')}] {p['text']}" for p in paras}, "mock-llm"),
+    )
+
+    # 1. /translate-text (Ctrl+Alt+C clipboard fast translate)
+    r_txt = client.post(
+        "/api/screen-translator/translate-text",
+        base_url=base,
+        environ_base=LOCAL,
+        headers=h,
+        json={"text": "Hello world\nSave changes", "target": "vi", "preset": "ui"},
+    )
+    assert r_txt.status_code == 200
+    jt = r_txt.get_json()
+    assert jt["ok"] is True and "[vi:ui] Hello world" in jt["translatedText"]
+
+    # 2. Create job -> SSE /events -> fast /retranslate with OCR edit override (no re-OCR)
+    ocr_calls = {"n": 0}
+
+    def fake_ocr(arr, scale=1.0, should_abort=None):
+        ocr_calls["n"] += 1
+        return [{"id": "b1", "text": "Helo world", "boundingBox": {"x": 10, "y": 10, "width": 180, "height": 28}, "confidence": 0.9, "readingOrder": 0}]
+
+    monkeypatch.setattr(engine, "ocr", fake_ocr)
+    png = _png(300, 120)
+    r_job = client.post(
+        "/api/screen-translator/jobs",
+        base_url=base,
+        environ_base=LOCAL,
+        headers=h,
+        data={"image": (io.BytesIO(png), "a.png"), "target": "vi", "preset": "technical"},
+    )
+    assert r_job.status_code == 202
+    jid = r_job.get_json()["job"]["id"]
+
+    # SSE stream terminates with done event
+    r_sse = client.get(f"/api/screen-translator/jobs/{jid}/events", base_url=base, environ_base=LOCAL, headers=h)
+    assert r_sse.status_code == 200
+    assert b"event: done" in r_sse.data
+    assert ocr_calls["n"] == 1
+
+    # Retranslate with OCR override does NOT invoke OCR again
+    r_re = client.post(
+        f"/api/screen-translator/jobs/{jid}/retranslate",
+        base_url=base,
+        environ_base=LOCAL,
+        headers=h,
+        json={"target": "ja", "preset": "business", "overrides": {"p1": "Hello fixed world"}},
+    )
+    assert r_re.status_code == 202
+    re_id = r_re.get_json()["job"]["id"]
+    for _ in range(40):
+        st = client.get(f"/api/screen-translator/jobs/{re_id}", base_url=base, environ_base=LOCAL, headers=h).get_json()["job"]
+        if st["state"] == "COMPLETED":
+            break
+        time.sleep(0.05)
+    assert st["state"] == "COMPLETED"
+    assert ocr_calls["n"] == 1
+    assert "[ja:business] Hello fixed world" in st["result"]["paragraphs"][0]["translatedText"]
+
+    # 3. Provider priority reordering (admin/local only)
+    assert client.post("/api/screen-translator/providers/order", base_url="https://sonxit.io.vn", environ_base=LOCAL, headers=pub, json={"order": ["groq", "gemini"]}).status_code == 403
+    r_ord = client.post("/api/screen-translator/providers/order", base_url=base, environ_base=LOCAL, headers=h, json={"order": ["deepl", "groq", "gemini"]})
+    assert r_ord.status_code == 200
+    plist = r_ord.get_json()["providers"]
+    assert [p["id"] for p in plist[:3]] == ["deepl", "groq", "gemini"]
+    assert "avg_ms" in plist[0]

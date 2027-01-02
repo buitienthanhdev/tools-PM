@@ -1,0 +1,16 @@
+{
+ "id": "qr_scanner",
+ "name": "QR Screen Snip",
+ "category": "image",
+ "route": "/qr-scanner",
+ "icon": "📷",
+ "description": "Chụp hoặc kéo chọn một vùng màn hình như Snipping Tool để quét mã QR, xem trước link an toàn và mở ngay (kèm app Windows Ctrl+Alt+Q).",
+ "autoload": true,
+ "backend": {
+  "module": "api"
+ },
+ "frontend": {
+  "path": "/modules/qr_scanner/qrScannerModule.js",
+  "export": "qrScannerModule"
+ }
+}

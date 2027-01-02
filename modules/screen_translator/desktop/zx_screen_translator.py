@@ -92,18 +92,27 @@ def single_instance():
     return h and ctypes.windll.kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
 
 
-def start_hotkey_thread(callback):
-    """Ctrl+Alt+T toàn cục (RegisterHotKey) trong luồng có vòng lặp thông điệp riêng."""
+def start_hotkey_thread(callback, on_clipboard=None):
+    """Ctrl+Alt+T (chọn vùng) & Ctrl+Alt+C (dịch chữ đã copy) toàn cục (RegisterHotKey)."""
 
     def loop():
         user32 = ctypes.windll.user32
-        if not user32.RegisterHotKey(None, 1, 0x0002 | 0x0001 | 0x4000, ord("T")):  # CTRL|ALT|NOREPEAT
+        mod = 0x0002 | 0x0001 | 0x4000  # CTRL|ALT|NOREPEAT
+        ok_t = user32.RegisterHotKey(None, 1, mod, ord("T"))
+        ok_c = user32.RegisterHotKey(None, 2, mod, ord("C")) if on_clipboard else False
+        if not ok_t:
             print("[desktop] Ctrl+Alt+T đang bị ứng dụng khác dùng; vẫn dùng được nút nổi.")
+        if on_clipboard and not ok_c:
+            print("[desktop] Ctrl+Alt+C đang bị ứng dụng khác dùng.")
+        if not ok_t and not ok_c:
             return
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == 0x0312:  # WM_HOTKEY
-                callback()
+                if msg.wParam == 2 and on_clipboard:
+                    on_clipboard()
+                else:
+                    callback()
 
     threading.Thread(target=loop, daemon=True, name="hotkey").start()
 
@@ -539,9 +548,10 @@ class App:
         c.bind("<Leave>", lambda _e: c.itemconfig(self.fab_bg, fill=INK))
         menu = tk.Menu(self.fab, tearoff=0)
         menu.add_command(label="Dịch vùng màn hình (Ctrl+Alt+T)", command=self.start_select)
+        menu.add_command(label="Dịch chữ đã sao chép (Ctrl+Alt+C)", command=self.translate_clipboard)
         menu.add_command(label="Cài đặt & model…", command=lambda: webbrowser.open(HUB_PAGE))
         menu.add_command(label="Đăng nhập…", command=lambda: self.rt.sign_out() if self.rt.cookie else self.ask_login())
-        menu.configure(postcommand=lambda: menu.entryconfigure(2, label="Đăng xuất" if self.rt.cookie else "Đăng nhập…"))
+        menu.configure(postcommand=lambda: menu.entryconfigure(3, label="Đăng xuất" if self.rt.cookie else "Đăng nhập…"))
         menu.add_separator()
         menu.add_command(label="Thoát", command=self.root.destroy)
         c.bind("<Button-3>", lambda e: menu.tk_popup(e.x_root, e.y_root))
@@ -889,6 +899,10 @@ class App:
                 state="normal" if paras else "disabled")
             btn("Dịch lại", lambda: self.translate(self.last["rect"]))
             btn("Tại chỗ", self._to_overlay, state="normal" if has_tr else "disabled")
+            qr_url = next((q.get("safe_url") for q in (result.get("qrCodes") or []) if q.get("safe_url")), None)
+            if qr_url:
+                qr_dom = next((q.get("domain") for q in (result.get("qrCodes") or []) if q.get("safe_url") == qr_url), "link QR")
+                btn(f"QR: {qr_dom} ↗", lambda u=qr_url: webbrowser.open(u))
             self.copied_lab = tk.Label(ft, text="", bg=BG, fg="#047857", font=(FONT, 9))
             self.copied_lab.pack(side="right")
         body.tag_configure("muted", foreground=MUTED, font=(FONT, 9))
@@ -1188,8 +1202,50 @@ class App:
         self.close_overlay()
         self.show_popup(result=self.last["result"])
 
+    def translate_clipboard(self):
+        try:
+            clip_txt = (self.root.clipboard_get() or "").strip()
+        except tk.TclError:
+            clip_txt = ""
+        if not clip_txt:
+            return
+        self.close_overlay()
+        self.close_popup()
+        vx, vy, vw, vh = virtual_screen()
+        cx, cy = vx + vw // 2, vy + vh // 2
+        self.last = {"rect": (cx - 10, cy - 10, cx + 10, cy + 10), "png": None, "result": None}
+        seq = self.seq + 1
+        self.seq = seq
+        self.busy = True
+        self.show_popup(loading="Đang dịch văn bản từ clipboard…")
+
+        def work():
+            try:
+                d = self.rt.call("POST", "/translate-text", json={"text": clip_txt[:9500], "target": self.target})
+                res = {
+                    "sourceLanguage": d.get("sourceLanguage"),
+                    "targetLanguage": d.get("targetLanguage"),
+                    "paragraphs": d.get("paragraphs") or [],
+                    "warnings": [],
+                    "qrCodes": [],
+                    "processingMetrics": {"totalMs": d.get("ms") or 0},
+                }
+                if self.seq == seq:
+                    self.last["result"] = res
+                    self.busy = False
+                    self.later(lambda: self.show_popup(result=res))
+            except Exception as ex:  # noqa: BLE001
+                if self.seq == seq:
+                    self.busy = False
+                    self.later(lambda m=str(ex), c=getattr(ex, "code", None): self._fail(m, c))
+
+        threading.Thread(target=work, daemon=True).start()
+
     def run(self):
-        start_hotkey_thread(lambda: self.later(self.start_select))
+        start_hotkey_thread(
+            lambda: self.later(self.start_select),
+            on_clipboard=lambda: self.later(self.translate_clipboard),
+        )
         self.root.mainloop()
 
 

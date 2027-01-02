@@ -17,6 +17,7 @@ import { renderInspector } from '../layouts/inspector.js';
 import { renderDock } from '../layouts/dock.js';
 import { initCommandPalette } from '../components/commandPalette.js';
 import { initNotificationCenter } from '../components/notificationCenter.js';
+import { initQrFloatingFab } from '../components/qrFloatingFab.js';
 
 import { catalogModule } from '../modules/catalog/catalogModule.js';
 import { authStore } from '../stores/authStore.js';
@@ -197,11 +198,15 @@ const BUILD_VER = new URL(import.meta.url).pathname.match(/^\/v\/([^/]+)\//)?.[1
 // Hạng mục công cụ: lấy từ modules/categories.json + modules/*/module.json (qua /api/modules).
 // Ghi đè nhãn category của công cụ có sẵn và tự gắn công cụ mới (manifest "autoload": true + "frontend").
 async function applyManifest() {
-  if (authStore.locked()) { // chưa đăng nhập: không đọc được manifest, chỉ mở Screen Translator
+  if (authStore.locked()) { // chưa đăng nhập: không đọc được manifest, chỉ mở Screen Translator & QR Screen Snip
     moduleRegistry.register(lazyModule(
       { id: 'screen_translator', name: 'Screen Translator', route: '/screen-translator', icon: '🈯', category: 'Khác', categoryId: 'language', status: 'active',
         description: 'Chọn một vùng màn hình, đọc chữ và dịch.' },
       () => import(/* @vite-ignore */ `/modules/screen_translator/screenTranslatorModule.js?v=${BUILD_VER}`).then((x) => x.screenTranslatorModule)));
+    moduleRegistry.register(lazyModule(
+      { id: 'qr_scanner', name: 'QR Screen Snip', route: '/qr-scanner', icon: '📷', category: 'Ảnh', categoryId: 'image', status: 'active',
+        description: 'Chụp hoặc kéo chọn một vùng màn hình như Snipping Tool để quét mã QR và mở link an toàn.' },
+      () => import(/* @vite-ignore */ `/modules/qr_scanner/qrScannerModule.js?v=${BUILD_VER}`).then((x) => x.qrScannerModule)));
     return;
   }
   try {
@@ -317,6 +322,7 @@ async function boot() {
   if (notifMount) initNotificationCenter(notifMount);
   startServerNotificationPoll();
   if (shortcutsMount) initShortcutsModal(shortcutsMount);
+  initQrFloatingFab();
 
   bindGlobalKeyboardShortcuts();
 

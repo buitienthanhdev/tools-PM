@@ -114,8 +114,12 @@ class App
         Fab.Activated2 += StartSelect;
         Fab.Moved += () => { state.Fab = new[] { Fab.CirclePos.X, Fab.CirclePos.Y }; state.Save(); };
         BuildMenu();
-        Fab.HandleCreated += (_, _) => Native.RegisterHotKey(Fab.Handle, 1, 0x1 | 0x2 | 0x4000, (uint)Keys.T); // Ctrl+Alt+T, không lặp
-        Fab.Hotkey = StartSelect;
+        Fab.HandleCreated += (_, _) =>
+        {
+            Native.RegisterHotKey(Fab.Handle, 1, 0x1 | 0x2 | 0x4000, (uint)Keys.T); // Ctrl+Alt+T
+            Native.RegisterHotKey(Fab.Handle, 2, 0x1 | 0x2 | 0x4000, (uint)Keys.C); // Ctrl+Alt+C
+        };
+        Fab.Hotkey = id => { if (id == 2) TranslateClipboard(); else StartSelect(); };
         watch.Tick += (_, _) => Watch();
     }
 
@@ -133,6 +137,7 @@ class App
     {
         var m = MenuLook.Menu();
         m.Items.Add(new ToolStripMenuItem("Dịch vùng màn hình", null, (_, _) => StartSelect()) { ShortcutKeyDisplayString = "Ctrl+Alt+T", Font = Theme.F(9.5f, FontStyle.Bold) });
+        m.Items.Add(new ToolStripMenuItem("Dịch chữ đã sao chép", null, (_, _) => TranslateClipboard()) { ShortcutKeyDisplayString = "Ctrl+Alt+C" });
         var langs = new ToolStripMenuItem("Dịch sang");
         m.Items.Add(langs);
         m.Opening += (_, _) =>
@@ -226,6 +231,40 @@ class App
                 return;
             }
             ShowError(e.Message, code);
+        }
+    }
+
+    async void TranslateClipboard()
+    {
+        string text;
+        try { text = (Clipboard.GetText() ?? "").Trim(); } catch { text = ""; }
+        if (string.IsNullOrEmpty(text)) return;
+        CancelJob();
+        CloseOverlay();
+        var vs = Screen.PrimaryScreen?.WorkingArea ?? SystemInformation.VirtualScreen;
+        rect = new Rectangle(vs.Left + vs.Width / 2 - 120, vs.Top + vs.Height / 2 - 60, 240, 120);
+        png = null; result = null;
+        int my = ++seq;
+        busy = true;
+        started = DateTime.Now;
+        stage = "TRANSLATING";
+        job = new CancellationTokenSource();
+        ShowLoading();
+        try
+        {
+            var a = await api;
+            var res = await a.TranslateText(text.Length > 9500 ? text[..9500] : text, state.Target, job.Token);
+            if (my != seq) return;
+            busy = false;
+            result = res;
+            ShowResult(false);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e)
+        {
+            if (my != seq) return;
+            busy = false;
+            ShowError(e.Message, (e as ApiError)?.Code);
         }
     }
 
@@ -363,8 +402,15 @@ class App
         c.Foot.Add(original ? "Xem bản dịch" : "Xem gốc", K.Ghost, () => FillResult(c, !original, asSide), disabled: paras.Count == 0);
         if (!asSide)
         {
-            c.Foot.Add("Dịch lại", K.Ghost, () => Translate(rect, png));
-            c.Foot.Add("Tại chỗ", K.Ghost, () => { state.Mode = "overlay"; state.Save(); CloseCard(); ShowOverlay(false, null); });
+            c.Foot.Add("Dịch lại", K.Ghost, () => { if (png != null) Translate(rect, png); else TranslateClipboard(); });
+            c.Foot.Add("Tại chỗ", K.Ghost, () => { state.Mode = "overlay"; state.Save(); CloseCard(); ShowOverlay(false, null); }, disabled: png == null);
+        }
+        var qrNode = (result?["qrCodes"] as JsonArray)?.FirstOrDefault(q => !string.IsNullOrEmpty(Fmt.S(q?["safe_url"])));
+        if (qrNode != null)
+        {
+            var qrUrl = Fmt.S(qrNode["safe_url"]);
+            var qrDom = Fmt.S(qrNode["domain"]) ?? "link QR";
+            c.Foot.Add($"QR: {qrDom} ↗", K.Seg, () => Open(qrUrl));
         }
         c.Relayout();
         c.Body.Clear();
@@ -473,6 +519,13 @@ class App
             ShowSide(showOrig);
         };
         ch.Add("Chụp tiếp", K.Ghost, () => { CloseOverlay(); StartSelect(); });
+        var qrOv = (result?["qrCodes"] as JsonArray)?.FirstOrDefault(q => !string.IsNullOrEmpty(Fmt.S(q?["safe_url"])));
+        if (qrOv != null)
+        {
+            var qrUrl = Fmt.S(qrOv["safe_url"]);
+            var qrDom = Fmt.S(qrOv["domain"]) ?? "QR";
+            ch.Add($"QR: {qrDom} ↗", K.Seg, () => Open(qrUrl));
+        }
         ch.Add(pinned ? "Đã ghim" : "Ghim", pinned ? K.Seg : K.Ghost, () => { pinned = !pinned; ShowOverlay(showOrig, overlay.Opacity); }, on: pinned);
         ch.Add("✕", K.Ghost, CloseOverlay);
         b.Height = (int)(44 * s);

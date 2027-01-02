@@ -313,7 +313,10 @@ _PUBLIC_ENDPOINTS = {"system.serve_spa", "system.serve_uploads", "webdesigner_pr
                      "ai_hub.well_known_mcp"}
 # Screen Translator dùng được trên mọi thiết bị không cần đăng nhập (quyết định 2026-12-30); cài đặt chung và khoá API vẫn cần admin
 _PUBLIC_ENDPOINTS |= {f"screen_translator.{n}" for n in (
-    "health", "pair", "warm", "capabilities", "create_job", "get_job", "cancel_job", "download")}
+    "health", "pair", "warm", "capabilities", "create_job", "get_job", "cancel_job", "download",
+    "launch_desktop", "retranslate_job", "job_events", "translate_text")}
+# QR Screen Snip mở công khai cho cả người dùng & tải app desktop (launch_desktop tự khóa loopback)
+_PUBLIC_ENDPOINTS |= {f"qr_scanner.{n}" for n in ("health", "scan", "download_desktop", "launch_desktop")}
 LOGIN_HINT = ("Cần đăng nhập tài khoản admin. Trên web: mở /login. Bot/API: gửi header 'Authorization: Basic base64(tên:mật khẩu)' "
               "hoặc 'Authorization: Bearer tên:mật khẩu'.")
 
